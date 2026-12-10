@@ -131,8 +131,6 @@ def test_mean_mode_and_progress() -> None:
 
 
 def test_errors() -> None:
-    with pytest.raises(ValueError, match="two_phase"):
-        solve_greedy(_noise_target(), _cfg(score_mode="two_phase"))
     with pytest.raises(ValueError, match="resolution"):
         solve_greedy(_noise_target(32), _cfg())
 
@@ -146,3 +144,15 @@ def test_benchmark_n200_4000_lines_under_10s(data_dir: Path) -> None:
     print(f"greedy N=200 R=600 lines={res.num_lines}: {res.elapsed_s:.2f}s")
     assert res.num_lines == 4000
     assert res.elapsed_s <= 10.0
+
+
+def test_two_phase_switches_from_sum_to_mean() -> None:
+    target = _noise_target(seed=2)
+    common = {"max_lines": 100, "stop_when_no_gain": False}
+    two = solve_greedy(target, _cfg(score_mode="two_phase", two_phase_split=0.8, **common))
+    plain = solve_greedy(target, _cfg(score_mode="sum", **common))
+    assert two.num_lines == 100
+    assert two.sequence[:81] == plain.sequence[:81]  # first 80 lines scored with sum
+    assert two.sequence[81:] != plain.sequence[81:]
+    # after the switch, scores are per-pixel-length (much smaller than summed gains)
+    assert np.abs(two.gains[80:]).max() < np.abs(plain.gains[:80]).max()

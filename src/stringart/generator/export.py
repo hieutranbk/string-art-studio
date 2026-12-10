@@ -146,6 +146,9 @@ def build_sequence_file(
         "seed": cfg.seed,
         "recent_pins_window": cfg.recent_pins_window,
         "score_mode": cfg.score_mode,
+        "two_phase_split": cfg.two_phase_split,
+        "face_importance": cfg.preprocess.face_importance,
+        "importance_strength": cfg.preprocess.importance_strength,
         "start_pin": cfg.start_pin,
     }
     stats = StatsInfo(
@@ -158,6 +161,9 @@ def build_sequence_file(
         ssim=None if metrics is None else round(metrics.ssim, 4),
         elapsed_s=round(result.elapsed_s, 3),
         stop_reason=result.stop_reason,
+        **(
+            {} if metrics is None or metrics.face_ssim is None else {"face_ssim": round(metrics.face_ssim, 4)}
+        ),
     )
     return SequenceFile(
         created_at=datetime.now().astimezone().replace(microsecond=0),

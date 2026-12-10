@@ -20,7 +20,7 @@ Ràng buộc thực tế:
 7. Độ tối mục tiêu: `d(x) = 1 − brightness(x)` ∈ [0,1] (đảo lại nếu chế độ chỉ trắng nền đen).
 8. **Mask tròn:** bán kính bằng vòng đinh (`R/2 − margin`, tâm `(R−1)/2`); ngoài vòng tròn thì `d = 0` và importance = 0.
 9. **Importance map** `w(x)` (mặc định 1):
-   - Vùng mặt (OpenCV Haar/DNN hoặc MediaPipe): `w += s · gaussian(face_box)`, `s = importance_strength`.
+   - Vùng mặt: `w = 1 + s · G(x)`, `s = importance_strength`, `G` = max theo các mặt của Gaussian (đỉnh 1) đặt tại tâm khung mặt, σx = 0,5·w_box, σy = 0,6·h_box. Phát hiện bằng **LBP cascade có sẵn trong scikit-image** (`skimage.feature.Cascade`, mặt nhìn thẳng, cạnh tối thiểu 8% R) trên ảnh R×R trước CLAHE; không cần thêm dependency. (OpenCV 5 đã bỏ Haar `CascadeClassifier`; có thể nâng cấp lên `cv2.FaceDetectorYN` (YuNet) nếu thêm file model ONNX.) Không thấy mặt thì `w = 1`. Khung mặt lưu trong `Target.faces`.
    - Tuỳ chọn cạnh (Canny + dilate): `w += s_edge`.
    - Tuỳ chọn ảnh trọng số do người dùng vẽ hoặc upload (đen = quan trọng).
 
@@ -92,7 +92,7 @@ Ghi chú cài đặt (task 1.5):
 
 ### 4.4 Cải tiến (bật/tắt bằng cấu hình, đo bằng metrics)
 1. **Lịch sử đinh tự co lại** khi N nhỏ (giống String Studio): `window = min(recent_pins_window, N // 10)`.
-2. **Hai pha:** 80% đầu dùng `sum` (dựng khối), 20% cuối dùng `mean` (chi tiết mắt, môi).
+2. **Hai pha** (`score_mode: two_phase`): `two_phase_split·max_lines` bước đầu (mặc định 80%) dùng `sum` (dựng khối), phần còn lại dùng `mean` (chi tiết mắt, môi). Khi chuyển pha, bộ đếm `patience` reset. Đo trên astronaut (task 1.8): hiệu quả không đáng kể (±0,01 SSIM vùng mặt), nên mặc định vẫn là `sum`.
 3. **Supersampling khi đánh giá:** tối ưu trên ảnh R, nhưng đánh giá chất lượng bằng cách render 2–3×R rồi downsample (ý tưởng Birsak 2018).
 4. **Lookahead 2 bước** (tuỳ chọn, chậm hơn ~N lần, chỉ xét top-k=8 ứng viên).
 5. **Pin sides (v2):** mô hình mỗi đinh có 2 "móc" trái/phải (2N điểm) để đúng hình học quấn chỉ. Kết quả xuất vẫn là số đinh nhưng thêm hướng quấn `cw/ccw`.
@@ -125,6 +125,7 @@ Theo ý tưởng của Roy Hachnochi (tự cài đặt lại, **không copy code
 
 - Render kết quả ở độ phân giải R (mô hình §3), chuyển cả kết quả và target sang **độ sáng sRGB** (cái mắt thấy) rồi **blur Gaussian σ = 1,25 px** (mô phỏng mắt nhìn từ xa).
 - `MSE` có trọng số importance (`Σ w·(res − tgt)² / Σ w`), `SSIM` (scikit-image, Gaussian weights) lấy trung bình **trong vòng tròn** (ngoài vòng tròn cả hai đều trắng nên làm SSIM đẹp giả). Lưu vào `stats`.
+- `face_ssim`: SSIM trung bình trong các khung mặt (nếu phát hiện được), ghi vào `stats.face_ssim`.
 - Tạo ảnh so sánh `compare.png`: gốc | target sau tiền xử lý | kết quả | bản đồ sai số.
 
 ## 7. Xuất kết quả (`export.py`)

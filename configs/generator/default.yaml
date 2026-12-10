@@ -9,6 +9,7 @@ random_sample: 0         # 0 = evaluate all target pins; >0 = random subset size
 stop_when_no_gain: true
 patience: 50
 score_mode: sum          # sum | mean | two_phase
+two_phase_split: 0.8     # two_phase: fraction of max_lines scored with sum
 algorithm: greedy        # greedy | linear
 start_pin: 0             # 0-based
 

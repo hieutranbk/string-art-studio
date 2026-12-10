@@ -70,3 +70,13 @@ def test_compose_rgb_endpoints() -> None:
     assert tuple(rgb[0, 1]) == (0x1D, 0x24, 0x33)
     with pytest.raises(ValueError):
         hex_to_linear_rgb("red")
+
+
+def test_face_ssim_only_with_faces() -> None:
+    t = _target(_blobs())
+    assert compute_metrics(t, np.ones((R, R))).face_ssim is None
+    tf = Target(t.darkness, t.importance, t.mask, t.crop, faces=((8, 10, 20, 20),))
+    perfect = compute_metrics(tf, 1.0 - tf.darkness)
+    assert perfect.face_ssim == pytest.approx(1.0, abs=1e-6)
+    blank = compute_metrics(tf, np.ones((R, R)))
+    assert blank.face_ssim < 0.9

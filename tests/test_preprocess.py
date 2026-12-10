@@ -133,3 +133,53 @@ def test_path_input_and_errors(tmp_path: Path) -> None:
         preprocess(p, _cfg(remove_background=True))
     with pytest.raises(ValueError, match="uint8 RGB"):
         preprocess(np.zeros((10, 10), dtype=np.uint8), _cfg())
+
+
+ASTRONAUT = Path(__file__).resolve().parent / "data" / "astronaut.png"
+
+
+def test_detect_faces_on_astronaut() -> None:
+    from stringart.generator.preprocess import crop_and_resize, detect_faces, luma
+
+    rgb = load_image(ASTRONAUT)
+    sq = crop_and_resize(rgb, (110, 0, 300), 128)
+    faces = detect_faces(luma(sq))
+    assert len(faces) == 1
+    x, y, w, h = faces[0]
+    cx, cy = x + w / 2, y + h / 2
+    assert 40 < cx < 90 and 30 < cy < 80 and 25 < w < 70  # face in the upper middle of the crop
+    assert detect_faces(luma(sq)) == faces  # deterministic
+
+
+def test_face_weight_map_shape_and_peak() -> None:
+    from stringart.generator.preprocess import face_weight_map
+
+    g = face_weight_map(R, ((10, 10, 21, 21), (40, 30, 11, 11)))
+    assert g.shape == (R, R) and g.dtype == np.float32
+    assert g[20, 20] == pytest.approx(1.0) and g[35, 45] == pytest.approx(1.0)
+    assert g.max() <= 1.0 and g[0, R - 1] < 0.01
+    np.testing.assert_allclose(g[20, 10:20], g[20, 30:20:-1], atol=1e-6)  # symmetric around face center
+    assert face_weight_map(R, ()).max() == 0
+
+
+def test_face_importance_raises_weight_on_face() -> None:
+    rgb = load_image(ASTRONAUT)
+    cfg = GeneratorConfig(
+        resolution=128, num_pins=60, min_distance=5, preprocess={"importance_strength": 2.0}
+    )
+    t = preprocess(rgb, cfg, crop=(110, 0, 300))
+    assert len(t.faces) == 1
+    x, y, w, h = t.faces[0]
+    assert t.importance[y + h // 2, x + w // 2] == pytest.approx(3.0, abs=0.05)
+    assert (t.importance[~t.mask] == 0).all() and t.importance[t.mask].min() >= 1.0
+    off = preprocess(
+        rgb,
+        cfg.model_copy(update={"preprocess": cfg.preprocess.model_copy(update={"face_importance": False})}),
+        crop=(110, 0, 300),
+    )
+    assert off.faces == () and (off.importance[off.mask] == 1).all()
+
+
+def test_no_face_means_uniform_importance() -> None:
+    t = preprocess(_gray(120), _cfg(face_importance=True))
+    assert t.faces == () and (t.importance[t.mask] == 1).all()

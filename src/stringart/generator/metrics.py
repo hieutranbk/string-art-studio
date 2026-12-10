@@ -26,6 +26,7 @@ class Metrics:
 
     mse: float
     ssim: float
+    face_ssim: float | None = None  # mean SSIM inside detected face boxes
 
 
 def viewed(brightness_linear: np.ndarray, sigma: float = BLUR_SIGMA_PX) -> np.ndarray:
@@ -45,7 +46,17 @@ def compute_metrics(target: Target, brightness: np.ndarray, sigma: float = BLUR_
     mse = float(np.sum(w * (res - tgt) ** 2) / wsum) if wsum > 0 else 0.0
     _, ssim_map = structural_similarity(tgt, res, data_range=1.0, full=True, gaussian_weights=True, sigma=1.5)
     ssim = float(ssim_map[target.mask].mean()) if target.mask.any() else 1.0
-    return Metrics(mse=mse, ssim=ssim)
+    face = face_region(target)
+    face_ssim = float(ssim_map[face].mean()) if face.any() else None
+    return Metrics(mse=mse, ssim=ssim, face_ssim=face_ssim)
+
+
+def face_region(target: Target) -> np.ndarray:
+    """Boolean union of the target's face boxes, restricted to the circle."""
+    region = np.zeros(target.mask.shape, dtype=bool)
+    for x, y, w, h in target.faces:
+        region[max(y, 0) : y + h, max(x, 0) : x + w] = True
+    return region & target.mask
 
 
 def error_map(target: Target, brightness: np.ndarray, sigma: float = BLUR_SIGMA_PX) -> np.ndarray:

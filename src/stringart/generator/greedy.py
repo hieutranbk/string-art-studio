@@ -29,7 +29,7 @@ class GreedyResult:
     """Solver output. `sequence` is 0-based and includes the start pin (lines = len - 1)."""
 
     sequence: list[int]
-    gains: np.ndarray  # float64, gain of each kept line
+    gains: np.ndarray  # float64, selection score of each kept line (sum: error drop; mean: per px length)
     brightness: np.ndarray  # (R, R) float64 linear canvas brightness B
     elapsed_s: float
     stop_reason: StopReason
@@ -123,8 +123,6 @@ def solve_greedy(
     When stopping on `patience`, the trailing non-improving lines are dropped (they all
     increased the error), so the returned sequence always ends on an improving line.
     """
-    if cfg.score_mode == "two_phase":
-        raise ValueError("score_mode 'two_phase' is not implemented yet (roadmap task 1.8)")
     if target.resolution != cfg.resolution:
         raise ValueError(f"target resolution {target.resolution} != cfg.resolution {cfg.resolution}")
 
@@ -132,6 +130,8 @@ def solve_greedy(
     n_pins, res = cfg.num_pins, cfg.resolution
     alpha = cfg.thread_opacity
     mean_mode = cfg.score_mode == "mean"
+    # two_phase (docs/03 §4.4.2): sum until split * max_lines, then mean
+    phase_switch = int(round(cfg.two_phase_split * cfg.max_lines)) if cfg.score_mode == "two_phase" else -1
     rng = np.random.default_rng(cfg.seed)
 
     pins_xy = np.ascontiguousarray(
@@ -159,6 +159,9 @@ def solve_greedy(
     stop: StopReason = "max_lines"
 
     for step in range(cfg.max_lines):
+        if step == phase_switch:
+            mean_mode = True
+            no_gain = 0  # scores change scale; restart the patience window
         d = np.abs(pins - current)
         ring = np.minimum(d, n_pins - d)
         # history = pins left during the last `window` steps (deque(maxlen=window) in docs/03 §4.3)

@@ -74,6 +74,9 @@ class GeneratorConfig(_Strict):
     stop_when_no_gain: bool = True
     patience: int = Field(50, ge=1)
     score_mode: Literal["sum", "mean", "two_phase"] = "sum"
+    two_phase_split: float = Field(
+        0.8, gt=0, lt=1, description="two_phase: fraction of max_lines scored with sum, rest with mean"
+    )
     algorithm: Literal["greedy", "linear"] = "greedy"
     start_pin: int = Field(0, ge=0)
 
