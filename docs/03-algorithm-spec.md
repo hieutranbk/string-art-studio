@@ -123,8 +123,8 @@ Theo ý tưởng của Roy Hachnochi (tự cài đặt lại, **không copy code
 
 ## 6. Đánh giá chất lượng (`metrics.py`)
 
-- Render kết quả ở độ phân giải R (mô hình §3), **blur Gaussian σ≈1–1,5px** cho cả kết quả và target (mô phỏng mắt nhìn từ xa).
-- `MSE` có trọng số importance, `SSIM` (scikit-image), lưu vào `stats`.
+- Render kết quả ở độ phân giải R (mô hình §3), chuyển cả kết quả và target sang **độ sáng sRGB** (cái mắt thấy) rồi **blur Gaussian σ = 1,25 px** (mô phỏng mắt nhìn từ xa).
+- `MSE` có trọng số importance (`Σ w·(res − tgt)² / Σ w`), `SSIM` (scikit-image, Gaussian weights) lấy trung bình **trong vòng tròn** (ngoài vòng tròn cả hai đều trắng nên làm SSIM đẹp giả). Lưu vào `stats`.
 - Tạo ảnh so sánh `compare.png`: gốc | target sau tiền xử lý | kết quả | bản đồ sai số.
 
 ## 7. Xuất kết quả (`export.py`)
@@ -133,11 +133,11 @@ Theo ý tưởng của Roy Hachnochi (tự cài đặt lại, **không copy code
 |---|---|
 | `name.stringart.json` | Đặc tả ở 02 §4 |
 | `name.sequence.txt` | Mỗi dòng một số đinh (1-based) |
-| `name.preview.png` | Render 2048px, chỉ trên nền |
+| `name.preview.png` | Render 2048px, chỉ trên nền: mô hình §3 ở độ phân giải S với hình học phóng `s = S/R` và **α·s** (α là độ rộng sợi tính theo px nên tỉ lệ với độ phân giải; hợp lệ khi α·s ≤ 1). Tô màu trong miền tuyến tính `lin = bg·B + thread·(1 − B)` rồi mã hoá sRGB (`darkness.compose_rgb`). Renderer (04) phải dùng đúng công thức này để frame cuối khớp preview. |
 | `name.compare.png` | Ảnh so sánh 4 ô |
 | `name.guide.pdf` | Tờ hướng dẫn in A4: header (số đinh, số bước, chiều dài chỉ), bảng chia block 10 bước/hàng, 30 hàng/trang, ô đánh dấu đã làm; giống tờ giấy trong video mẫu |
 
-Chiều dài chỉ = Σ độ dài dây cung (mm) theo `diameter_mm` + phần quấn đinh (≈ π·d_pin/2 mỗi bước).
+Chiều dài chỉ = Σ độ dài dây cung (mm) theo `diameter_mm` (dây cung giữa đinh cách nhau k vị trí = `diameter_mm · sin(πk/N)`) + phần quấn đinh (≈ π·d_pin/2 mỗi bước, `d_pin = board.pin_diameter_mm`, mặc định 1,5 mm).
 
 ## 8. Kiểm thử thuật toán
 

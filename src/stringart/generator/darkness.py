@@ -28,6 +28,25 @@ def linear_to_srgb(v: np.ndarray) -> np.ndarray:
     return np.where(v <= 0.0031308, v * 12.92, 1.055 * v ** (1.0 / 2.4) - 0.055).astype(np.float32)
 
 
+def hex_to_linear_rgb(color: str) -> np.ndarray:
+    """'#rrggbb' -> linear RGB float32 (3,)."""
+    s = color.lstrip("#")
+    if len(s) != 6:
+        raise ValueError(f"expected '#rrggbb', got {color!r}")
+    srgb = np.array([int(s[k : k + 2], 16) for k in (0, 2, 4)], dtype=np.float32) / 255.0
+    return srgb_to_linear(srgb)
+
+
+def compose_rgb(brightness: np.ndarray, thread_color: str, background: str) -> np.ndarray:
+    """Colorize canvas brightness: lin = bg * B + thread * (1 - B), then sRGB-encode -> uint8 (H, W, 3).
+
+    Equivalent to alpha-blending the thread color over the board with the same coverage model.
+    """
+    b = np.asarray(brightness, dtype=np.float32)[..., None]
+    lin = hex_to_linear_rgb(background) * b + hex_to_linear_rgb(thread_color) * (1.0 - b)
+    return np.clip(np.rint(linear_to_srgb(lin) * 255.0), 0, 255).astype(np.uint8)
+
+
 @njit(cache=True)
 def thread_cover(alpha: float, c: float) -> float:
     """Fraction of a pixel covered by one thread: a = min(alpha * c, 1) (docs/03 §3)."""

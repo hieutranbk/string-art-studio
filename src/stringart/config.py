@@ -38,6 +38,7 @@ class BoardConfig(_Strict):
     """Physical circular board."""
 
     diameter_mm: float = Field(500.0, gt=0)
+    pin_diameter_mm: float = Field(1.5, gt=0, description="Nail shank diameter, for thread length")
     pin_numbering: PinNumbering = Field(default_factory=PinNumbering)
 
 

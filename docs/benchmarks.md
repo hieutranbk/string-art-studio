@@ -4,6 +4,8 @@ Ghi kết quả mỗi lần chạy `/bench` (mới nhất ở trên). Máy: _(đ
 
 | Ngày | Commit | Config | Ảnh | Đinh | Dây | Thời gian (s) | MSE | SSIM | Chỉ (m) | Ghi chú |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-10 | (task 1.6) | default.yaml | astronaut, crop mặt (110,0,300) | 200 | 4000 | 0,48 | 0,0315 | 0,477 | 1493 | export (JSON/TXT/preview 2048/compare) 0,84 s |
+| 2026-12-10 | (task 1.6) | default.yaml | astronaut, crop giữa | 200 | 4000 | 0,66 | 0,0501 | 0,390 | 1561 | mặt nhỏ, nền nhiều chi tiết |
 
 ## Micro-benchmarks
 

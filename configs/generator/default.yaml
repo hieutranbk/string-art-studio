@@ -14,6 +14,7 @@ start_pin: 0             # 0-based
 
 board:
   diameter_mm: 500
+  pin_diameter_mm: 1.5     # nail diameter, used for thread length
   pin_numbering: { start_angle_deg: 270, direction: ccw, first_index: 1 }
 
 thread:

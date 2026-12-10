@@ -18,7 +18,7 @@
 | [x] 1.3 | `geometry/lines.py`: Xiaolin Wu (numba) | `test_lines` pass; benchmark 1 dây < 5 µs |
 | [x] 1.4 | `preprocess.py`: crop, grayscale tuyến tính, CLAHE, gamma, mask tròn | Lưu `target.png` để kiểm tra bằng mắt |
 | [x] 1.5 | `greedy.py`: vòng lặp 03 §4.3, hàm gain 03 §4.2 | `test_greedy` pass; N=200/4000 dây ≤ 10 s |
-| 1.6 | `metrics.py` + `export.py` (JSON, TXT, preview PNG, compare PNG) | JSON đúng schema; preview nhìn ra chân dung |
+| [x] 1.6 | `metrics.py` + `export.py` (JSON, TXT, preview PNG, compare PNG) | JSON đúng schema; preview nhìn ra chân dung |
 | 1.7 | CLI `stringart generate img.jpg -c configs/generator/default.yaml -o outputs/` | Chạy end-to-end |
 | 1.8 | Importance map vùng mặt + hai pha sum/mean | SSIM vùng mặt tăng so với không dùng (ghi số vào `docs/benchmarks.md`) |
 | 1.9 | Tune preset cho 200/240/300/360/400 đinh trên bộ ảnh test | 5 file `configs/generator/portrait_*.yaml` |
