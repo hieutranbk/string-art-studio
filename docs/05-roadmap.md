@@ -21,7 +21,7 @@
 | [x] 1.6 | `metrics.py` + `export.py` (JSON, TXT, preview PNG, compare PNG) | JSON đúng schema; preview nhìn ra chân dung |
 | [x] 1.7 | CLI `stringart generate img.jpg -c configs/generator/default.yaml -o outputs/` | Chạy end-to-end |
 | [x] 1.8 | Importance map vùng mặt + hai pha sum/mean | SSIM vùng mặt tăng so với không dùng (ghi số vào `docs/benchmarks.md`) |
-| 1.9 | Tune preset cho 200/240/300/360/400 đinh trên bộ ảnh test | 5 file `configs/generator/portrait_*.yaml` |
+| [x] 1.9 | Tune preset cho 200/240/300/360/400 đinh trên bộ ảnh test | 5 file `configs/generator/portrait_*.yaml` |
 
 **Mốc M1:** từ ảnh chân dung sinh ra sequence + preview đẹp, có thể in ra làm thật.
 

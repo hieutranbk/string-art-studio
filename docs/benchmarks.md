@@ -41,3 +41,20 @@ astronaut, default.yaml (N=200, 4000 dây, R=600, lw=46). Mọi biến thể đ�
 | mặt | F two_phase, mặt s=4 | 0,5096 | 0,4792 | 0,0314 |
 
 Kết luận: trọng số vùng mặt tăng SSIM vùng mặt rõ rệt mà không làm giảm SSIM toàn ảnh; hai pha gần như không tác dụng. Ảnh: `outputs/face_importance/*_grid.png`.
+
+## Task 1.9: preset chân dung (2026-12-10)
+
+Bộ ảnh: 7 ảnh trong `tests/data/` (Albert_Einstein, astronaut, Isaac_Newton, Leonhard_Euler, michael_jackson, Taylor_Swift, Tesla), auto face-crop, R=600. Điểm = trung bình theo ảnh của (SSIM + face SSIM)/2 (SSIM nếu không thấy mặt; Taylor_Swift không phát hiện được mặt), đánh giá trên target trọng số đều. Tìm theo toạ độ, 2 vòng (`scripts/tune_presets.py`, log: `outputs/tune/report_*.json`).
+
+| Preset | line_weight | max_lines | min_distance | importance | Điểm | SSIM TB | Điểm khi dùng default.yaml (chỉ đổi N, max_lines) | Chỉ TB (min–max), m | Thời gian/ảnh (s) |
+|---|---|---|---|---|---|---|---|---|---|
+| portrait_200 | 40 | 4500 | 15 | 4.0 | **0.4863** | 0.4538 | 0.4724 | 1830 (1712–1899) | 0.94 |
+| portrait_240 | 40 | 5000 | 18 | 4.0 | **0.5151** | 0.4815 | 0.4989 | 1985 (1847–2080) | 1.43 |
+| portrait_300 | 32 | 5500 | 22 | 6.0 | **0.5454** | 0.5079 | 0.5224 | 2290 (2129–2366) | 1.79 |
+| portrait_360 | 40 | 6000 | 27 | 6.0 | **0.5629** | 0.5382 | 0.5452 | 2281 (1940–2442) | 2.18 |
+| portrait_400 | 32 | 6500 | 30 | 6.0 | **0.5805** | 0.5531 | 0.5590 | 2606 (2434–2729) | 2.63 |
+
+Từng ảnh (preset portrait_300): Albert_Einstein 0.501, astronaut 0.562, Isaac_Newton 0.579, Leonhard_Euler 0.617, michael_jackson 0.474, Taylor_Swift 0.464, Tesla 0.622
+
+Nhận xét: `line_weight` tối ưu ở 32–40 (thấp hơn mặc định 46). `max_lines` luôn chọn **cận trên** khoảng tìm (giới hạn có chủ ý theo docs/03 §4.6 vì độ dài chỉ và thời gian làm tay); thêm dây vẫn tăng điểm. `importance_strength` chạm cận trên 6 với N ≥ 300. `min_distance` gần như không ảnh hưởng (±0,002).
+Cột 'Chỉ': độ dài chỉ thực tế trên 7 ảnh, khung 500 mm (greedy ưu tiên dây dài, trung bình ≈ 0,8·D mỗi dây).

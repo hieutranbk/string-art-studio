@@ -16,3 +16,7 @@ outputs/*
 
 .env
 .claude/settings.local.json
+
+# Test images without a clear usage license: keep local only
+tests/data/Taylor_Swift.jpg
+tests/data/michael_jackson.jpg

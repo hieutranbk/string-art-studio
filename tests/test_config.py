@@ -116,3 +116,20 @@ def test_colors_normalized_and_roundtrip(tmp_path: Path) -> None:
     out = tmp_path / "saved.yaml"
     save_generator_config(cfg, out)
     assert load_generator_config(out) == cfg
+
+
+PRESETS = sorted((ROOT / "configs" / "generator").glob("*.yaml"))
+
+
+@pytest.mark.parametrize("path", PRESETS, ids=[p.name for p in PRESETS])
+def test_all_generator_presets_load(path: Path) -> None:
+    cfg = load_generator_config(path)
+    if path.stem.startswith("portrait_"):
+        assert cfg.num_pins == int(path.stem.split("_")[1])
+        assert cfg.preprocess.auto_crop == "face"
+
+
+def test_portrait_presets_exist() -> None:
+    names = {p.name for p in PRESETS}
+    for n in (200, 240, 300, 360, 400):
+        assert f"portrait_{n}.yaml" in names

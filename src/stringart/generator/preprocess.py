@@ -37,6 +37,16 @@ FACE_SIGMA_Y = 0.6
 """Gaussian sigma of the face weight, as a fraction of the face box width / height."""
 FACE_MIN_SIZE = 0.08
 """Smallest face side searched, as a fraction of R."""
+FACE_CROP_CENTER_Y = 0.42
+"""Auto face-crop: vertical position of the face center inside the square (0 = top)."""
+FACE_DETECT_MAX_SIDE = 480
+FACE_NMS_IOU = 0.3
+"""Detections overlapping a larger one by more than this IoU are dropped."""
+FACE_MIN_RELATIVE = 0.5
+"""Faces smaller than this fraction of the largest face side are dropped (portrait use)."""
+PORTRAIT_TOP_BIAS = 0.25
+"""Auto face-crop without a face on a tall image: vertical offset fraction (0.5 = centered)."""
+"""Auto face-crop: the source is downscaled to this longest side for detection."""
 
 
 @dataclass(frozen=True)
@@ -128,7 +138,8 @@ def _face_cascade() -> Cascade:
 def detect_faces(gray: np.ndarray) -> tuple[FaceBox, ...]:
     """Frontal faces on a float [0, 1] grayscale image (LBP cascade bundled with scikit-image).
 
-    Returns boxes sorted by area (largest first). Deterministic.
+    Returns boxes sorted by area (largest first) after non-maximum suppression; faces much smaller
+    than the largest one are dropped. Deterministic.
     """
     h, w = gray.shape
     side = max(8, int(round(FACE_MIN_SIZE * min(h, w))))
@@ -140,7 +151,21 @@ def detect_faces(gray: np.ndarray) -> tuple[FaceBox, ...]:
         max_size=(h, w),
     )
     boxes = [(int(d["c"]), int(d["r"]), int(d["width"]), int(d["height"])) for d in found]
-    return tuple(sorted(boxes, key=lambda b: (-b[2] * b[3], b[0], b[1])))
+    boxes.sort(key=lambda b: (-b[2] * b[3], b[0], b[1]))
+    kept: list[FaceBox] = []
+    for b in boxes:
+        if kept and max(b[2], b[3]) < FACE_MIN_RELATIVE * max(kept[0][2], kept[0][3]):
+            continue
+        if all(_iou(b, k) <= FACE_NMS_IOU for k in kept):
+            kept.append(b)
+    return tuple(kept)
+
+
+def _iou(a: FaceBox, b: FaceBox) -> float:
+    ix = max(0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    return inter / float(a[2] * a[3] + b[2] * b[3] - inter)
 
 
 def face_weight_map(resolution: int, faces: tuple[FaceBox, ...]) -> np.ndarray:
@@ -152,6 +177,29 @@ def face_weight_map(resolution: int, faces: tuple[FaceBox, ...]) -> np.ndarray:
         sx, sy = max(FACE_SIGMA_X * w, 1.0), max(FACE_SIGMA_Y * h, 1.0)
         g = np.maximum(g, np.exp(-0.5 * (((xx - cx) / sx) ** 2 + ((yy - cy) / sy) ** 2)))
     return g
+
+
+def face_crop_box(rgb: np.ndarray, scale: float) -> CropBox:
+    """Square crop around the largest frontal face (head and shoulders).
+
+    Side = scale * max(face w, h), the face center at FACE_CROP_CENTER_Y of the height; the box is
+    shrunk to the image's shorter side and shifted to stay inside the image. Without a face: centered,
+    except tall images which are biased upward (PORTRAIT_TOP_BIAS).
+    """
+    h, w = rgb.shape[:2]
+    k = min(1.0, FACE_DETECT_MAX_SIDE / max(h, w))
+    small = rgb if k == 1.0 else cv2.resize(rgb, (round(w * k), round(h * k)), interpolation=cv2.INTER_AREA)
+    faces = detect_faces(luma(small))
+    if not faces:
+        side = min(h, w)
+        bias = PORTRAIT_TOP_BIAS if h > w else 0.5
+        return (int((w - side) // 2), int(round((h - side) * bias)), side)
+    fx, fy, fw, fh = (v / k for v in faces[0])
+    side = int(round(min(scale * max(fw, fh), h, w)))
+    cx, cy = fx + fw / 2.0, fy + fh / 2.0
+    x0 = int(round(min(max(cx - side / 2.0, 0), w - side)))
+    y0 = int(round(min(max(cy - FACE_CROP_CENTER_Y * side, 0), h - side)))
+    return (x0, y0, side)
 
 
 def preprocess(
@@ -166,6 +214,8 @@ def preprocess(
     if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] != 3:
         raise ValueError(f"expected uint8 RGB array (H, W, 3), got {rgb.dtype} {rgb.shape}")
 
+    if crop is None and cfg.preprocess.auto_crop == "face":
+        crop = face_crop_box(rgb, cfg.preprocess.face_crop_scale)
     box = square_crop_box(rgb.shape[0], rgb.shape[1], crop)
     square = crop_and_resize(rgb, box, cfg.resolution)
     brightness_lin = srgb_to_linear(processed_brightness(square, cfg))

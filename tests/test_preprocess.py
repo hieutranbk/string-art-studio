@@ -183,3 +183,39 @@ def test_face_importance_raises_weight_on_face() -> None:
 def test_no_face_means_uniform_importance() -> None:
     t = preprocess(_gray(120), _cfg(face_importance=True))
     assert t.faces == () and (t.importance[t.mask] == 1).all()
+
+
+def test_auto_face_crop_frames_the_face() -> None:
+    from stringart.generator.preprocess import face_crop_box
+
+    rgb = load_image(ASTRONAUT)
+    x, y, side = face_crop_box(rgb, 2.6)
+    assert 0 <= x and 0 <= y and x + side <= 512 and y + side <= 512
+    assert 200 <= side <= 320  # head and shoulders, not the whole frame
+    # the face (upper middle of the 512px image) lies inside the crop
+    assert x < 220 and x + side > 330 and y < 60
+
+
+def test_auto_crop_fallbacks_and_overrides() -> None:
+    from stringart.generator.preprocess import face_crop_box
+
+    tall = _gray(140, h=200, w=100)
+    wide = _gray(140, h=100, w=200)
+    assert face_crop_box(tall, 2.6) == (0, 25, 100)  # no face: tall image biased upward
+    assert face_crop_box(wide, 2.6) == (50, 0, 100)  # no face: centered
+    rgb = load_image(ASTRONAUT)
+    cfg = GeneratorConfig(resolution=64, num_pins=40, min_distance=5)
+    assert preprocess(rgb, cfg).crop != (0, 0, 512)  # face mode by default
+    centered = cfg.model_copy(
+        update={"preprocess": cfg.preprocess.model_copy(update={"auto_crop": "center"})}
+    )
+    assert preprocess(rgb, centered).crop == (0, 0, 512)
+    assert preprocess(rgb, cfg, crop=(10, 20, 100)).crop == (10, 20, 100)  # explicit crop wins
+
+
+def test_face_nms_and_small_face_filter() -> None:
+    from stringart.generator.preprocess import _iou
+
+    assert _iou((0, 0, 10, 10), (0, 0, 10, 10)) == 1.0
+    assert _iou((0, 0, 10, 10), (20, 20, 5, 5)) == 0.0
+    assert _iou((0, 0, 10, 10), (5, 0, 10, 10)) == pytest.approx(50 / 150)

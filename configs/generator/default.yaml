@@ -30,5 +30,7 @@ preprocess:
   remove_background: false
   face_importance: true
   importance_strength: 2.0
+  auto_crop: face         # face | center (face falls back to center / upper part for tall images)
+  face_crop_scale: 2.6   # square side = scale * detected face size
 
 seed: 42

@@ -59,6 +59,8 @@ class PreprocessConfig(_Strict):
     remove_background: bool = False
     face_importance: bool = True
     importance_strength: float = Field(2.0, ge=0)
+    auto_crop: Literal["center", "face"] = "face"  # 'face' falls back to center when no face found
+    face_crop_scale: float = Field(2.6, ge=1.0, description="Square side = scale * detected face size")
 
 
 class GeneratorConfig(_Strict):

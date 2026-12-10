@@ -12,7 +12,10 @@ Ràng buộc thực tế:
 ## 2. Tiền xử lý (`preprocess.py`)
 
 1. Đọc ảnh, sửa hướng EXIF, chuyển RGB.
-2. **Crop vuông** (người dùng chọn vùng; mặc định crop giữa hoặc theo khuôn mặt nếu phát hiện được).
+2. **Crop vuông**: vùng người dùng chọn (`--crop x,y,size`) được ưu tiên. Nếu không, `preprocess.auto_crop`:
+   - `face` (mặc định): phát hiện mặt trên ảnh gốc thu nhỏ (cạnh dài 480 px), lấy mặt lớn nhất; cạnh vuông = `face_crop_scale` (mặc định 2,6) × cạnh khung mặt, tâm mặt ở 42% chiều cao (lấy cả tóc, vai); kẹp trong ảnh, tối đa bằng cạnh ngắn. Không thấy mặt: crop giữa, riêng ảnh dọc lệch lên trên (offset 25% thay vì 50%).
+   - `center`: crop giữa.
+   - Phát hiện mặt dùng NMS (IoU > 0,3 thì bỏ khung nhỏ hơn) và bỏ mặt có cạnh < 50% mặt lớn nhất.
 3. Resize về `resolution × resolution` (mặc định 600; cho phép 400/600/800/1000).
 4. Grayscale theo độ sáng cảm nhận (`0.299R + 0.587G + 0.114B`), tính trên giá trị sRGB.
 5. Tăng tương phản **trong miền sRGB (cảm nhận)**: CLAHE (clipLimit 2.0, tile 8×8), sau đó `gamma` tuỳ chỉnh (`b ← b^gamma`, gamma > 1 làm tối). Cuối cùng mới **chuyển sang tuyến tính** (gỡ gamma sRGB, `darkness.srgb_to_linear`) để mô hình chồng chỉ đúng vật lý. (CLAHE trong miền tuyến tính sẽ dàn đều histogram ánh sáng vật lý, nên khi hiển thị ra ảnh sẽ sáng bệch.) Ảnh hiển thị (`target.png`, preview, renderer) phải mã hoá ngược bằng `darkness.linear_to_srgb`.

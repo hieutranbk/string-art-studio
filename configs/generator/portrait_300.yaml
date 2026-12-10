@@ -1,0 +1,38 @@
+# Portrait preset for 300 pins: tuned by scripts/tune_presets.py (roadmap task 1.9)
+# Images: Albert_Einstein.jpg, astronaut.png, Isaac_Newton.jpg, Leonhard_Euler.jpg, michael_jackson.jpg, Taylor_Swift.jpg, Tesla.jpeg
+# Mean score (SSIM + face SSIM)/2 = 0.5454; mean SSIM = 0.5079
+# Re-tune when the test image set changes. See docs/benchmarks.md.
+num_pins: 300
+max_lines: 5500
+line_weight: 32
+min_distance: 22
+resolution: 600
+recent_pins_window: 20
+random_sample: 0
+stop_when_no_gain: true
+patience: 50
+score_mode: sum
+two_phase_split: 0.8
+algorithm: greedy
+start_pin: 0
+board:
+  diameter_mm: 500.0
+  pin_diameter_mm: 1.5
+  pin_numbering:
+    start_angle_deg: 270.0
+    direction: ccw
+    first_index: 1
+thread:
+  color: '#1d2433'
+  width_mm: 0.15
+  background: '#f7f5ef'
+preprocess:
+  gamma: 1.0
+  clahe: true
+  invert: false
+  remove_background: false
+  face_importance: true
+  importance_strength: 6.0
+  auto_crop: face
+  face_crop_scale: 2.6
+seed: 42
