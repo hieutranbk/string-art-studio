@@ -11,7 +11,7 @@
 | Xuất video | `ffmpeg` (binary) qua pipe stdin, hoặc `imageio-ffmpeg` | Encode H.264 `yuv420p`, CRF 18–20, preset `veryfast` |
 | Cấu hình | `pydantic` v2 + `PyYAML` | Validate cấu hình, có default |
 | CLI | `typer` | `stringart generate …`, `stringart render …` |
-| UI (giai đoạn 3) | `gradio` | Upload ảnh, chỉnh tham số, xem preview, bấm Render |
+| UI (giai đoạn 4, task 4.1) | `gradio` (≥ 4; đang dùng 6.x) | Upload ảnh, chỉnh tham số, xem preview, bấm Render |
 | PDF tờ hướng dẫn | `reportlab` | Bảng số thứ tự đinh như tờ giấy trong video mẫu |
 | Test | `pytest`, `pytest-benchmark` | |
 | Chất lượng code | `ruff`, `mypy` (tuỳ chọn) | |
@@ -32,7 +32,8 @@ stringart-studio/
 │  │  └─ portrait_300.yaml
 │  └─ scene/
 │     ├─ topdown_wood_vertical.yaml     ← giống video mẫu (9:16)
-│     └─ topdown_dark_horizontal.yaml
+│     ├─ topdown_wood_landscape.yaml, horizontal_wood.yaml, minimal_bg.yaml, <preset lưu từ UI>.yaml
+│     └─ speed/                         ← preset Draw Speed (khối timing:) dùng lại với mọi cảnh (UI, 04 §10)
 ├─ assets/
 │  ├─ textures/      (wood_table.jpg, paper.jpg, board_rim.png …)
 │  ├─ hands/         (bộ sprite tay: young_female/ = 6 tư thế + mask móng + phụ kiện + hands.json)
@@ -41,7 +42,7 @@ stringart-studio/
 ├─ src/stringart/
 │  ├─ __init__.py
 │  ├─ cli.py
-│  ├─ config.py                 ← pydantic models (GeneratorConfig, SceneConfig, RenderConfig)
+│  ├─ config.py                 ← pydantic models (GeneratorConfig, SceneConfig, TimingConfig…), gợi ý tham số theo số đinh
 │  ├─ geometry/
 │  │  ├─ pins.py                ← toạ độ đinh, quy ước đánh số
 │  │  └─ lines.py               ← rasterize dây cung (Xiaolin Wu), cache .npz
@@ -61,17 +62,18 @@ stringart-studio/
 │  │  ├─ compositor.py          ← ghép các lớp thành frame
 │  │  └─ encoder.py             ← pipe frame sang ffmpeg
 │  └─ ui/
-│     └─ app.py                 ← Gradio
+│     ├─ app.py                 ← Gradio: dựng widget, `python -m stringart ui`
+│     ├─ logic.py               ← hàm thuần (preset, config từ widget, crop, job generate/render, ghép cảnh), có test
+│     └─ crop_editor.py         ← khung crop thủ công (canvas JS: lăn chuột zoom, kéo ảnh)
 ├─ scripts/
+│  ├─ setup.ps1                 ← tạo .venv, cài thư viện, chạy test
+│  ├─ tune_presets.py           ← tune preset generator (task 1.9)
 │  └─ hands/                    ← blender_hand.py (chạy trong Blender + MPFB2), pack_hand_sprites.py
 ├─ cache/                       ← precomputed lines (gitignore)
 ├─ outputs/                     ← kết quả (gitignore)
 └─ tests/
-   ├─ test_pins.py
-   ├─ test_lines.py
-   ├─ test_greedy.py
-   ├─ test_timeline.py
-   └─ data/ (ảnh test nhỏ)
+   ├─ test_*.py                 ← một file cho mỗi module / tính năng (bản đồ: 08 §3)
+   └─ data/ (ảnh chân dung test)
 ```
 
 ## 3. Luồng dữ liệu

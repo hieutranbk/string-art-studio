@@ -96,6 +96,7 @@ outputs/
 ## 6. Lệnh thường dùng (sau khi implement)
 ```powershell
 stringart generate photo.jpg --pins 200 --max-lines 4000 --line-weight 46 -o outputs\photo
+stringart generate photo.jpg -c configs\generator\portrait_200.yaml --pins 1000 -o outputs\photo1000   # số dây / độ đậm / khoảng cách tự theo gợi ý; --min-distance để đặt tay
 stringart generate photo.jpg -c configs\generator\default.yaml -o outputs\photo --crop 110,0,300 --seed 1 --name photo_face
 # Tuỳ chọn khác: --quiet (tắt thanh tiến độ). Lỗi config/crop: in thông báo, thoát mã 2.
 stringart render outputs\photo\photo.stringart.json -s configs\scene\topdown_wood_vertical.yaml --duration 24
@@ -103,9 +104,14 @@ stringart render outputs\photo\photo.stringart.json --lines-per-second 15 --pres
 stringart render outputs\photo\photo.stringart.json --preset horizontal_wood --preview -o outputs\photo\draft.mp4
 # render: -s <yaml> | --preset <tên trong configs/scene>, --duration | --lines-per-second, --preview (1/2, 15 fps), -o, -q.
 # Ghi kèm <tên>.thumb.png và <tên>.markers.json.
-python -m stringart.ui.app        # mở http://127.0.0.1:7860
+python -m stringart ui            # mở UI trên trình duyệt (http://127.0.0.1:7860); --port, --no-browser, --share
 pytest -q
 ```
+
+### UI (Gradio)
+- `python -m stringart ui` mở trình duyệt tại http://127.0.0.1:7860. Tuỳ chọn: `--port 7861`, `--no-browser`, `--share` (link công khai gradio.live, mặc định tắt).
+- Kết quả mỗi lần sinh trong UI: `outputs/ui/<tên ảnh>_<thời điểm>/`. Preset cảnh lưu từ UI: `configs/scene/<tên>.yaml`; preset Draw Speed: `configs/scene/speed/<tên>.yaml`.
+- Thiếu Gradio (`ImportError`): `python -m pip install -e ".[ui]"`.
 
 ## 7. Lưu ý riêng cho Windows
 - Đường dẫn: luôn dùng `pathlib.Path`; không ghép chuỗi bằng `/`.

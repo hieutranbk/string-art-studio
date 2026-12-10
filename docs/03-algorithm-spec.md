@@ -105,6 +105,16 @@ Ghi chú cài đặt (task 1.5):
 - `patience` (mặc định 50) bước liên tiếp gain ≤ 0, hoặc
 - (tuỳ chọn) độ dài chỉ vượt `max_thread_length_m`.
 
+### 4.5.1 Số đinh tuỳ ý (60–2000)
+`num_pins` nhận 3–2000 (thuật toán không phụ thuộc N; bộ đệm và bảng `used` N×N đều nhỏ ở N = 2000). Preset chỉ có 200–400 đinh; với số đinh khác, `config.recommended_generator_params(N)` gợi ý các tham số còn lại (ở `resolution` 600):
+- `max_lines = 4500 + 10·(N − 200)` (làm tròn trăm, ≥ 1500): khớp preset 200 (4500) và 400 (6500).
+- `line_weight` nội suy theo N: 100 → 44, 200 → 40, 400 → 32, 600 → 28, 800 → 26, 1000 → 24, 2000 → 20 (đinh dày thì sợi nhạt hơn).
+- `min_distance = round(0,075·N)` (preset: 15/200, 30/400).
+- Giữ `resolution` 600: đo trên 3 ảnh, R 800/1000 cho SSIM thấp hơn (độ đậm `line_weight` tính theo pixel) và chậm hơn 1,5–3×.
+- CLI: `--pins N` khác số đinh của config thì các tham số không ghi rõ (`--max-lines`, `--line-weight`, `--min-distance`) theo gợi ý (in ghi chú). UI: kéo "Số đinh" thì 3 thanh trượt kia nhảy về gợi ý, vẫn chỉnh tay được.
+- Ràng buộc vật lý: khe giữa hai đinh = π·`board.diameter_mm`/N − `pin_diameter_mm`. Khi khe < đường kính đinh, CLI cảnh báo và UI gợi ý đường kính khung tối thiểu (`min_board_diameter_mm`); ví dụ 1000 đinh ⌀1,5 mm cần khung ≥ 960 mm (khung 500 mm chỉ còn khe 0,07 mm).
+- Đo (`docs/benchmarks.md`): SSIM trung bình 3 ảnh tăng đều 0,547 (400 đinh) → 0,586 (600) → 0,604 (800) → 0,613 (1000); thời gian 5 → 12 s.
+
 ### 4.6 Mục tiêu hiệu năng
 | Cấu hình | Mục tiêu (laptop 4–8 core) |
 |---|---|

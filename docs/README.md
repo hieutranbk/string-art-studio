@@ -22,15 +22,18 @@ Hai khối chỉ giao tiếp qua file JSON nên có thể phát triển, kiểm 
 | [05-roadmap.md](05-roadmap.md) | Lộ trình theo giai đoạn, task cụ thể, tiêu chí nghiệm thu |
 | [06-setup-windows.md](06-setup-windows.md) | Cài môi trường trên Windows + VS Code, lệnh chạy, debug |
 | [07-video-reference-analysis.md](07-video-reference-analysis.md) | Phân tích video mẫu: những yếu tố cần tái hiện |
+| [08-handoff.md](08-handoff.md) | **Trạng thái hiện tại, bản đồ code, cách kiểm thử, bẫy đã gặp, việc tiếp theo** (đọc đầu tiên khi tiếp tục dự án) |
+| [benchmarks.md](benchmarks.md) | Số đo theo từng task (thời gian, SSIM, hook, fps render) |
 
 ## Quyết định chính (tóm tắt)
 
 1. **Ngôn ngữ:** Python 3.12 cho cả hai khối (numpy + numba để tính nhanh, skia-python để vẽ chống răng cưa, ffmpeg để xuất video). UI ban đầu dùng **Gradio** (chạy trên trình duyệt, không phải viết frontend).
 2. **Thuật toán v1:** Greedy có cải tiến (chuẩn ngành, dễ hiểu, cho ra một sợi chỉ liên tục). **v2:** tối ưu "binary linear / least squares" theo hướng của Roy Hachnochi để so sánh chất lượng.
-3. **Số đinh:** hỗ trợ N bất kỳ về mặt kỹ thuật nhưng tối ưu, test và cache sẵn cho **200, 240, 300, 360, 400** (200 khớp video mẫu).
+3. **Số đinh:** preset tune sẵn cho **200, 240, 300, 360, 400** (200 khớp video mẫu); số đinh tuỳ ý 60–2000 với tham số gợi ý tự động (03 §4.5.1), video tự thu nhỏ đầu đinh / giãn nhãn khi khung dày đinh.
 4. **Một mô hình tối màu dùng chung:** thuật toán và bộ render dùng **cùng một công thức chồng chỉ** (mỗi sợi phủ thêm opacity α theo kiểu nhân), nhờ vậy preview của thuật toán giống hệt khung hình cuối của video.
 5. **Video:** render offline từng frame (không real-time) để đạt chất lượng cao; lớp chỉ được vẽ **tích lũy** (chỉ vẽ thêm các đường mới mỗi frame) nên hàng nghìn đường vẫn nhanh.
-6. **Bàn tay:** mô phỏng **tay người thợ đi chỉ qua từng đinh** (kéo căng, vòng đinh, giật căng), không làm tờ hướng dẫn hay tay dò hàng của video mẫu. v1 dùng sprite PNG nhiều tư thế, render từ mô hình 3D tay nữ trẻ (Blender + MPFB2, CC0) bằng script, đổi được nail, vòng tay và nhẫn qua config. Chuyển động theo quỹ đạo easing, có bóng đổ theo độ cao tay và motion blur.
+6. **Bàn tay:** mô phỏng **tay người thợ đi chỉ qua từng đinh** (kéo căng, vòng đinh, giật căng), không làm tờ hướng dẫn hay tay dò hàng của video mẫu. v1 dùng sprite PNG nhiều tư thế, render từ mô hình 3D tay nữ trẻ (Blender + MPFB2, CC0) bằng script, đổi được nail, vòng tay và nhẫn qua config. Chuyển động theo quỹ đạo easing, có bóng đổ theo độ cao tay. Ở tốc độ cao, video giống **timelapse quay người thợ thật**: cử chỉ đầy đủ lập theo thời gian thật rồi lấy mẫu theo frame, nhịp không đều (mỏi tay, nghỉ tay) (04 §5.5.1, §7.1).
+7. **UI:** Gradio (`python -m stringart ui`): 3 bước ảnh + crop → sinh thứ tự (preview cập nhật dần) → video. Bước 3 ghép cảnh từ các phần (bố cục, nền bàn, bàn tay, Draw Speed) và lưu thành preset cảnh / preset Draw Speed (04 §10).
 
 ## Cách dùng bộ tài liệu này
 

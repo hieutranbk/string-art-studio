@@ -3,13 +3,17 @@
 Phần mềm sinh **string art tròn** từ ảnh (thứ tự nối đinh) và xuất **video mô phỏng quá trình đan** có bàn tay người.
 Người dùng giao tiếp bằng **tiếng Việt**; trả lời bằng tiếng Việt, còn code, comment, tên biến và commit message viết bằng tiếng Anh.
 
+## Trạng thái hiện tại
+Giai đoạn 0–3 xong; giai đoạn 4 **tạm dừng sau task 4.1** (Gradio UI). Phiên mới: đọc `docs/08-handoff.md` trước (trạng thái, bản đồ code, cách kiểm thử UI, các bẫy đã gặp, việc tiếp theo 4.2–4.5).
+
 ## Tài liệu nguồn (đọc trước khi code)
+- `docs/08-handoff.md`: **trạng thái, bàn giao, việc tiếp theo**
 - `docs/README.md`: tổng quan, các quyết định chính
 - `docs/02-architecture.md`: stack, cấu trúc thư mục, **schema `*.stringart.json`**, config
 - `docs/03-algorithm-spec.md`: Generator (preprocess, mô hình tối màu, greedy, metrics, export)
 - `docs/04-simulation-video-spec.md`: Simulator (lớp cảnh, chỉ, tay, camera, timeline, encoder)
 - `docs/05-roadmap.md`: **danh sách task + tiêu chí nghiệm thu**; đây là nguồn sự thật về tiến độ
-- `docs/06-setup-windows.md`, `docs/07-video-reference-analysis.md`
+- `docs/06-setup-windows.md`, `docs/07-video-reference-analysis.md`, `docs/benchmarks.md` (số đo theo task)
 
 Chỉ đọc phần liên quan tới task đang làm, không cần đọc toàn bộ mỗi lần.
 
@@ -26,6 +30,8 @@ python -m ruff check src tests --fix && python -m ruff format src tests
 python -m stringart --help
 python -m stringart generate tests/data/portrait1.jpg -c configs/generator/default.yaml -o outputs/p1
 python -m stringart render outputs/p1/portrait1.stringart.json -s configs/scene/minimal_bg.yaml --preview
+python -m stringart ui                   # Gradio UI (http://127.0.0.1:7860), --port / --no-browser
+python -m pytest -q -m ""                # cả test slow (ffmpeg / render)
 ```
 
 ## Quy ước code
@@ -53,3 +59,6 @@ python -m stringart render outputs/p1/portrait1.stringart.json -s configs/scene/
 - Test chạm tới ffmpeg hoặc video dài đánh dấu `@pytest.mark.slow`; mặc định bỏ qua (`-m "not slow"`).
 - Khi sửa spec (thay đổi thiết kế), cập nhật file trong `docs/` tương ứng trong cùng thay đổi.
 - Lỗi numba khó đọc: chạy lại với `NUMBA_DISABLE_JIT=1` để debug bằng Python thuần.
+- UI: logic đặt trong `src/stringart/ui/logic.py` (không import Gradio, có test); `ui/app.py` chỉ dựng widget. Kiểm thử UI thật qua `gradio_client` hoặc Chrome headless + DevTools Protocol (`docs/08-handoff.md` §5). Bẫy Gradio 6.33 (`gr.HTML` props, `gr.Progress`, `.input` vs `.change`): `docs/08-handoff.md` §6.
+- File YAML trong `configs/scene/` ngoài 4 preset có sẵn, và trong `configs/scene/speed/` ngoài `tung_doan_vi_du`, là preset người dùng lưu từ UI: không sửa / commit khi chưa hỏi.
+- Bash trên Windows: heredoc dài dễ hỏng ký tự `'` / `\n`; vá nhiều dòng thì ghi script Python ra file tạm rồi chạy, hoặc dùng công cụ Edit.

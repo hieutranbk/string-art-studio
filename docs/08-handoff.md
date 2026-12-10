@@ -1,0 +1,115 @@
+# 08. Trạng thái và hướng dẫn tiếp tục (bàn giao)
+
+Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc file này trước khi tiếp tục trên máy khác hoặc trong một phiên Claude Code mới.
+
+## 1. Đang ở đâu
+
+| Giai đoạn | Trạng thái | Ghi chú |
+|---|---|---|
+| 0. Khởi tạo | Xong | Chưa có CI (GitHub Actions), tuỳ chọn |
+| 1. Generator v1 (greedy) | Xong, mốc M1 | Preset `portrait_200…400`; số đinh tuỳ ý 60–2000 có gợi ý tham số (03 §4.5.1) |
+| 2. Simulator Level 1 | Xong, mốc M2 | Cảnh, lớp chỉ, timeline, camera, hậu kỳ, encoder |
+| 3. Tay người thợ | Xong, mốc M3 | Sprite Blender + MPFB2, cử chỉ đi chỉ, **timelapse** (3.10), nhịp mỏi tay, intro/outro, overlay, 3 preset |
+| 4. UI và hoàn thiện | **Tạm dừng sau 4.1** | 4.1 Gradio app xong; 4.2–4.5 chưa làm |
+| 5. Nâng cao | Chưa | Danh sách trong 05 |
+
+- Test: `python -m pytest -q` → 299 test nhanh; `python -m pytest -q -m ""` → 316 (thêm 17 test `slow` chạm ffmpeg / render). Ruff sạch.
+- Số liệu đo: `docs/benchmarks.md` (theo từng task).
+- Video nghiệm thu không nằm trong git (`outputs/`, `*.mp4` bị ignore); tạo lại bằng lệnh ở §4.
+
+## 2. Thiết lập máy mới
+
+1. Cài Python 3.12, Git, FFmpeg (`winget install Gyan.FFmpeg`), VS Code + Claude Code (06 §1).
+2. `git clone` rồi `.\scripts\setup.ps1` (tạo `.venv`, `pip install -e ".[dev,ui]"`, chạy test).
+3. Kiểm tra: `python -m stringart --help`, `python -m pytest -q`.
+4. Ảnh test: `tests/data/Taylor_Swift.jpg` và `michael_jackson.jpg` **không có trong git** (không rõ license, xem `.gitignore`). Test tự động không cần chúng; chỉ các số đo cũ trong benchmarks dùng chúng. Tự chép vào nếu muốn đo lại cùng bộ ảnh.
+5. Blender 5.x + MPFB2 **chỉ cần khi sinh lại sprite tay** (06 §9). Sprite đã nằm sẵn ở `assets/hands/young_female/`.
+6. Chrome hoặc Edge: chỉ cần nếu muốn kiểm thử UI trên trình duyệt thật (§5).
+
+## 3. Bản đồ code
+
+| Module | Trách nhiệm | Test chính |
+|---|---|---|
+| `config.py` | Mọi pydantic model + load YAML (dotted overrides); `recommended_generator_params`, `pin_gap_mm` | `test_config`, `test_pin_count` |
+| `geometry/pins.py`, `lines.py` | Toạ độ đinh (0-based, đánh số hiển thị 1-based), rasterize dây (Xiaolin Wu, numba) | `test_pins`, `test_lines` |
+| `generator/` | `preprocess` (crop mặt, CLAHE, importance) → `greedy` (numba, callback `progress` / `snapshot`) → `export` (JSON/TXT/PNG); `darkness.py` = **mô hình tối màu dùng chung** | `test_preprocess`, `test_greedy`, `test_export`, `test_metrics` |
+| `render/scene.py` | Lớp tĩnh: bàn (gỗ thủ tục 6 loại / màu trơn), khung, vành số, đinh (tự thu nhỏ khi dày đinh) | `test_scene` |
+| `render/canvas.py` | Lớp chỉ tích luỹ, dây căng / chỉ tự do (`draw_strand`) | `test_canvas*`, `test_hand_thread` |
+| `render/timeline.py` | Draw Speed: modes, profile `ramp` / `custom` / `segments`, `fatigue`, holds, markers | `test_timeline`, `test_ui` (segments) |
+| `render/hand.py` | Sprite tay + tô nail/phụ kiện, `HandRig` (đặt tay), `LineGesture`/`HandMotion` (cử chỉ), `TimelapseClock`, `HandAnimator` (timelapse hoặc lướt vành), intro/outro, support hand, bóng | `test_hand_*` |
+| `render/camera.py`, `compositor.py`, `encoder.py` | Camera intro/outro + rung, hậu kỳ, overlay, pipe ffmpeg | `test_camera_post`, `test_overlay`, `test_encoder` |
+| `render/__init__.py` | `render_video` (pipeline frame, 04 §9), `scale_scene` / `preview_scene` | `test_render`, `test_presets` |
+| `cli.py` | `generate`, `render`, `ui` | `test_cli`, `test_pin_count` |
+| `ui/logic.py` | **Mọi logic UI, không import Gradio**: preset, config từ widget, crop, job generate (thread + snapshot), ghép cảnh (bố cục, nền, tay, Draw Speed), lưu preset | `test_ui` |
+| `ui/app.py` | Chỉ dựng widget Gradio và nối sự kiện | `test_ui::test_app_builds` |
+| `ui/crop_editor.py` | Khung crop thủ công (canvas JS trong `gr.HTML`) | `test_ui::test_crop_editor_values` |
+| `scripts/hands/` | Sinh sprite tay trong Blender, đóng gói `hands.json` | (chạy tay) |
+| `scripts/tune_presets.py` | Tune preset generator (task 1.9) | (chạy tay) |
+
+Cấu hình:
+- `configs/generator/*.yaml`: preset generator.
+- `configs/scene/*.yaml`: preset cảnh. Bốn preset có sẵn (`topdown_wood_vertical`, `topdown_wood_landscape`, `horizontal_wood`, `minimal_bg`) được UI bảo vệ khỏi ghi đè. Các file khác trong thư mục này là preset người dùng lưu từ UI (dữ liệu cá nhân, chỉ commit khi người dùng muốn).
+- `configs/scene/speed/*.yaml`: preset Draw Speed (khối `timing:`); có sẵn `tung_doan_vi_du`.
+
+## 4. Lệnh hay dùng
+
+```powershell
+python -m pytest -q                           # test nhanh
+python -m pytest -q -m ""                     # cả test slow (ffmpeg)
+python -m ruff check src tests; python -m ruff format src tests
+python -m stringart generate tests\data\Tesla.jpeg -c configs\generator\portrait_200.yaml -o outputs\tesla
+python -m stringart generate tests\data\Tesla.jpeg -c configs\generator\portrait_200.yaml --pins 1000 -o outputs\tesla1000
+python -m stringart render outputs\tesla\Tesla.stringart.json --preset topdown_wood_vertical --preview
+python -m stringart ui                        # http://127.0.0.1:7860 (--port, --no-browser, --share)
+```
+
+## 5. Kiểm thử UI
+
+Ba lớp, từ nhanh tới chậm:
+1. **`tests/test_ui.py`**: test hàm thuần trong `ui/logic.py` + `build_app()` dựng được. Khi thêm tính năng UI, đặt logic vào `logic.py` để test được không cần trình duyệt.
+2. **API thật qua `gradio_client`** (đã có trong venv): chạy `python -m stringart ui --port 7861 --no-browser`, rồi `Client("http://127.0.0.1:7861/")`, `client.view_api(return_format="dict")` để xem tên endpoint (tên hàm callback, ví dụ `/on_generate`, `/on_render_preview`). Lưu ý:
+   - Input `gr.State` **không** xuất hiện trong API, nhưng được giữ theo phiên của client. Ví dụ gọi `/on_generate` trước thì `/on_render_preview` thấy `seq_state`.
+   - In tiếng Việt ra console Windows cần `PYTHONIOENCODING=utf-8`.
+3. **Trình duyệt thật (Chrome headless + DevTools Protocol)**, cho các tương tác JS như con lăn và kéo ở crop editor:
+   - Mở Chrome với `--headless=new --remote-debugging-port=9333`, lấy `webSocketDebuggerUrl` từ `http://127.0.0.1:9333/json`.
+   - Dùng `Input.dispatchMouseEvent` (`mouseWheel`, `mousePressed` / `mouseMoved` / `mouseReleased`), `DOM.setFileInputFiles` để upload, `Page.captureScreenshot` để chụp. Toạ độ chuột là toạ độ viewport; vùng `clip` khi chụp là toạ độ trang (cộng `scrollY`).
+   - Client WebSocket tối thiểu viết bằng thư viện chuẩn là đủ (không cần thêm playwright / selenium). Các widget có `elem_id` (`crop-editor`, `num-pins`, `speed-table`, `scene-preset`, `layout`, `hand-preview`, …) để chọn phần tử.
+   - Gõ vào dropdown Gradio bằng `Input.insertText` sẽ chèn thêm vào giá trị cũ. Muốn kiểm tra callback của dropdown thì gọi qua `gradio_client`.
+
+## 6. Bẫy đã gặp (đọc trước khi sửa)
+
+- **Gradio 6.33, `gr.HTML`:** prop tuỳ biến (`gr.HTML(..., foo=...)` hay `gr.update(props=...)`) **không tới được** template / `js_on_load`. Vì vậy crop editor truyền dữ liệu cả hai chiều qua `value`:
+  - Python → JS: JSON `{"img": dataURL}`.
+  - JS → Python: chuỗi `"cx,cy,size"`.
+
+  Template không dùng `${value}`, nên đổi `value` không làm vẽ lại canvas.
+- **Gradio `gr.Progress`:** chỉ được inject khi nó là tham số có default trong chữ ký hàm callback (lambda không được). Ruff B008 đã cho phép `gradio.Progress` trong `pyproject.toml`. `gr.Dataframe` dùng `column_count` (không phải `col_count`).
+- **Sự kiện Slider:** `.change` chạy cả khi đổi giá trị bằng code; dùng `.input` cho thao tác của người dùng (ví dụ "Số đinh" tự gợi ý tham số mà không đè giá trị preset vừa nạp).
+- **numba cache:** khi sửa một hàm njit được hàm njit ở module khác gọi, xoá `*.nbi` / `*.nbc` trong `__pycache__` để tránh chạy code cũ khi đo benchmark.
+- **Mô hình tối màu duy nhất** (`generator/darkness.py`): mọi chỗ vẽ chỉ (preview, video, preview UI) đều đi qua đây. Đừng viết công thức thứ hai.
+- **Timelapse** (04 §5.5.1): cử chỉ tay lập theo *thời gian thật*; `HandAnimator.motion` dùng mốc thời gian thật, nên luôn đi qua `HandAnimator.real_time(t)` / `knot_pins(t)` / `exit_progress(t)` khi có thời gian video. Test kiểm tra ngữ nghĩa thời gian video của chế độ lướt vành phải đặt `fast_mode: sweep`.
+- **Aliasing timelapse:** số frame mỗi dây là số nguyên (ví dụ 0,1 s ở 30 fps) thì frame luôn rơi vào cùng pha cử chỉ. `timing.fatigue` phá hiện tượng này; test dùng nhịp không chia hết (0,11 s).
+- **Texture gỗ:** `assets/textures/` chưa có file ảnh, nên vân gỗ luôn sinh bằng thủ tục. UI bỏ `background.file` khi người dùng chọn loại gỗ.
+- **Shell trên Windows (Git Bash) khi làm với Claude Code:** heredoc dài có dấu `'` hoặc `\n` dễ hỏng. Với các bản vá nhiều dòng, ghi script Python vào file tạm rồi chạy, hoặc dùng công cụ Edit.
+
+## 7. Việc tiếp theo
+
+Giai đoạn 4 còn lại (05):
+- **4.2 `guide.pdf`** (reportlab):
+  - Chỗ nối: `generator/export.py` (docstring đã ghi "guide PDF: task 4.2"), `ExportPaths` cần thêm `pdf`. UI có dòng "Hướng dẫn PDF … task 4.2" ở cột 3; thêm file vào danh sách tải về của `on_generate`.
+  - Nội dung gợi ý: bảng thứ tự đinh theo trang (đánh số 1-based như `sequence.txt`), sơ đồ vòng đinh, thông số khung / chỉ, ảnh preview.
+- **4.3 Âm thanh**: tick SFX mỗi lần móc chỉ (thời điểm = `timeline.line_end`, ở timelapse rất dày nên cần gộp / giới hạn) + nhạc nền; trộn bằng ffmpeg sau khi encode (`render/encoder.py`). Thư mục `assets/audio/` đã dự kiến trong 02.
+- **4.4 Nhập sequence từ tool khác** (TXT/CSV → `*.stringart.json`): dùng `geometry/pins.py` cho quy ước đánh số; sau đó `stringart render` dùng được ngay.
+- **4.5 Đóng gói Windows**: `run.bat` (tạo venv nếu chưa có, `python -m stringart ui`) hoặc pyinstaller; lưu ý numba cache và đường dẫn asset (UI đã tự tìm asset theo gốc repo: `ui/logic.py: _repo_path`).
+
+Hạn chế đã biết / backlog:
+- Tay trái trên bố cục `horizontal` (khung lệch phải) phải vươn qua phần chừa chữ. Cấu hình hợp lệ nhưng kém đẹp; có thể thêm bố cục khung lệch trái.
+- Khung trên 600 đinh: video đúng, nhưng 1000 đinh trên khung 500 mm không đóng được thật (UI / CLI cảnh báo, gợi ý khung ≥ 960 mm).
+- Chưa có CI; chưa có test end-to-end UI trên trình duyệt trong repo (cách làm ở §5).
+- Thuật toán v2 (`generator/linear.py`) còn là stub (giai đoạn 5).
+
+## 8. Quy trình làm việc (đã dùng suốt dự án)
+
+- Mỗi task: `/task N` (skill trong `.claude/`): đọc spec → kế hoạch ngắn → test + code → `pytest` + `ruff` → nghiệm thu, đưa ảnh/video vào `outputs/` → đánh dấu `[x]` trong 05, ghi `docs/benchmarks.md` → tóm tắt bằng tiếng Việt + đề xuất commit message.
+- Chỉ commit khi người dùng đồng ý. Nhánh `feat/<task>`, merge fast-forward vào `master`, push khi được yêu cầu. Commit message theo Conventional Commits, tiếng Anh.
+- Mọi thay đổi thiết kế phải sửa tài liệu `docs/` tương ứng trong cùng commit.

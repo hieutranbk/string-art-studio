@@ -178,3 +178,36 @@ Mốc "hook" (Einstein 200 đinh) với `fatigue` của preset: `topdown_wood_ve
 
 Render Isaac_Newton (400 đinh, 6500 dây, `realtime` 0,2 s/dây, `fatigue` amount 0,25 / jitter 0,15 / tiring 0,15 / nghỉ mỗi ~300 dây): 1305 s video.
 
+## Task 4.1: UI Gradio (2026-12-10)
+
+Chạy `python -m stringart ui`, điều khiển qua `gradio_client` (Tesla.jpeg, `portrait_200`, 4500 dây, crop theo khuôn mặt):
+
+| Bước | Thời gian |
+|---|---|
+| Dựng app (`build_app`) | 3,3 s |
+| Sinh thứ tự, kể cả 18 lần vẽ preview 480 px | 6,6 s (greedy 1,4 s) |
+| Render xem nhanh `topdown_wood_vertical` 24 s (540×960, 15 fps, 360 frame) | 7 s (69 fps) |
+
+Ảnh: `outputs/ui_check/` (`live_*.webp`: preview đang sinh; `ui_preview.mp4`).
+
+Phản hồi task 4.1 (crop thủ công bằng chuột, tốc độ theo từng đoạn): kiểm tra trên Chrome headless.
+- Tesla.jpeg (940×1260): lăn chuột 3 nấc quanh khuôn mặt + kéo 60 px → crop `[260, 345, 319]` được generator dùng. Ảnh: `outputs/ui_check/editor_steps.png`.
+- Từng đoạn 25% × 0,1 s / 25% × 0,05 s / 2% × 1 s / còn lại 0,01 s, 4500 dây: video 285 s (khớp tính tay). Ảnh: `outputs/ui_check/ui_segments.png`.
+
+## Số đinh 600–1000 (2026-12-10)
+
+Greedy, `resolution` 600 trừ khi ghi khác; 3 ảnh Tesla / Albert_Einstein / Taylor_Swift; tham số theo `recommended_generator_params` (03 §4.5.1).
+
+| Số đinh | max_lines | line_weight | min_distance | R | SSIM (Tesla / Einstein / Swift) | TB | Thời gian / ảnh |
+|---|---|---|---|---|---|---|---|
+| 400 | 6500 | 32 | 30 | 600 | 0,640 / 0,506 / 0,496 | 0,547 | 4–5 s |
+| 600 | 8500 | 28 | 45 | 600 | 0,680 / 0,548 / 0,531 | 0,586 | 7 s |
+| 600 | 8500 | 28 | 45 | 800 | 0,621 / 0,474 / 0,491 | 0,529 | 10–11 s |
+| 800 | 10500 | 26 | 60 | 600 | 0,689 / 0,577 / 0,545 | 0,604 | 8–10 s |
+| 800 | 10500 | 26 | 60 | 800 | 0,654 / 0,504 / 0,517 | 0,558 | 14–15 s |
+| 1000 | 12500 | 24 | 75 | 600 | 0,695 / 0,587 / 0,558 | 0,613 | 10–12 s |
+| 1000 | 12500 | 20 | 75 | 600 | 0,708 / 0,573 / 0,548 | 0,610 | 6–12 s |
+| 1000 | 12500 | 24 | 75 | 1000 | 0,608 / 0,477 / 0,503 | 0,529 | 27–31 s |
+
+Video 1000 đinh: `outputs/pins_exp/tesla_1000.mp4` (đầu đinh ~1 px, nhãn mỗi 20 đinh).
+

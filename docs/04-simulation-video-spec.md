@@ -69,6 +69,7 @@ Cài đặt (task 2.6, `render/canvas.py`, bật/tắt trong `thread:` của sce
 - Số trên vành: chỉ khi `labels_every > 0`; vẽ nhãn chia hết cho `labels_every` và mọi nhãn trong `highlight` (key là số đinh 1-based, nên phụ thuộc N). Chữ nằm theo tiếp tuyến, giữa dải vành; nửa dưới xoay thêm 180° để luôn đọc thuận. Font: `label_font` nếu có, không thì Bahnschrift/Roboto Condensed/Arial (condensed, đậm 600).
 - Đầu đinh: bán kính 2,5–3,5 px (ở 1080p), gradient `#c9a45c → #7a5a22`, chấm sáng lệch trên trái, bóng lệch dưới phải 1–2px.
 - Số: font sans condensed, cỡ ~14px, xoay theo góc đinh; số đặc biệt tô màu.
+- **Khung dày đinh (600–2000 đinh):** bán kính đầu đinh vẽ = min(`pins.radius_px`, 0,38 × khoảng cách hai đinh), để các đầu đinh không dính thành dải (khung 900 px, 1000 đinh: khoảng cách 2,6 px → đầu đinh ~1 px). Bước nhãn tăng lên mức tròn kế tiếp (10, 20, 25, 50, 100, …) sao cho hai nhãn cách nhau ≥ 2,2 × `label_size_px` dọc vòng đinh (1000 đinh: mỗi 20 đinh một nhãn); `highlight` vẫn luôn vẽ. Bán kính này cũng dùng cho tiếp tuyến dây (`tangent_offset`) và vòng nút (`render/scene.py`: `pin_radius`, `label_every`). Với 200–400 đinh của các preset, không đổi gì.
 
 ## 5. Bàn tay người thợ
 
@@ -350,6 +351,10 @@ hands:
   shadow: { offset: [8, 12], blur_px: 12, opacity: 0.35 }
   seed: 0
 ```
+UI (task 4.1, `ui/logic.py`: `HandChoice`, `apply_hand_choice`, `hand_preview`): mục "Bàn tay người thợ" chỉnh `enabled`, `handedness`, `style.nails` (+ `nail_color` khi `custom`), `style.bracelet`, `style.ring`, có ảnh xem trước tư thế `pinch` trên nền gỗ; chọn preset cảnh thì các ô lấy theo preset, lưu preset thì giữ kiểu tay.
+- Tay trái trên preset chỉ có neo vai phải: neo vai trái = đối xứng neo phải qua giữa khung hình, cuộn chỉ cũng lật sang trái.
+- Bật tay trên preset chưa có tay (ví dụ `minimal_bg`): neo vai = tâm khung + (0,89 D; 0,93 D), cuộn chỉ = tâm + (0,71 D; 1,16 D) (D = đường kính khung, tỉ lệ lấy từ `topdown_wood_vertical`), đều nằm ngoài khung hình.
+
 Camera: `camera.intro_focus_first_pin: true` (mặc định). Khi có tay, intro nhắm vào đinh đầu tiên; đặt `false` để giữ `intro_focus_deg`.
 
 `sheet:` và `hands.second_hand_on_sheet` đã bỏ khỏi config và preset (task 3.1); config cũ có các key này sẽ báo lỗi. Khi chạy `--preview`, `scale_scene` scale cả các kích thước px của tay (neo vai, cuộn chỉ, bán kính vòng, bóng).
@@ -381,8 +386,13 @@ timing:
   mode: target_duration       # target_duration | lines_per_second | realtime
   target_duration_s: 24       # TỔNG thời lượng video = intro + vẽ + holds + outro (mode target_duration)
   lines_per_second: 150       # mode lines_per_second
-  speed_profile: ramp         # constant | ramp | custom
+  speed_profile: ramp         # constant | ramp | custom | segments
   realtime_seconds_per_line: 1.5   # mode realtime
+  segments:                   # profile segments: các đoạn liên tiếp theo % số dây, mỗi đoạn một tốc độ
+    - { portion: 0.25, seconds_per_line: 0.1 }    # 25% số dây đầu: 0,1 s mỗi dây
+    - { portion: 0.25, seconds_per_line: 0.05 }   # 25% tiếp theo
+    - { portion: 0.02, seconds_per_line: 1.0 }    # 2% tiếp theo: chậm hẳn
+    - { seconds_per_line: 0.01 }                  # không có portion = phần còn lại
   custom_curve: [[0, 0.2], [0.3, 1.0], [1, 1.0]]   # profile custom: [tiến độ, tốc độ tương đối], nội suy tuyến tính
   ramp:
     slow_lines: 12            # vài dây đầu chiếu chậm cho người xem hiểu cách làm
@@ -400,6 +410,12 @@ timing:
     rest_lines: 4             # một lần nghỉ dài bằng 4 dây trung bình
     seed: 0
 ```
+
+Profile `segments` (task 4.1, `timeline.segment_durations`):
+- Danh sách đoạn theo thứ tự; `portion` là tỉ lệ trên tổng số dây (0..1), ranh giới làm tròn tới dây nguyên. Chỉ đoạn cuối được bỏ `portion` (= phần còn lại); tổng các `portion` ≤ 1, nếu nhỏ hơn 1 thì đoạn cuối kéo dài tới dây cuối.
+- Ở mode `lines_per_second` / `realtime`: tốc độ tuyệt đối, độ dài video suy ra (ví dụ 4000 dây với 4 đoạn ở trên: 1000×0,1 + 1000×0,05 + 80×1 + 1920×0,01 + intro/outro = 254,2 s). Ở mode `target_duration`: giữ tỉ lệ tốc độ giữa các đoạn và co giãn cho vừa thời lượng.
+- Chuyển đoạn đổi tốc độ ngay (đúng con số người dùng đặt); nhịp mỏi tay (`fatigue`) vẫn áp lên trên nếu bật.
+- UI: chọn "Theo từng đoạn (% số dây)", sửa bảng [% số dây, giây mỗi dây] (để trống % ở dòng cuối = phần còn lại), có thể lưu thành preset cảnh mới trong `configs/scene/` (không ghi đè 4 preset có sẵn).
 
 Nhịp mỏi tay (`timing.fatigue`, `timeline.fatigue_factors`):
 - Hệ số mỗi dây `pace[k] = exp(amount·x[k] + jitter·ε[k] + ln(1 + tiring)·k/(K−1))`, chuẩn hoá về trung bình 1. `x` là quá trình AR(1) phương sai 1, hệ số `e^{−1/period_lines}`; `ε` nhiễu chuẩn độc lập. Mọi random qua `default_rng(seed)`.
@@ -471,6 +487,13 @@ close pipe → mux audio (nếu có)
 - Đầu ra thêm: `--alpha` xuất ProRes 4444 / PNG sequence trong suốt chỉ gồm khung + chỉ (để chồng vào video khác); `--frames-only` PNG sequence; thumbnail = frame cuối.
 
 ## 10. Preset cảnh
+
+**Preset cảnh** = bộ cấu hình của bước 3 (video): bố cục khung hình, nền bàn, bàn tay người thợ, Draw Speed (cùng khung, đinh, chỉ, camera, hậu kỳ). Trong UI (task 4.1, `ui/logic.py: scene_config`) cảnh được **ghép từ các phần**: chọn một preset để nạp mọi phần, rồi thay từng phần độc lập trước khi render, và lưu cả bộ thành preset mới (`configs/scene/<tên>.yaml`, không ghi đè 4 preset có sẵn).
+- **Bố cục** (`LAYOUTS`): "giữ theo preset cảnh" hoặc một trong 3 bố cục có sẵn: nhìn từ trên xuống dọc 9:16 (`topdown_wood_vertical`), nhìn từ trên xuống ngang 16:9 khung giữa (`topdown_wood_landscape`), ngang 16:9 khung lệch phải chừa chỗ chữ (`horizontal_wood`). Chọn bố cục thì lấy kích thước khung hình, tâm / đường kính / vành khung, neo vai, cuộn chỉ và cỡ tay của preset đó; các phần khác giữ nguyên. Khi nạp preset, bố cục được nhận ra theo kích thước khung hình + tâm + đường kính khung.
+- **Nền bàn**: bàn gỗ (6 loại gỗ: sồi sáng, quét vôi trắng, thông mật ong, tếch, óc chó, gỗ kho cũ; vân dọc / ngang; vân gỗ sinh bằng thủ tục, file texture của preset bị bỏ để loại gỗ đã chọn hiện ra) hoặc màu trơn. Có ảnh xem trước bố cục + nền (lớp tĩnh thu nhỏ, ~0,04 s).
+- **Bàn tay**: §5.8.
+- **Draw Speed**: §7.1. Draw Speed lưu được **riêng** thành preset dùng lại cho mọi cảnh: `configs/scene/speed/<tên>.yaml` (khối `timing:`; thư mục con này không nằm trong danh sách preset cảnh). Chọn một preset Draw Speed thì timing của nó thay timing của preset cảnh (`timing_base`), các ô Draw Speed hiện theo nó (bảng từng đoạn nếu có) và vẫn chỉnh tiếp được. Có sẵn `tung_doan_vi_du` (25% × 0,1 s, 25% × 0,05 s, 2% × 1 s, còn lại 0,01 s, nhịp người thật).
+
 | Preset | Mô tả |
 |---|---|
 | `topdown_wood_vertical` | Bố cục như video mẫu: 9:16 (1080×1920), bàn gỗ sáng, khung trắng vành kem, chỉ xanh đen, tay người thợ đi chỉ từ dưới phải (không tờ giấy), nail nude + lắc bạc + nhẫn, 24 s |

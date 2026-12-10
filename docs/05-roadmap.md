@@ -2,11 +2,13 @@
 
 Ước lượng thời gian tính theo một người làm bán thời gian; điều chỉnh theo thực tế. Đánh dấu `[x]` khi xong.
 
+**Trạng thái (2026-12-10):** giai đoạn 0–3 xong (M1–M3); giai đoạn 4 tạm dừng sau 4.1. Chi tiết bàn giao và việc tiếp theo: `08-handoff.md`.
+
 ## Giai đoạn 0: Khởi tạo (0,5 ngày)
-- [ ] Tạo repo `stringart-studio`, cấu trúc thư mục như 02 §2, chép bộ tài liệu vào `docs/`.
-- [ ] `pyproject.toml`, venv, cài thư viện (06-setup-windows.md).
-- [ ] `ruff`, `pytest` chạy được; GitHub Actions (Windows runner) chạy test, tuỳ chọn.
-- [ ] Chuẩn bị `tests/data/`: 3–5 ảnh chân dung có quyền sử dụng, 1 ảnh đường chéo tổng hợp.
+- [x] Tạo repo `stringart-studio`, cấu trúc thư mục như 02 §2, chép bộ tài liệu vào `docs/`.
+- [x] `pyproject.toml`, venv, cài thư viện (06-setup-windows.md; `scripts/setup.ps1`).
+- [x] `ruff`, `pytest` chạy được. GitHub Actions (Windows runner): chưa làm (tuỳ chọn).
+- [x] Chuẩn bị `tests/data/`: ảnh chân dung (2 ảnh không rõ license chỉ giữ local, xem `.gitignore`); test tự động dùng ảnh tổng hợp nhỏ.
 
 **Nghiệm thu:** `pytest` xanh (test rỗng), `python -m stringart --help` chạy.
 
@@ -59,7 +61,12 @@ Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫ
 **Mốc M3 (đạt 2026-12-10):** video có tay người thợ đi chỉ qua từng đinh một cách tự nhiên; bố cục và nhịp tham khảo video mẫu (không tái hiện tờ hướng dẫn). Video: `outputs/presets/einstein_*.mp4`.
 
 ## Giai đoạn 4: UI và hoàn thiện (3–5 ngày)
-- [ ] 4.1 Gradio app: upload, crop vuông, chọn preset số đinh, slider (max lines, line weight, min distance, contrast), nút Generate (progress bar, preview cập nhật dần), chọn scene preset, Draw Speed/thời lượng, nút Render (preview nhanh / final), tải JSON/TXT/PDF/MP4.
+**Tạm dừng sau 4.1 (2026-12-10).** Gợi ý cách làm 4.2–4.5 và các chỗ nối trong code: `08-handoff.md` §7.
+- [x] 4.1 Gradio app: upload, crop vuông, chọn preset số đinh, slider (max lines, line weight, min distance, contrast), nút Generate (progress bar, preview cập nhật dần), chọn scene preset, Draw Speed/thời lượng, nút Render (preview nhanh / final), tải JSON/TXT/PDF/MP4.
+  - Cài đặt (`src/stringart/ui/`, `python -m stringart ui`): ba cột 1. Ảnh + crop vuông (tự động theo khuôn mặt / giữa ảnh, có ảnh xem vùng sẽ đan; thủ công: khung vuông cố định trên canvas, lăn chuột phóng to / thu nhỏ quanh con trỏ, kéo để di chuyển ảnh, nhấp đúp để vừa khung, `ui/crop_editor.py`), 2. Sinh thứ tự (preset `configs/generator` + thanh **Số đinh 60–2000** và đường kính khung (mm), kéo số đinh thì số dây / độ đậm / khoảng cách đinh nhảy về gợi ý, kèm dòng khoảng cách đinh thật và cảnh báo khi quá dày (03 §4.5.1); slider số dây, độ đậm, khoảng cách đinh, tương phản = gamma + CLAHE; preview vẽ lại mỗi 250 dây bằng mô hình tối màu chung qua callback `snapshot` của greedy), 3. Video (preset cảnh = bộ cấu hình bước 3, ghép từ các phần rồi lưu thành preset mới (04 §10); mục **Bố cục và nền bàn**: 3 bố cục topdown dọc / topdown ngang / horizontal lệch phải, bàn gỗ 6 loại + hướng vân hoặc màu trơn, ảnh xem trước; mục **Bàn tay người thợ**: bật/tắt, tay phải/trái, sơn móng 7 kiểu gồm màu tự chọn, vòng tay 5 kiểu, nhẫn, ảnh xem trước bàn tay; Draw Speed: theo preset / tổng thời lượng / giây mỗi dây tốc độ đều / theo từng đoạn % số dây (bảng, profile `segments`, 04 §7.1), lưu / chọn **preset Draw Speed riêng** trong `configs/scene/speed/` để dùng lại với mọi cảnh, bật tắt nhịp người thật, ước tính độ dài video, lưu thành preset cảnh mới; nút Render xem nhanh ½ độ phân giải 15 fps / bản cuối, thanh tiến độ theo frame).
+  - Output mỗi lần sinh: `outputs/ui/<tên ảnh>_<thời điểm>/`. Tải về JSON, TXT, ảnh preview/so sánh, MP4. PDF chờ task 4.2.
+  - Kiểm tra trên trình duyệt thật (Chrome headless điều khiển qua DevTools Protocol): lăn chuột 3 nấc + kéo → generator nhận đúng crop đã chỉnh; chế độ từng đoạn ước tính đúng (4500 dây → 285 s), lưu preset rồi nạp lại hiện lại bảng.
+  - Nghiệm thu: chạy server thật, điều khiển qua `gradio_client` (Tesla, 4500 dây: sinh 6,6 s, render xem nhanh 24 s video trong 7 s); `tests/test_ui.py`.
 - [ ] 4.2 `guide.pdf` (reportlab).
 - [ ] 4.3 Âm thanh: tick SFX + nhạc nền.
 - [ ] 4.4 Nhập sequence từ tool khác (TXT/CSV), dùng Simulator độc lập.
