@@ -222,6 +222,21 @@ Mắt người không theo kịp từng đinh, nên cử chỉ rút gọn dần 
 - **Đoạn chỉ tự do:** từ `thread_exit` của sprite tới `spool_anchor` ngoài frame (cuộn chỉ). Vẽ Bezier bậc 2 hơi chùng (độ võng tăng khi tay lại gần cuộn), opacity thấp hơn dây căng, nằm **dưới** sprite tay (bị bàn tay che một phần).
 - **Bất biến (test):** mọi frame, đầu dây căng trùng `fingertip` (≤ 0,5 px) và gốc dây trùng điểm tiếp xúc của đinh vừa commit.
 
+Cài đặt (task 3.4):
+- **`ThreadCanvas.draw_strand(out, pts, alpha)`:** vẽ đường gấp khúc trong toạ độ frame, kể cả ngoài ô chỉ S×S (vành, mặt bàn). Dùng chung rasterizer Wu và `thread_cover` của mô hình tối màu: `lin = lin·B + thread·(1 − B)`, `B = 1 − min(α·c, 1)`. Đầu vào là sRGB uint8, đổi qua bảng tra 256 mục; đầu ra mã hoá bằng LUT 16 bit như lớp chỉ.
+- **`ThreadCanvas.taut_path(line, tip, wrapping)`:**
+  - Bình thường: `path_ends[line]` điểm rời (cùng điểm lớp tích luỹ dùng, có `tangent_offset`) → đầu ngón tay.
+  - Trong pha vòng: gấp thêm tại điểm đến của đinh đích.
+  - Trước dây đầu: từ tâm đinh đầu. Sau dây cuối: từ điểm đến của dây cuối.
+  - Độ đậm bằng `alphas[line]` (đúng một dây). Dây căng vẽ **trên** lớp đinh (lớp 7).
+- **Ranh giới thời gian:** `HandMotion` dùng đúng quy tắc của `timeline.committed` (`searchsorted(line_end, t + 1e-9, "right")`). Tại `line_end` dây đã commit và cử chỉ của dây sau bắt đầu từ cùng điểm, nên dây căng luôn mọc từ đinh vừa commit.
+- **Chỉ tự do** (`free_thread_points`, bật khi `thread.free_end_to_spool`): Bezier bậc 2 từ `thread_exit` tới `hands.spool_anchor`, võng sang ngang 3–10% chiều dài. Tay càng gần cuộn (độ vươn thấp) thì càng võng. Độ đậm 0,7·α. Vẽ trước bàn tay nên bị tay che một phần.
+- **`render_video`** khi `hands.enabled`:
+  - `ThreadCanvas.render_frame` không vẽ dây đang kéo dọc dây cung nữa (vẫn rung dây mới).
+  - Thứ tự vẽ mỗi frame (`draw_hand_layers`): chỉ tự do → dây căng → tay. Sau đó mới tới camera và hậu kỳ. Tạm thời tay vẽ trong không gian 1×, trước camera.
+  - Ảnh tĩnh độ phân giải cao cho intro bị tắt khi có tay, vì ảnh đó không chứa tay; intro tạm thời mềm hơn. Task 3.6 sẽ chuyển tay ra sau camera và bật lại.
+  - Đo được: Tesla 5500 dây, preset `topdown_wood_vertical`, 720 frame trong 19,6 s (37 fps, gồm camera và hậu kỳ).
+
 ### 5.7 Bóng tay và vẽ trong không gian output
 - **Bóng (lớp 9):** alpha của sprite chuyển thành màu đen, blur 10–14 px (tăng theo `h`), offset cùng hướng sáng với bóng khung (§2 lớp 2), opacity 0,3–0,4. Bóng đổ lên cả mặt khung lẫn bàn.
 - Tay, bóng và chỉ tự do được vẽ **sau camera warp**, trực tiếp trong không gian output, bằng ma trận camera ghép với transform của sprite. Nhờ vậy tay vẫn nét khi intro zoom 2,5× (sprite gốc có độ phân giải cao hơn nhiều so với kích thước hiển thị). Hậu kỳ (lớp 12) áp sau cùng.
@@ -336,7 +351,7 @@ close pipe → mux audio (nếu có)
 - **Mục tiêu:** ≥ 15 frame/s render ở 1080×1920 (video 24 s ≤ 1 phút).
 - Chế độ `--preview`: 1/2 độ phân giải, 15 fps, không motion blur (`render.preview_scene` scale mọi kích thước px của cảnh).
 - Cài đặt Level 1 (task 2.5): `stringart render` → `render.render_video`: lớp tĩnh (cache) + `ThreadCanvas` + `Timeline` + `VideoEncoder`; ghi `<tên>.mp4`, `<tên>.thumb.png` (frame cuối), `<tên>.markers.json`. Tay, tờ giấy, camera, hậu kỳ, overlay chưa render (CLI in ghi chú nếu cảnh bật chúng). `--alpha`, `--frames-only` chưa làm.
-- **Lớp 7 khi tắt tay** (`hands.enabled: false`, giữ nguyên ở giai đoạn 3): dây đang kéo vẽ từ đinh vừa rời tới điểm `progress` trên dây cung (cùng rasterizer/mô hình tối màu, không commit). Nhờ vậy đoạn chậm đầu video không đứng hình (đo: 0/150 frame đứng so với 122/150 khi chỉ commit dây hoàn chỉnh).
+- **Lớp 7 khi tắt tay** (`hands.enabled: false`, giữ nguyên ở giai đoạn 3; khi bật tay xem §5.6): dây đang kéo vẽ từ đinh vừa rời tới điểm `progress` trên dây cung (cùng rasterizer/mô hình tối màu, không commit). Nhờ vậy đoạn chậm đầu video không đứng hình (đo: 0/150 frame đứng so với 122/150 khi chỉ commit dây hoàn chỉnh).
 - Đầu ra thêm: `--alpha` xuất ProRes 4444 / PNG sequence trong suốt chỉ gồm khung + chỉ (để chồng vào video khác); `--frames-only` PNG sequence; thumbnail = frame cuối.
 
 ## 10. Preset cảnh

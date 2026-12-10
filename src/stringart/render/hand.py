@@ -898,7 +898,8 @@ class HandMotion:
         if self.k == 0 or t < self.line_start[0]:
             xy = self.rest_xy()
             return HandState(tuple(xy), "rest", 0.0, "before", -1, tuple(self.points[0]))
-        k = int(np.searchsorted(self.line_end, t, side="left"))
+        # same rule as timeline.committed: a line whose end time is reached is strung -> next gesture
+        k = int(np.searchsorted(self.line_end, t + 1e-9, side="right"))
         if k >= self.k:
             g = self.gesture(self.k - 1)
             return HandState(tuple(g.end_xy), "rest", 0.0, "after", self.k, tuple(g.b))
@@ -963,12 +964,44 @@ class HandAnimator:
         )
         return st, pl
 
-    def draw(self, frame: np.ndarray, t: float) -> tuple[HandState, HandPlacement]:
-        """Draw the hand at time t over `frame` (opaque uint8 RGBA, in place)."""
-        st, pl = self.place(t)
+    def render(self, frame: np.ndarray, st: HandState, pl: HandPlacement) -> None:
+        """Draw a placed hand (with its pose cross-fade) over `frame` (opaque uint8 RGBA, in place)."""
         if st.prev_pose is not None and st.blend < 1.0:
             prev = self.rig.with_pose(pl, st.prev_pose)
             self.rig.render_blend(frame, [(prev, 1.0 - st.blend), (pl, st.blend)])
         else:
             self.rig.render(frame, pl)
+
+    def draw(self, frame: np.ndarray, t: float) -> tuple[HandState, HandPlacement]:
+        """Place and draw the hand at time t over `frame` (opaque uint8 RGBA, in place)."""
+        st, pl = self.place(t)
+        self.render(frame, st, pl)
         return st, pl
+
+
+# ============================================================================ free thread (task 3.4)
+
+FREE_SAG = (0.03, 0.10)  # sideways sag of the free thread, fraction of its length: taut .. slack
+FREE_OPACITY = 0.7  # relative to the thread alpha (the free end is a single loose strand)
+FREE_SEGMENTS = 24
+
+
+def free_thread_points(
+    exit_xy: tuple[float, float],
+    spool_xy: tuple[float, float],
+    slack: float,
+    side: float = 1.0,
+    segments: int = FREE_SEGMENTS,
+) -> np.ndarray:
+    """Free thread from the hand (`thread_exit`) to the spool: a quadratic Bezier lying on the table,
+    bowed sideways by FREE_SAG (slack 0 = taut ... 1 = loose); `side` = +-1 picks the bow side."""
+    p0, p2 = np.asarray(exit_xy, float), np.asarray(spool_xy, float)
+    d = p2 - p0
+    length = float(np.hypot(*d))
+    if length < 1e-9:
+        return np.array([p0, p2])
+    n = np.array([-d[1], d[0]]) / length
+    sag = FREE_SAG[0] + (FREE_SAG[1] - FREE_SAG[0]) * float(np.clip(slack, 0.0, 1.0))
+    p1 = (p0 + p2) / 2 + n * side * sag * length * 2.0  # control at 2x: curve apex = sag * length
+    u = np.linspace(0.0, 1.0, segments + 1)[:, None]
+    return np.ascontiguousarray((1 - u) ** 2 * p0 + 2 * (1 - u) * u * p1 + u**2 * p2)

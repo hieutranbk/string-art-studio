@@ -87,3 +87,9 @@ Demo `outputs/hands/gesture_1lps.mp4` (1080×1920) và `gesture_1lps_closeup.mp4
 | Thay đổi vận tốc giữa hai mẫu liên tiếp (240 Hz) | < 12% tốc độ đỉnh (test) |
 | Lệch vị trí qua mọi ranh giới pha (±0,1 ms) | < 1 px (test) |
 
+## Task 3.4: dây gắn tay, render đầy đủ (2026-12-10)
+
+`stringart render outputs/render/Tesla.stringart.json --preset topdown_wood_vertical` (5500 dây, 1080×1920, 24 s, có camera, hậu kỳ, tay, dây căng và chỉ tự do): 720 frame trong 19,6 s, tức **37 fps**. Video: `outputs/hands/tesla_hands.mp4`.
+
+Test bất biến (`tests/test_hand_thread.py`): ở mọi frame, đầu dây căng cách đầu ngón tay ≤ 0,5 px, và gốc dây trùng điểm rời của đinh vừa commit (sai số 1e-9).
+

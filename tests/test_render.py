@@ -78,7 +78,7 @@ def test_preview_scene_halves_everything() -> None:
 
 def test_unsupported_features_listed() -> None:
     notes = unsupported_features(load_scene_config(ROOT / "configs" / "scene" / "topdown_wood_vertical.yaml"))
-    assert any("hands" in n for n in notes) and not any("sheet" in n for n in notes)
+    assert not any("hands" in n or "sheet" in n for n in notes)  # hands rendered since task 3.4
     assert not any("camera" in n or "post" in n for n in notes)  # rendered since task 2.7
     assert unsupported_features(SceneConfig()) == []
 

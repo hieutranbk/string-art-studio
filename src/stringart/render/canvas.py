@@ -30,7 +30,13 @@ import numpy as np
 from numba import njit, prange
 
 from stringart.config import PinNumbering
-from stringart.generator.darkness import apply_coverage, hex_to_linear_rgb, linear_to_srgb, srgb_to_linear
+from stringart.generator.darkness import (
+    apply_coverage,
+    hex_to_linear_rgb,
+    linear_to_srgb,
+    srgb_to_linear,
+    thread_cover,
+)
 from stringart.generator.preprocess import PIN_MARGIN_PX
 from stringart.geometry.lines import wu_line
 from stringart.geometry.pins import pin_positions_for_image
@@ -50,6 +56,42 @@ _SRGB_LUT = np.clip(
     np.rint(linear_to_srgb(np.arange(_LUT_MAX + 1, dtype=np.float32) / _LUT_MAX) * 255.0), 0, 255
 ).astype(np.uint8)
 """Linear [0, 1] quantized to 16 bits -> sRGB uint8 (error <= 1 level vs. exact encoding)."""
+
+
+_U8_TO_LIN = srgb_to_linear(np.arange(256, dtype=np.float32) / 255.0).astype(np.float32)
+"""sRGB uint8 -> linear float32."""
+
+
+@njit(cache=True)
+def _strand_into(
+    frame: np.ndarray,
+    pts: np.ndarray,
+    alpha: float,
+    thread_lin: np.ndarray,
+    u8_lin: np.ndarray,
+    lut: np.ndarray,
+) -> None:
+    """Draw a polyline (M, 2) in frame pixels over an RGBA frame with the shared darkness model:
+    lin = lin * B + thread * (1 - B), B = 1 - min(alpha * coverage, 1) (Xiaolin Wu coverage)."""
+    h, w = frame.shape[0], frame.shape[1]
+    m = 2 * (max(w, h) + 2)
+    idx = np.empty(m, dtype=np.int64)
+    cov = np.empty(m, dtype=np.float32)
+    scale = np.float32(lut.shape[0] - 1)
+    for i in range(pts.shape[0] - 1):
+        n = wu_line(pts[i, 0], pts[i, 1], pts[i + 1, 0], pts[i + 1, 1], w, h, idx, cov)
+        for j in range(n):
+            a = thread_cover(alpha, cov[j])
+            if a <= 0.0:
+                continue
+            y = idx[j] // w
+            x = idx[j] - y * w
+            b = np.float32(1.0 - a)
+            for c in range(3):
+                v = u8_lin[frame[y, x, c]] * b + thread_lin[c] * (np.float32(1.0) - b)
+                if v > 1.0:
+                    v = np.float32(1.0)
+                frame[y, x, c] = lut[int(v * scale + np.float32(0.5))]
 
 
 def encode_srgb_u8(linear: np.ndarray) -> np.ndarray:
@@ -304,6 +346,46 @@ class ThreadCanvas:
         dst = out[ys, xs, :3].astype(np.float32)
         out[ys, xs, :3] = np.clip(np.rint(self._pin_src[:, :3] + dst * (1.0 - a)), 0, 255).astype(np.uint8)
         return out
+
+    # ------------------------------------------------------------ strands in frame space (task 3.4)
+
+    def pin_frame(self, pin: int) -> tuple[float, float]:
+        """Frame coordinates of a pin (0-based index), exactly where the thread layer draws it."""
+        p = self.pins_local[pin]
+        return float(p[0] + self.x0), float(p[1] + self.y0)
+
+    def taut_path(self, line: int, tip: tuple[float, float], wrapping: bool = False) -> np.ndarray:
+        """Taut thread (M, 2) in frame px from the last hooked pin to the fingertip `tip`.
+
+        `line` is the line being strung: it starts at its departure contact on the nail flank (same
+        point the accumulated layer uses). While `wrapping` the target pin, the thread folds at the
+        target's arrival contact. Before the first line it starts at the first pin; after the last
+        line, at the last line's arrival contact."""
+        ox, oy = self.x0, self.y0
+        k = self.num_lines
+        if k == 0 or line < 0:
+            start = self.pin_frame(int(self.sequence[0])) if self.sequence.size else tip
+            return np.array([start, tip], dtype=np.float64)
+        if line >= k:
+            e = self.path_ends[k - 1]
+            return np.array([(e[2] + ox, e[3] + oy), tip], dtype=np.float64)
+        e = self.path_ends[line]
+        pts = [(e[0] + ox, e[1] + oy)]
+        if wrapping:
+            pts.append((e[2] + ox, e[3] + oy))
+        pts.append(tip)
+        return np.ascontiguousarray(np.array(pts, dtype=np.float64))
+
+    def line_alpha(self, line: int) -> float:
+        """Darkness factor of a line (with jitter); the mean alpha outside the sequence."""
+        return float(self.alphas[line]) if 0 <= line < self.num_lines else self.alpha
+
+    def draw_strand(self, out: np.ndarray, pts: np.ndarray, alpha: float) -> None:
+        """Draw a thread polyline (frame px) over `out` (RGBA uint8, in place) with the darkness model;
+        works anywhere in the frame (rim, table), unlike the S x S thread box."""
+        pts = np.ascontiguousarray(np.asarray(pts, dtype=np.float64))
+        if pts.shape[0] >= 2 and alpha > 0:
+            _strand_into(out, pts, float(min(alpha, 1.0)), self._thread_lin, _U8_TO_LIN, _SRGB_LUT)
 
     def compose(self, out: np.ndarray | None = None, progress: float = 0.0) -> np.ndarray:
         """Frame with the committed lines and the next line pulled by `progress` (no vibration)."""

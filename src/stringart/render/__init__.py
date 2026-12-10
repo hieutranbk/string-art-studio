@@ -90,11 +90,24 @@ def preview_scene(cfg: SceneConfig) -> SceneConfig:
 def unsupported_features(cfg: SceneConfig) -> list[str]:
     """Scene features enabled in the config but not rendered yet by the Level 1 pipeline."""
     notes = []
-    if cfg.hands.enabled:
-        notes.append("hands (phase 3)")
     if cfg.overlay.counter or cfg.overlay.progress_bar or cfg.overlay.title or cfg.overlay.watermark:
         notes.append("overlay")
     return notes
+
+
+def draw_hand_layers(frame, canvas, hands, scene: SceneConfig, t: float) -> None:  # noqa: ANN001
+    """Layers 7 and 10 with the hand (docs/04 §5.6): free thread to the spool, taut thread from the
+    last hooked pin to the fingertip, then the hand on top (in place on an RGBA frame)."""
+    from stringart.render.hand import FREE_OPACITY, free_thread_points
+
+    st, pl = hands.place(t)
+    if scene.thread.free_end_to_spool:
+        slack = 1.0 - hands.rig.reach(pl.side, pl.thread_exit)
+        free = free_thread_points(pl.thread_exit, scene.hands.spool_anchor, slack)
+        canvas.draw_strand(frame, free, canvas.alpha * FREE_OPACITY)
+    taut = canvas.taut_path(st.line, st.xy, wrapping=st.phase == "wrap")
+    canvas.draw_strand(frame, taut, canvas.line_alpha(st.line))
+    hands.render(frame, st, pl)
 
 
 def render_video(
@@ -146,8 +159,22 @@ def render_video(
     camera = CameraRig(
         scene, layers.geometry, timeline.intro_s, timeline.draw_end_s, timeline.duration_s, seed=th.seed
     )
+    hands = None
+    if scene.hands.enabled:
+        from stringart.render.hand import HandAnimator
+
+        hands = HandAnimator(
+            scene.hands,
+            layers.geometry,
+            (scene.output.width, scene.output.height),
+            seq,
+            timeline.line_start,
+            timeline.line_end,
+        )
     zoom = scene.camera.intro_zoom
-    if camera.enabled and zoom > 1 and timeline.intro_s > 0:
+    # the hi-res intro source is a still without the hand: only usable without hands until the hand is
+    # drawn after the camera warp (task 3.6)
+    if camera.enabled and zoom > 1 and timeline.intro_s > 0 and hands is None:
         # sharp close-up: the static scene (no thread yet during the intro) rendered at zoom x
         hires = build_static_layers(scale_scene(scene, zoom), n_pins, numbering, resolution)
         camera.set_hires_source(hires.compose(), zoom)
@@ -165,11 +192,13 @@ def render_video(
             canvas.render_frame(
                 frame,
                 int(timeline.committed[f]),
-                float(timeline.progress[f]),
+                0.0 if hands is not None else float(timeline.progress[f]),
                 t,
                 timeline.line_end,
                 timeline.line_durations,
             )
+            if hands is not None:
+                draw_hand_layers(frame, canvas, hands, scene, t)
             shown = camera.apply(frame, t, shown_buf) if camera.enabled else frame
             post.apply(shown, f)
             enc.write(shown)

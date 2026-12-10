@@ -85,12 +85,15 @@ def test_wrap_ends_at_commit_time_and_poses_follow_the_phases(scene: SceneConfig
     for k in range(m.k):
         g = m.gesture(k)
         assert g.t0 == m.line_start[k] and g.t1 == m.line_end[k]
-        st = m.state(m.line_end[k])
+        st = m.state(m.line_end[k] - 1e-6)
         assert st.line == k and st.phase == "wrap"
-        assert st.xy == pytest.approx(tuple(g.end_xy))
+        assert st.xy == pytest.approx(tuple(g.end_xy), abs=1e-3)
+        at = m.state(m.line_end[k])  # at the commit time the next gesture starts, from the same point
+        assert at.line == k + 1 or at.phase == "after"
+        assert at.xy == pytest.approx(tuple(g.end_xy), abs=1e-6)
         after = m.state(m.line_end[k] + 1e-3)
         assert (after.line, after.phase) == ((k + 1, "tug") if k + 1 < m.k else (m.k, "after"))
-        poses = [m.state(t).pose for t in np.linspace(g.t0 + 1e-4, g.t1, 200)]
+        poses = [m.state(t).pose for t in np.linspace(g.t0 + 1e-4, g.t1 - 1e-6, 200)]
         order = [p for i, p in enumerate(poses) if i == 0 or p != poses[i - 1]]
         assert (
             order[0] == "tug" and order[1] in ("pinch", "pinch_reach") and order[2:] == ["wrap_a", "wrap_b"]
