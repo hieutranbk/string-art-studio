@@ -133,3 +133,12 @@ Preset `topdown_wood_vertical`, Tesla 5500 dây, 24 s:
 
 Đã sửa 9 lỗi và 7 chỗ lệch spec do review tìm ra (chi tiết ở docs/04 §5.1 "Bổ sung khi rà soát"). Thêm 6 test hồi quy. Hiện tại: 248 test nhanh + 12 test slow, không còn cảnh báo. Render lại preset `topdown_wood_vertical` với Tesla: 720 frame trong 27,2 s (26 fps, máy đang tải như lần đo 3.7). Ảnh: `outputs/hands/review_frames.png`.
 
+## Task 3.8: overlay (2026-12-10)
+
+| Chỉ số | Giá trị |
+|---|---|
+| `Overlay.apply` ở 1080×1920, bật cả 4 thành phần | trung vị 3,4 ms, p95 5,5 ms mỗi frame |
+| Render preset + overlay, Tesla 5500 dây, 720 frame | 29,2 s (25 fps, máy đang tải như lần đo 3.7) |
+
+Video: `outputs/hands/tesla_overlay.mp4`. Ảnh: `outputs/hands/overlay_frames.png`.
+

@@ -338,13 +338,46 @@ class HandsConfig(_Strict):
         return self
 
 
+OverlayPosition = Literal[
+    "top_left", "top_right", "top_center", "bottom_left", "bottom_right", "bottom_center"
+]
+
+
 class OverlayConfig(_Strict):
-    """Layer 11 (docs/04 §8)."""
+    """Layer 11 (docs/04 §8, task 3.8): counter, progress bar, title, watermark; each switchable."""
 
     counter: bool = False
     progress_bar: bool = False
     title: str | None = None
     watermark: str | None = None
+    counter_format: str = Field(
+        "Bước {step} / {total} · Đinh {pin_from} → {pin_to}",
+        description="placeholders: {step} {total} {pin_from} {pin_to}",
+    )
+    thousands_sep: str = "."
+    counter_position: OverlayPosition = "top_left"
+    font: Path | None = Field(None, description="TTF/OTF file; default: Segoe UI / Roboto / Arial")
+    color: str = Field("#ffffff", pattern=HEX_COLOR_PATTERN)
+    backdrop_color: str = Field("#000000", pattern=HEX_COLOR_PATTERN)
+    backdrop_opacity: float = Field(0.35, ge=0, le=1)
+    margin_px: float = Field(40.0, ge=0)
+    counter_size_px: float = Field(34.0, gt=0)
+    title_size_px: float = Field(64.0, gt=0)
+    title_s: float = Field(3.0, ge=0, description="title shown (with fades) during the first seconds")
+    watermark_size_px: float = Field(26.0, gt=0)
+    watermark_opacity: float = Field(0.6, ge=0, le=1)
+    bar_height_px: float = Field(6.0, ge=0)
+    bar_color: str = Field("#ffffff", pattern=HEX_COLOR_PATTERN)
+    bar_opacity: float = Field(0.85, ge=0, le=1)
+
+    @field_validator("counter_format")
+    @classmethod
+    def _known_placeholders(cls, v: str) -> str:
+        try:
+            v.format(step="1", total="2", pin_from=1, pin_to=2)
+        except (KeyError, IndexError, ValueError) as e:
+            raise ValueError(f"overlay.counter_format: unknown or bad placeholder ({e})") from e
+        return v
 
 
 class CameraConfig(_Strict):

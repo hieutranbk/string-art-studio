@@ -23,7 +23,7 @@
 | 8 | *(bỏ)* | | Trước đây là tờ hướng dẫn; đã bỏ (§5). Giữ số thứ tự để không đổi số các lớp sau |
 | 9 | Bóng tay | động | Alpha của sprite tay chuyển đen, blur 10–14px (tăng theo độ cao tay), offset theo hướng sáng, opacity 0.3–0.4; vẽ sau camera (§5.7) |
 | 10 | Tay người thợ | động | Đoạn chỉ tự do ra cuộn (dưới) + tay đi chỉ (+ tay giữ chỉ, tuỳ chọn) |
-| 11 | Overlay | động | Bộ đếm bước, thanh tiến độ, tiêu đề, watermark (bật/tắt) |
+| 11 | Overlay | động | Bộ đếm bước, thanh tiến độ, tiêu đề, watermark (bật/tắt); vẽ **sau** hậu kỳ, trong toạ độ màn hình (§8) |
 | 12 | Hậu kỳ | toàn frame | Camera transform, vignette, grain, LUT màu ấm nhẹ |
 
 Lớp 1–4 và 6 render **một lần** (cache). Khi bật tay, các thành phần sau được vẽ **sau camera warp**, trong không gian output (§5.7): vòng nút ở đinh đầu/cuối, chỉ tự do, dây căng (lớp 7), tay thứ hai cùng bóng của nó, bóng tay (lớp 9), tay (lớp 10).
@@ -400,6 +400,18 @@ Cài đặt (task 2.4, `render/timeline.py`): lịch tính **theo từng dây** 
 
 ## 8. Overlay và âm thanh (tuỳ chọn)
 - Overlay: `Bước 1.234 / 4.000 · Đinh 87 → 143`, thanh tiến độ mảnh dưới đáy, tiêu đề đầu video, watermark góc. Tất cả bật/tắt, đổi font/màu.
+
+Cài đặt overlay (task 3.8, `render/compositor.py`: `Overlay`, `text_sprite`, `format_counter`):
+- **Vị trí trong pipeline:** sau camera và hậu kỳ, trong toạ độ màn hình. Chữ nét, không đi theo camera, không bị vignette hay grain. Thumbnail (frame cuối) có overlay.
+- **Bộ đếm:**
+  - Nội dung theo `counter_format` (mặc định `Bước {step} / {total} · Đinh {pin_from} → {pin_to}`; placeholder lạ thì báo lỗi). `step` = số dây đã commit (`timeline.committed`); `pin_from → pin_to` là nhãn đinh (đánh số từ 1 như trên vành) của dây đang đan, sau dây cuối giữ dây cuối. Hàng nghìn ngăn bằng `thousands_sep` (mặc định `.`).
+  - Chữ đậm 600 trên nền bo tròn `backdrop_color` / `backdrop_opacity`, đặt ở `counter_position` (6 vị trí), cách mép `margin_px`. Nếu ở cạnh dưới thì nằm trên thanh tiến độ.
+- **Thanh tiến độ:** cao `bar_height_px`, sát đáy, rộng toàn khung. Rãnh mờ màu `backdrop_color`; phần đã đan màu `bar_color` × `bar_opacity`, đầu thanh tô một phần pixel nên tiến độ mượt.
+- **Tiêu đề:** chữ đậm 700, giữa khung ở 7% chiều cao, hiện `title_s` giây đầu (mặc định 3 s), mờ vào và mờ ra 0,4 s.
+- **Watermark:** góc dưới phải, `watermark_size_px`, độ mờ `watermark_opacity`, không có nền.
+- **Font:** `overlay.font` (TTF/OTF). Nếu không đặt: Segoe UI → Roboto → Arial → DejaVu Sans, đều có dấu tiếng Việt. Màu chữ `color`.
+- **Hiệu năng:** ảnh chữ (skia, khử răng cưa, premultiplied) cache theo nội dung (LRU 256), nên bộ đếm chỉ vẽ lại khi số đổi. Đo được 3,4 ms/frame (trung vị) ở 1080×1920 khi bật cả 4 thành phần.
+- **`--preview`:** `scale_scene` thu nhỏ `margin_px`, các cỡ chữ và `bar_height_px`.
 - Âm thanh: tiếng "tách" nhẹ mỗi lần móc đinh (random pitch ±10%); khi tốc độ cao gộp thành tiếng sột soạt liên tục; nhạc nền từ file người dùng; ghép bằng ffmpeg.
 
 ## 9. Pipeline render và hiệu năng
@@ -414,8 +426,8 @@ for f in frames:
     apply camera transform
     with hands (output space, camera matrix):
         knot rings, free_thread, taut_thread, support_hand + shadow, hand_shadow, hand
-    overlay
     apply post fx
+    overlay (screen space: counter, progress bar, title, watermark)
     ffmpeg.stdin.write(canvas.tobytes())             (RGBA → yuv420p bởi ffmpeg)
 close pipe → mux audio (nếu có)
 ```
@@ -424,7 +436,7 @@ close pipe → mux audio (nếu có)
   - Tìm ffmpeg: biến môi trường `STRINGART_FFMPEG`, rồi `PATH`, rồi binary của `imageio-ffmpeg`. Cài đặt: `render/encoder.py` (`VideoEncoder`, context manager; lỗi ffmpeg báo `EncoderError` kèm log, lỗi giữa chừng thì xoá file dở).
 - **Mục tiêu:** ≥ 15 frame/s render ở 1080×1920 (video 24 s ≤ 1 phút).
 - Chế độ `--preview`: 1/2 độ phân giải, 15 fps, không motion blur (`render.preview_scene` scale mọi kích thước px của cảnh).
-- Cài đặt Level 1 (task 2.5): `stringart render` → `render.render_video`: lớp tĩnh (cache) + `ThreadCanvas` + `Timeline` + `VideoEncoder`; ghi `<tên>.mp4`, `<tên>.thumb.png` (frame cuối), `<tên>.markers.json`. Tay, tờ giấy, camera, hậu kỳ, overlay chưa render (CLI in ghi chú nếu cảnh bật chúng). `--alpha`, `--frames-only` chưa làm.
+- Cài đặt Level 1 (task 2.5): `stringart render` → `render.render_video`: lớp tĩnh (cache) + `ThreadCanvas` + `Timeline` + `VideoEncoder`; ghi `<tên>.mp4`, `<tên>.thumb.png` (frame cuối), `<tên>.markers.json`. Tay, tờ giấy, camera, hậu kỳ, overlay chưa render ở task 2.5 (CLI in ghi chú nếu cảnh bật chúng); đã có từ các task 2.7, 3.4–3.8, tờ giấy đã bỏ. `--alpha`, `--frames-only` chưa làm.
 - **Lớp 7 khi tắt tay** (`hands.enabled: false`, giữ nguyên ở giai đoạn 3; khi bật tay xem §5.6): dây đang kéo vẽ từ đinh vừa rời tới điểm `progress` trên dây cung (cùng rasterizer/mô hình tối màu, không commit). Nhờ vậy đoạn chậm đầu video không đứng hình (đo: 0/150 frame đứng so với 122/150 khi chỉ commit dây hoàn chỉnh).
 - Đầu ra thêm: `--alpha` xuất ProRes 4444 / PNG sequence trong suốt chỉ gồm khung + chỉ (để chồng vào video khác); `--frames-only` PNG sequence; thumbnail = frame cuối.
 

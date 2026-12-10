@@ -48,7 +48,7 @@ def _even(x: float) -> int:
 
 
 def scale_scene(cfg: SceneConfig, factor: float, fps: float | None = None) -> SceneConfig:
-    """Scale every pixel size of a scene (board, pins, labels, shadows, hands); optionally set fps."""
+    """Scale every pixel size of a scene (board, pins, shadows, hands, overlay); optionally set fps."""
     b, p, o = cfg.board, cfg.pins, cfg.output
     board = b.model_copy(
         update={
@@ -84,7 +84,22 @@ def scale_scene(cfg: SceneConfig, factor: float, fps: float | None = None) -> Sc
             ),
         }
     )
-    return cfg.model_copy(update={"output": output, "board": board, "pins": pins, "hands": hands})
+    ov = cfg.overlay
+    overlay = ov.model_copy(
+        update={
+            k: getattr(ov, k) * factor
+            for k in (
+                "margin_px",
+                "counter_size_px",
+                "title_size_px",
+                "watermark_size_px",
+                "bar_height_px",
+            )
+        }
+    )
+    return cfg.model_copy(
+        update={"output": output, "board": board, "pins": pins, "hands": hands, "overlay": overlay}
+    )
 
 
 def preview_scene(cfg: SceneConfig) -> SceneConfig:
@@ -95,8 +110,6 @@ def preview_scene(cfg: SceneConfig) -> SceneConfig:
 def unsupported_features(cfg: SceneConfig) -> list[str]:
     """Scene features enabled in the config but not rendered yet by the Level 1 pipeline."""
     notes = []
-    if cfg.overlay.counter or cfg.overlay.progress_bar or cfg.overlay.title or cfg.overlay.watermark:
-        notes.append("overlay")
     return notes
 
 
@@ -156,9 +169,10 @@ def render_video(
     from PIL import Image
 
     from stringart.generator.export import load_sequence_file
+    from stringart.geometry.pins import indices_to_labels
     from stringart.render.camera import CameraRig
     from stringart.render.canvas import ThreadCanvas
-    from stringart.render.compositor import PostFx
+    from stringart.render.compositor import Overlay, PostFx
     from stringart.render.encoder import VideoEncoder
     from stringart.render.scene import build_static_layers
     from stringart.render.timeline import build_timeline, write_markers
@@ -225,6 +239,8 @@ def render_video(
         hires = build_static_layers(scale_scene(scene, zoom), n_pins, numbering, resolution)
         camera.set_hires_source(hires.compose(), zoom)
     post = PostFx(scene.post, scene.output.width, scene.output.height, seed=th.seed)
+    labels = indices_to_labels(seq, n_pins, numbering.first_index)
+    overlay = Overlay(scene.overlay, scene.output.width, scene.output.height, np.asarray(labels))
 
     output = Path(output)
     stem = output.with_suffix("")
@@ -247,6 +263,8 @@ def render_video(
             if hands is not None:  # after the camera: sharp hand and threads at any zoom
                 draw_hand_layers(shown, canvas, hands, scene, t, camera)
             post.apply(shown, f)
+            if overlay.enabled:  # screen space, after the post effects: crisp, not moved by the camera
+                overlay.apply(shown, t, int(timeline.committed[f]))
             enc.write(shown)
             if progress is not None:
                 progress(f + 1, timeline.n_frames)
