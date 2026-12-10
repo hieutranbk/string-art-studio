@@ -170,7 +170,9 @@ def load_yaml(path: Path) -> dict[str, Any]:
 def load_generator_config(path: Path, overrides: Mapping[str, Any] | None = None) -> GeneratorConfig:
     """Load and validate a generator YAML config; overrides use dotted keys (e.g. 'board.diameter_mm')."""
     path = Path(path)
-    return generator_config_from_dict(load_yaml(path), overrides, source=path)
+    used = sorted(k for k, v in (overrides or {}).items() if v is not None)
+    source = f"{path} with overrides {', '.join(used)}" if used else str(path)
+    return generator_config_from_dict(load_yaml(path), overrides, source=source)
 
 
 def save_generator_config(cfg: GeneratorConfig, path: Path) -> None:

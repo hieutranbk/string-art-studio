@@ -15,17 +15,65 @@ def version() -> None:
     typer.echo(__version__)
 
 
+def _parse_crop(value: str | None) -> tuple[int, int, int] | None:
+    if value is None:
+        return None
+    parts = value.replace(" ", "").split(",")
+    if len(parts) != 3 or not all(p.lstrip("-").isdigit() for p in parts):
+        raise typer.BadParameter("expected 'x,y,size' in source pixels, e.g. 110,0,300", param_hint="--crop")
+    x, y, size = (int(p) for p in parts)
+    return (x, y, size)
+
+
 @app.command()
 def generate(
-    image: Path = typer.Argument(..., exists=True, help="Input image"),
+    image: Path = typer.Argument(..., exists=True, dir_okay=False, help="Input image"),
     config: Path = typer.Option(Path("configs/generator/default.yaml"), "-c", "--config"),
-    output: Path = typer.Option(Path("outputs"), "-o", "--output"),
+    output: Path = typer.Option(Path("outputs"), "-o", "--output", help="Output directory"),
     pins: int | None = typer.Option(None, "--pins", help="Override num_pins"),
     max_lines: int | None = typer.Option(None, "--max-lines", help="Override max_lines"),
     line_weight: int | None = typer.Option(None, "--line-weight", help="Override line_weight (0..255)"),
+    seed: int | None = typer.Option(None, "--seed", help="Override seed"),
+    crop: str | None = typer.Option(None, "--crop", help="Square crop 'x,y,size' (default: centered)"),
+    name: str | None = typer.Option(None, "--name", help="Output base name (default: image stem)"),
+    quiet: bool = typer.Option(False, "--quiet", "-q", help="No progress bar"),
 ) -> None:
     """Generate a pin sequence (*.stringart.json) from an image."""
-    raise typer.Exit(_todo("generate", "1.7"))
+    from tqdm import tqdm
+
+    from stringart.config import ConfigError, load_generator_config
+    from stringart.generator import generate_from_image
+
+    crop_box = _parse_crop(crop)
+    overrides = {"num_pins": pins, "max_lines": max_lines, "line_weight": line_weight, "seed": seed}
+    try:
+        cfg = load_generator_config(config, overrides)
+    except ConfigError as err:
+        typer.echo(f"Error: {err}", err=True)
+        raise typer.Exit(2) from err
+
+    bar = None if quiet else tqdm(total=cfg.max_lines, unit="line", desc="greedy", leave=False)
+
+    def progress(done: int, total: int) -> None:
+        if bar is not None:
+            bar.update(done - bar.n)
+
+    try:
+        out = generate_from_image(image, cfg, output, name, crop_box, progress)
+    except (ValueError, OSError) as err:
+        typer.echo(f"Error: {err}", err=True)
+        raise typer.Exit(2) from err
+    finally:
+        if bar is not None:
+            bar.close()
+
+    s = out.document.stats
+    typer.echo(
+        f"{s.num_lines} lines in {s.elapsed_s:.2f}s ({s.stop_reason}); "
+        f"MSE {s.mse:.4f}, SSIM {s.ssim:.3f}; thread {s.thread_length_m:.1f} m"
+    )
+    for p in (out.paths.json, out.paths.txt, out.paths.preview, out.paths.compare, out.target_png):
+        typer.echo(f"  {p}")
 
 
 @app.command()

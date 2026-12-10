@@ -106,8 +106,8 @@ def test_overrides_flat_dotted_and_none() -> None:
 
 
 def test_override_wrong_type_is_reported() -> None:
-    with pytest.raises(ConfigError, match="line_weight"):
-        load_generator_config(DEFAULT_YAML, overrides={"line_weight": "heavy"})
+    with pytest.raises(ConfigError, match=r"with overrides line_weight[\s\S]*line_weight"):
+        load_generator_config(DEFAULT_YAML, overrides={"line_weight": "heavy", "seed": None})
 
 
 def test_colors_normalized_and_roundtrip(tmp_path: Path) -> None:

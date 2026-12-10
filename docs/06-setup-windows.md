@@ -96,6 +96,8 @@ outputs/
 ## 6. Lệnh thường dùng (sau khi implement)
 ```powershell
 stringart generate photo.jpg --pins 200 --max-lines 4000 --line-weight 46 -o outputs\photo
+stringart generate photo.jpg -c configs\generator\default.yaml -o outputs\photo --crop 110,0,300 --seed 1 --name photo_face
+# Tuỳ chọn khác: --quiet (tắt thanh tiến độ). Lỗi config/crop: in thông báo, thoát mã 2.
 stringart render outputs\photo\photo.stringart.json -s configs\scene\topdown_wood_vertical.yaml --duration 24
 stringart render outputs\photo\photo.stringart.json --lines-per-second 15 --preset minimal_bg
 python -m stringart.ui.app        # mở http://127.0.0.1:7860

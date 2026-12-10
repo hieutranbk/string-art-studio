@@ -135,6 +135,7 @@ Theo ý tưởng của Roy Hachnochi (tự cài đặt lại, **không copy code
 | `name.sequence.txt` | Mỗi dòng một số đinh (1-based) |
 | `name.preview.png` | Render 2048px, chỉ trên nền: mô hình §3 ở độ phân giải S với hình học phóng `s = S/R` và **α·s** (α là độ rộng sợi tính theo px nên tỉ lệ với độ phân giải; hợp lệ khi α·s ≤ 1). Tô màu trong miền tuyến tính `lin = bg·B + thread·(1 − B)` rồi mã hoá sRGB (`darkness.compose_rgb`). Renderer (04) phải dùng đúng công thức này để frame cuối khớp preview. |
 | `name.compare.png` | Ảnh so sánh 4 ô |
+| `name.target.png` | Target sau tiền xử lý (mã hoá sRGB), để kiểm tra bằng mắt |
 | `name.guide.pdf` | Tờ hướng dẫn in A4: header (số đinh, số bước, chiều dài chỉ), bảng chia block 10 bước/hàng, 30 hàng/trang, ô đánh dấu đã làm; giống tờ giấy trong video mẫu |
 
 Chiều dài chỉ = Σ độ dài dây cung (mm) theo `diameter_mm` (dây cung giữa đinh cách nhau k vị trí = `diameter_mm · sin(πk/N)`) + phần quấn đinh (≈ π·d_pin/2 mỗi bước, `d_pin = board.pin_diameter_mm`, mặc định 1,5 mm).

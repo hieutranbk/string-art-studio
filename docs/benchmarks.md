@@ -4,6 +4,8 @@ Ghi kết quả mỗi lần chạy `/bench` (mới nhất ở trên). Máy: _(đ
 
 | Ngày | Commit | Config | Ảnh | Đinh | Dây | Thời gian (s) | MSE | SSIM | Chỉ (m) | Ghi chú |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-10 | (task 1.7) | default.yaml, CLI | astronaut, crop giữa | 200 | 4000 | 0,67 | 0,0501 | 0,390 | 1561 | `stringart generate` toàn bộ: 6,0 s lần đầu (import + nạp cache numba), ~2,8 s các lần sau |
+| 2026-12-10 | (task 1.7) | default.yaml `--pins 240 --max-lines 4500 --crop 110,0,300` | astronaut, crop mặt | 240 | 4268 | 0,81 | 0,0285 | 0,499 | 1549 | dừng no_gain |
 | 2026-12-10 | (task 1.6) | default.yaml | astronaut, crop mặt (110,0,300) | 200 | 4000 | 0,48 | 0,0315 | 0,477 | 1493 | export (JSON/TXT/preview 2048/compare) 0,84 s |
 | 2026-12-10 | (task 1.6) | default.yaml | astronaut, crop giữa | 200 | 4000 | 0,66 | 0,0501 | 0,390 | 1561 | mặt nhỏ, nền nhiều chi tiết |
 

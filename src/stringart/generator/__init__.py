@@ -1,0 +1,52 @@
+"""Generator: image -> pin sequence (docs/03).
+
+`generate_from_image` runs the whole pipeline (preprocess -> solver -> export); it is shared by
+the CLI (task 1.7) and the UI (task 4.1).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from stringart.config import GeneratorConfig
+    from stringart.generator.export import ExportPaths, SequenceFile
+    from stringart.generator.preprocess import CropBox
+
+
+@dataclass(frozen=True)
+class GenerateOutput:
+    """Paths written by the pipeline and the validated JSON document."""
+
+    paths: ExportPaths
+    target_png: Path
+    document: SequenceFile
+
+
+def generate_from_image(
+    image: Path,
+    cfg: GeneratorConfig,
+    out_dir: Path,
+    name: str | None = None,
+    crop: CropBox | None = None,
+    progress: Callable[[int, int], None] | None = None,
+) -> GenerateOutput:
+    """Preprocess `image`, solve, and write name.{stringart.json,sequence.txt,preview,compare,target}.png."""
+    from stringart.generator.export import export_all, load_sequence_file
+    from stringart.generator.greedy import solve_greedy
+    from stringart.generator.preprocess import load_image, preprocess, save_target_png
+
+    if cfg.algorithm != "greedy":
+        raise ValueError(f"algorithm '{cfg.algorithm}' is not implemented yet (roadmap phase 4)")
+    image = Path(image)
+    out_dir = Path(out_dir)
+    name = name or image.stem
+    rgb = load_image(image)
+    target = preprocess(rgb, cfg, crop)
+    result = solve_greedy(target, cfg, progress=progress)
+    paths = export_all(out_dir, name, cfg, target, result, image, rgb)
+    target_png = save_target_png(target, out_dir / f"{name}.target.png")
+    return GenerateOutput(paths=paths, target_png=target_png, document=load_sequence_file(paths.json))
