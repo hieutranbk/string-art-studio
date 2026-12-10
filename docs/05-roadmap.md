@@ -15,7 +15,7 @@
 |---|---|---|
 | [x] 1.1 | `config.py`: pydantic `GeneratorConfig` + load YAML | Sai kiểu thì báo lỗi rõ ràng |
 | [x] 1.2 | `geometry/pins.py`: toạ độ, quy ước đánh số, chuyển 0/1-based | `test_pins` pass |
-| 1.3 | `geometry/lines.py`: Xiaolin Wu (numba) | `test_lines` pass; benchmark 1 dây < 5 µs |
+| [x] 1.3 | `geometry/lines.py`: Xiaolin Wu (numba) | `test_lines` pass; benchmark 1 dây < 5 µs |
 | 1.4 | `preprocess.py`: crop, grayscale tuyến tính, CLAHE, gamma, mask tròn | Lưu `target.png` để kiểm tra bằng mắt |
 | 1.5 | `greedy.py`: vòng lặp 03 §4.3, hàm gain 03 §4.2 | `test_greedy` pass; N=200/4000 dây ≤ 10 s |
 | 1.6 | `metrics.py` + `export.py` (JSON, TXT, preview PNG, compare PNG) | JSON đúng schema; preview nhìn ra chân dung |

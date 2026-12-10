@@ -27,10 +27,11 @@ Ràng buộc thực tế:
 ## 3. Mô hình tối màu dùng chung (quan trọng)
 
 Mỗi sợi chỉ phủ lên pixel `x` một lượng `a(x) = α · c_L(x)`, trong đó:
-- `α` = `thread_opacity` (0..1), độ che phủ của một sợi tại pixel nó đi qua hoàn toàn.
-- `c_L(x)` ∈ [0,1] = trọng số antialias của đường L tại x (Xiaolin Wu).
+- `α` = `thread_opacity` (0..1), độ che phủ của một sợi khi đi qua pixel một đoạn dài 1 px (dây ngang/dọc đi qua tâm pixel).
+- `c_L(x)` ∈ [0, √2] = độ dài (px) đoạn dây L nằm trong pixel x, xấp xỉ bằng **Xiaolin Wu nhân √(1+g²)** (g = độ dốc theo trục chính). Nhờ vậy `Σ_x c_L(x)` = độ dài Euclid của dây và dây ở mọi hướng đậm như nhau (Wu chuẩn làm dây chéo 45° nhạt hơn ~29%). Giá trị lớn nhất √2 ở pixel mà đường chéo đi qua tâm.
+- Luôn kẹp `a(x) = min(α · c_L(x), 1)` để `B` không âm khi α lớn.
 
-Độ sáng canvas sau khi có các dây `L1…Lk`: `B(x) = Π_i (1 − α · c_Li(x))`, độ tối `D(x) = 1 − B(x)`.
+Độ sáng canvas sau khi có các dây `L1…Lk`: `B(x) = Π_i (1 − min(α · c_Li(x), 1))`, độ tối `D(x) = 1 − B(x)`.
 
 → Chồng chỉ **bão hoà tự nhiên** (không bao giờ quá đen), giống ảnh thật và giống **chính xác** cách renderer (04) vẽ: alpha-blend màu chỉ lên nền với opacity α.
 
@@ -42,10 +43,10 @@ Mỗi sợi chỉ phủ lên pixel `x` một lượng `a(x) = α · c_L(x)`, tro
 
 ### 4.1 Hình học
 - Đinh i (0-based): `θ_i = start_angle + dir · 2π·i/N`, toạ độ `(cx + r·cosθ, cy − r·sinθ)` với `r = R/2 − margin` (margin ≈ 1px).
-- Rasterize đường `i→j` bằng **Xiaolin Wu** cho ra danh sách `(pixel_index, coverage)`.
+- Rasterize đường `i→j` bằng **Xiaolin Wu** (nhân √(1+g²), xem §3) cho ra danh sách `(pixel_index, coverage)`; quy ước toạ độ nguyên là tâm pixel, `pixel_index = y·R + x`; dây (i,j) và (j,i) cho kết quả giống hệt nhau.
 - Hai chế độ:
   - **On-the-fly** (mặc định, numba): mỗi bước tính lại pixel của ≤ N ứng viên. Đơn giản, không tốn RAM.
-  - **Cache CSR** (tối ưu): precompute mọi cặp `i<j`, lưu `cache/lines_N{N}_R{R}.npz` gồm `offsets(int64)`, `idx(uint32)`, `cov(uint8)`. N=300, R=600 khoảng 45k dây × ~380 px ≈ 17M phần tử ≈ 85 MB. Bật cho N ≤ 300.
+  - **Cache CSR** (tối ưu): precompute mọi cặp `i<j`, lưu `cache/lines_N{N}_R{R}_{hash}.npz` (hash của toạ độ đinh, vì cặp (i,j) phụ thuộc `start_angle`/`direction`) gồm `offsets(int64)`, `idx(uint32)`, `cov(uint8)` với `cov = round(c · 255/√2)`. Đo thực tế (Wu cho ~2 pixel mỗi cột): N=200/R=600 ≈ 690 px/dây, 69 MB; N=300/R=600 155 MB; N=300/R=800 207 MB; build < 0,2 s. Bật cho N ≤ 300.
 
 ### 4.2 Hàm điểm
 Gọi `r(x) = d(x) − D(x)` là phần tối còn thiếu. Thêm dây L làm tối thêm `Δ(x) = B(x) · α · c_L(x)`.
