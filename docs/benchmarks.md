@@ -66,3 +66,14 @@ Từng ảnh (preset portrait_300): Albert_Einstein 0.501, astronaut 0.562, Isaa
 
 Nhận xét: `line_weight` tối ưu ở 32–40 (thấp hơn mặc định 46). `max_lines` luôn chọn **cận trên** khoảng tìm (giới hạn có chủ ý theo docs/03 §4.6 vì độ dài chỉ và thời gian làm tay); thêm dây vẫn tăng điểm. `importance_strength` chạm cận trên 6 với N ≥ 300. `min_distance` gần như không ảnh hưởng (±0,002).
 Cột 'Chỉ': độ dài chỉ thực tế trên 7 ảnh, khung 500 mm (greedy ưu tiên dây dài, trung bình ≈ 0,8·D mỗi dây).
+
+## Task 3.2: đặt tay (2026-12-10)
+
+Demo `outputs/hands/placement_demo.mp4`, preset `topdown_wood_vertical` (1080×1920, 30 fps), chuỗi Tesla 300 đinh. Đầu ngón tay đi thẳng giữa các đinh (easeInOut, chưa có cử chỉ), lần lượt 12 dây ở 1 dây/s, 30 dây ở 3 dây/s, 120 dây ở 12 dây/s và 400 dây ở 40 dây/s; tổng 1289 frame.
+
+| Chỉ số | Giá trị |
+|---|---|
+| Góc xoay tối đa mỗi frame | 8,0° (= giới hạn 240°/s ÷ 30 fps) |
+| Lệch hướng cánh tay so với hướng vai | trung vị 2,1°, p95 14,4° (ở 40 dây/s giới hạn tốc độ xoay hãm lại, đúng ý đồ) |
+| Thời gian vẽ tay mỗi frame (warp + ghép, chỉ trong vùng tay) | trung vị 2,1 ms, p95 3,8 ms |
+

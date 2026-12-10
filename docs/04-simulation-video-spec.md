@@ -164,6 +164,20 @@ Muốn thêm kiểu tay hoặc phụ kiện thì sửa `MACRO`, `HAND_TARGETS`, 
 
   Đây là chi tiết chính làm tay "nổi" thật thay vì dán phẳng.
 
+Cài đặt (task 3.2, `render/hand.py`):
+- **`HandRig`** chuẩn bị sprite. Mỗi tư thế được áp kiểu trang trí (`hands.style`) rồi thu nhỏ một lần về cỡ khung hình. Hệ số thu nhỏ chung cho mọi tư thế, lấy theo bề ngang tay của tư thế `rest`: `hands.scale × đường kính khung / hand_width_px`. Tham số `detail` để dành cho việc render nét khi camera zoom (task 3.6). Tay trái là bản lật gương.
+- **`place(xy, t, pose, height, side)`:**
+  - Ma trận affine giữ `fingertip` đúng tại `xy`; sai số chỉ là sai số dấu phẩy động.
+  - Góc đích = hướng `xy → vai` − `arm_direction_deg` của sprite. Góc này đi qua `AngleFilter`: làm mượt bậc 1 (τ = 0,05 s), giới hạn `max_turn_deg_s` và luôn xoay theo đường ngắn nhất. Vì vậy góc không bao giờ lật, kể cả khi đầu ngón nhảy ngang khung.
+  - Scale = (0,95 → 1,05 theo mức vươn: 0 ở đinh gần vai nhất, 1 ở đinh xa nhất) × (1 + 0,04·h).
+- **`carry_pose`:** trả về `pinch_reach` khi mức vươn > 0,70 và về lại `pinch` khi < 0,60 (có vùng trễ).
+- **`HandSelector`:** dùng tay thuận cố định. Khi bật `switch_hands`, tay đổi khi đinh đích qua khỏi trục dọc giữa khung một đoạn `R·sin(switch_hysteresis_deg)`, và chỉ đổi khi được phép (`allow_switch`; task 3.3 cho phép lúc vòng đinh). Nếu `shoulder_anchors` thiếu neo cho tay đang dùng thì báo lỗi.
+- **`render(frame, placement, opacity)`:**
+  - `cv2.warpAffine` với `BORDER_REPLICATE`. Hàng pixel cuối của bắp tay được lặp lại theo chiều dọc sprite, nên cánh tay luôn kéo tới mép khung mà không cần ảnh dài hơn.
+  - Chỉ warp trong vùng bao của tay và phần cánh tay kéo dài, rồi ghép đè (premultiplied) bằng numba.
+  - Đo được: 2,1 ms/frame (trung vị) ở 1080×1920.
+  - Phần cánh tay kéo dài đi theo hướng bắp tay trong sprite, có thể lệch vài độ so với hướng vai vì khuỷu tay hơi gập.
+
 ### 5.4 Quỹ đạo ở tốc độ chậm (`d ≥ 0,3 s`)
 - **Điểm tiếp cận** `a_{i+1}`: ngoài vòng đinh, cách đinh `wrap_radius_px` (≈ 3–4 × bán kính đinh trong cảnh), lệch theo tiếp tuyến về phía bắt đầu cung vòng.
 - **Kéo:** Bezier bậc 2 từ điểm cuối cung vòng trước tới `a_{i+1}`, điểm điều khiển lệch vuông góc 4–8% độ dài (random), easing `easeInOutCubic`.

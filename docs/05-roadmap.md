@@ -46,7 +46,7 @@ Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫ
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
 | [x] 3.1 | Sprite tay người thợ (04 §5.2): tay nữ trẻ dựng bằng Blender + MPFB2 (CC0), 6 tư thế `pinch`, `pinch_reach`, `wrap_a`, `wrap_b`, `tug`, `rest` + `hands.json`; mask móng, 4 kiểu vòng tay + nhẫn; `render/hand.py` (nạp, kiểm tra, tô nail, phụ kiện, lật gương); `HandsConfig` mới (04 §5.8), bỏ `sheet`/`second_hand_on_sheet` | ≥ 6 tư thế, nền trong suốt sạch; meta hợp lệ (test); preset nail/vòng đổi được |
-| 3.2 | `hand.py`: đặt tay theo neo vai, xoay quanh fingertip, giới hạn tốc độ góc, tay thuận (tuỳ chọn đổi tay có trễ), độ cao tay → scale | Không lật/nhảy góc (test tốc độ góc ≤ `max_turn_deg_s`) |
+| [x] 3.2 | `hand.py`: đặt tay theo neo vai, xoay quanh fingertip, giới hạn tốc độ góc, tay thuận (tuỳ chọn đổi tay có trễ), độ cao tay → scale | Không lật/nhảy góc (test tốc độ góc ≤ `max_turn_deg_s`) |
 | 3.3 | Cử chỉ đi chỉ ở tốc độ chậm (04 §5.1, §5.4): giật căng → kéo (Bezier, nhấc tay) → vòng đinh (cung ngoài vành, cùng phía `tangent_offset`), đổi sprite, biến thiên kiểu người; commit đúng `line_end` | Ở 1 dây/s nhìn như người thật đi chỉ; vận tốc liên tục giữa các pha |
 | 3.4 | Dây căng + chỉ tự do gắn tay (04 §5.6): dây từ điểm tiếp xúc đinh cuối tới fingertip (gấp quanh đinh khi đang vòng), chỉ tự do Bezier chùng ra cuộn, nằm dưới tay | Mọi frame dây căng dính fingertip (≤ 0,5 px) và gốc ở đinh vừa commit |
 | 3.5 | Tốc độ cao (04 §5.5): rút gọn cử chỉ theo `d`, spring, motion blur, chuyển mức mượt, `fast_mode` sweep/fade | Ở 200 dây/s tay lướt mượt; không nhảy khi timeline tăng tốc |
