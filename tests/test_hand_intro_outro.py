@@ -25,7 +25,9 @@ INTRO, OUTRO, LINE_S = 2.0, 3.0, 0.6
 def scene() -> SceneConfig:
     cfg = load_scene_config(ROOT / "configs" / "scene" / "topdown_wood_vertical.yaml")
     return cfg.model_copy(
-        update={"hands": cfg.hands.model_copy(update={"sprites_dir": ROOT / "assets/hands"})}
+        update={
+            "hands": cfg.hands.model_copy(update={"sprites_dir": ROOT / "assets/hands", "fast_mode": "sweep"})
+        }
     )
 
 

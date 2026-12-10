@@ -52,7 +52,9 @@ def test_hand_preset_timing(name: str) -> None:
     assert t.speed_profile == "ramp" and t.ramp.cruise_slowdown < 1
     tl = build_timeline(4500, t, cfg.output.fps)
     assert tl.duration_s == pytest.approx(t.target_duration_s, abs=1 / cfg.output.fps)
-    assert tl.line_durations[0] >= 0.25  # first lines slow enough for the full gesture
+    slow = tl.line_durations[: t.ramp.slow_lines]
+    assert slow.mean() >= 0.2  # first lines slow enough to follow (uneven: human pace)
+    assert t.fatigue.active and np.std(np.log(tl.line_durations)) > 0
 
 
 def test_presets_use_distinct_styles() -> None:

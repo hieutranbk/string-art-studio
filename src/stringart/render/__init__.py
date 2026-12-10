@@ -140,7 +140,7 @@ def draw_hand_layers(
         pts = np.asarray(pts, dtype=np.float64)
         return pts if cam is None else pts @ cam[:, :2].T + cam[:, 2]
 
-    for pin in hands.motion.knot_pins(t):  # a few turns of thread left on the first / last pin
+    for pin in hands.knot_pins(t):  # a few turns of thread left on the first / last pin
         ring = knot_ring(pin, scene.pins.radius_px, hands.motion.px_unit)
         canvas.draw_strand(frame, out(ring), min(3.0 * canvas.alpha * zoom, 1.0))
     holding = st.phase not in ("withdraw", "gone")  # the thread is cut before the hand leaves
@@ -232,6 +232,8 @@ def render_video(
             detail=scene.camera.intro_zoom if camera.enabled else 1.0,
             intro_start=0.0,
             outro_end=timeline.duration_s,
+            line_pace=timeline.line_pace,
+            line_rest=timeline.line_rest,
         )
     zoom = scene.camera.intro_zoom
     if camera.enabled and zoom > 1 and timeline.intro_s > 0:

@@ -752,6 +752,7 @@ BREATH = 0.005  # +- scale
 NOISE_FREQS_HZ = (0.7, 1.3, 2.1)
 WRAP_NOISE_FACTOR = 0.4  # steadier hand while wrapping
 POSE_CROSSFADE_S = 0.05  # 1-2 frames: longer fades show a double hand
+REST_HEIGHT = 0.1  # resting hand: lifted a little off the board
 REACH_POSE_AT = 0.65  # stateless pinch / pinch_reach threshold for a planned carry
 FEED_PULL_PX = 140.0  # thread feeding: the carry first swings this far towards the spool (x px_unit)
 MICRO_PAUSE_P = 0.12  # chance that a full-gesture line starts its carry after a short pause
@@ -972,8 +973,10 @@ class HandMotion:
         outro_end: float | None = None,
         offstage_xy: tuple[float, float] | None = None,
         spool_xy: tuple[float, float] | None = None,
+        rest_share: np.ndarray | None = None,
     ) -> None:
-        """With `offstage_xy` (a point outside the frame, towards the shoulder) the hand enters and ties a
+        """`rest_share[k]`: share of line k spent resting (relaxed hand, still) before its gesture.
+        With `offstage_xy` (a point outside the frame, towards the shoulder) the hand enters and ties a
         knot on the first pin during [intro_start, first line start], and after the last line ties off,
         cuts the thread and leaves the frame, keeping >= CLEAN_HOLD_S clean before `outro_end`."""
         self.cfg = cfg
@@ -990,6 +993,13 @@ class HandMotion:
         ph = np.array([cfg.phases.tug, cfg.phases.carry, cfg.phases.wrap])
         jit = ph * (1 + rng.uniform(-PHASE_JITTER, PHASE_JITTER, size=(n, 3)))
         dur = (self.line_end - self.line_start) if self.k else np.ones(1)
+        self.rest = (
+            np.zeros(self.k) if rest_share is None else np.clip(np.asarray(rest_share, float), 0, 0.95)
+        )
+        if len(self.rest) != self.k:
+            raise ValueError(f"rest_share has {len(self.rest)} entries for {self.k} lines")
+        if self.k:
+            dur = dur * (1.0 - self.rest)  # the gesture runs after the rest
         self.durations = dur
         self.intensity = np.clip((dur - FAST_LINE_S) / (FULL_GESTURE_S - FAST_LINE_S), 0.0, 1.0)
         jit[:, 0] *= self.intensity  # the tug fades out on faster lines
@@ -1053,7 +1063,7 @@ class HandMotion:
             b,
             c,
             self.center,
-            float(self.line_start[k]),
+            float(self.line_end[k] - self.durations[k]),
             float(self.line_end[k]),
             float(self.wrap_r[k]),
             self.px_unit,
@@ -1196,6 +1206,11 @@ class HandMotion:
         if k >= self.k:
             return self._with_tremor(self._outro_state(t), t)
         g = self.gesture(k)
+        if t < g.t0 and self.rest[k] > 0:  # tired hand resting before the gesture: relaxed, still
+            nx, ny, rot, sc = self._noise(t)
+            f = WRAP_NOISE_FACTOR
+            xy = (float(g.start[0] + f * nx), float(g.start[1] + f * ny))
+            return HandState(xy, "rest", REST_HEIGHT, "rest", k, tuple(g.b), None, 1.0, f * rot, sc)
         tt = min(max(t, g.t0), g.t1)
         xy, h, _ = g.position(tt)
         phase = g.phase(tt)
@@ -1205,6 +1220,8 @@ class HandMotion:
             before = since - 1e-6
             if before >= g.t0:
                 prev = self._pose_at(k, g, before)[0]
+            elif self.rest[k] > 0:
+                prev = "rest"
             elif k > 0:
                 gp = self.gesture(k - 1)
                 prev = self._pose_at(k - 1, gp, gp.t1 - 1e-6)[0]
@@ -1229,14 +1246,62 @@ class HandMotion:
         return HandState(xy, pose, h, phase, k, tuple(g.b), prev, blend, f * rot, sc)
 
 
+class TimelapseClock:
+    """Video time -> real (craftsman) time of a timelapse (docs/04 §5.5).
+
+    Line k lasts d[k] s in the video and D[k] = max(real_seconds_per_line * pace[k], d[k]) s in real
+    life; inside a line the mapping is linear. The intro, holds and the outro run at real speed (1:1)."""
+
+    def __init__(self, line_start: np.ndarray, line_end: np.ndarray, real_durations: np.ndarray) -> None:
+        self.s = np.asarray(line_start, float)
+        self.e = np.asarray(line_end, float)
+        k = len(self.e)
+        self.d_video = self.e - self.s
+        self.d_real = np.maximum(np.asarray(real_durations, float), self.d_video)
+        gaps = np.zeros(k)  # holds between lines run 1:1
+        if k > 1:
+            gaps[1:] = self.s[1:] - self.e[:-1]
+        before = np.concatenate([[0.0], np.cumsum(self.d_real)[:-1]]) if k else np.zeros(0)
+        self.S = (self.s[0] if k else 0.0) + before + np.cumsum(gaps)
+        self.E = self.S + self.d_real
+
+    @property
+    def real_start(self) -> np.ndarray:
+        """Real start time of each line."""
+        return self.S
+
+    @property
+    def real_end(self) -> np.ndarray:
+        """Real end (commit) time of each line."""
+        return self.E
+
+    def __call__(self, t: float) -> float:
+        """Real time at video time t (monotonic, continuous)."""
+        if len(self.e) == 0 or t <= self.s[0]:
+            return float(t)
+        if t >= self.e[-1]:
+            return float(self.E[-1] + (t - self.e[-1]))
+        k = int(np.searchsorted(self.e, t, side="left"))
+        if t == self.e[k]:
+            return float(self.E[k])
+        if t < self.s[k]:  # hold before line k
+            return float(self.S[k] - (self.s[k] - t))
+        return float(self.S[k] + (t - self.s[k]) / max(self.d_video[k], 1e-12) * self.d_real[k])
+
+
 class HandAnimator:
     """HandMotion + HandRig + fast-speed behaviour: draws the craftsman hand frame by frame.
 
     Stateful (spring, speed weight, rotation filter): call `place` / `samples` with increasing t.
-    Fast lines (docs/04 §5.5): below FAST_BLEND_ON_S per line the planned gesture is blended into a
-    critically damped spring that glides along the rim towards the pin being hooked (polar
-    coordinates, nearest image of the target angle, time constant `spring_tau_s`); the blend weight is
-    smoothed over SPEED_SMOOTH_S so an accelerating timeline never makes the hand jump.
+    `fast_mode: timelapse` (default): the motion is planned in real time (every line gets the full
+    gesture, `real_seconds_per_line` x the fatigue pace) and each video frame samples it through a
+    `TimelapseClock`, like a real timelapse: on fast lines the hand appears anywhere along its path,
+    no rim glide, no motion blur (short shutter).
+    Fast lines with `fast_mode: sweep | fade` (docs/04 §5.5): below FAST_BLEND_ON_S per line the
+    planned gesture is blended into a critically damped spring that glides along the rim towards the
+    pin being hooked (polar coordinates, nearest image of the target angle, time constant
+    `spring_tau_s`); the blend weight is smoothed over SPEED_SMOOTH_S so an accelerating
+    timeline never makes the hand jump.
     """
 
     def __init__(
@@ -1251,10 +1316,25 @@ class HandAnimator:
         detail: float = 1.0,
         intro_start: float | None = None,
         outro_end: float | None = None,
+        line_pace: np.ndarray | None = None,
+        line_rest: np.ndarray | None = None,
     ) -> None:
         """With `intro_start` / `outro_end` (video times) the hand ties a knot on the first pin in the
-        intro and ties off / leaves the frame in the outro (docs/04 §5.1)."""
+        intro and ties off / leaves the frame in the outro (docs/04 §5.1). `line_pace` / `line_rest`
+        (timeline fatigue) set the real length of each line and its rest share (timelapse)."""
         self.cfg = cfg
+        self.timelapse = cfg.fast_mode == "timelapse"
+        line_start, line_end = np.asarray(line_start, float), np.asarray(line_end, float)
+        k = len(line_end)
+        pace = np.ones(k) if line_pace is None or len(line_pace) != k else np.asarray(line_pace, float)
+        rest = None if line_rest is None or len(line_rest) != k else np.asarray(line_rest, float)
+        self.clock: TimelapseClock | None = None
+        if self.timelapse:
+            self.clock = TimelapseClock(line_start, line_end, cfg.real_seconds_per_line * pace)
+            to_real = self.clock
+            line_start, line_end = self.clock.real_start, self.clock.real_end
+            if outro_end is not None:
+                outro_end = to_real(outro_end)
         self.rig = HandRig(cfg, geometry, frame_size, sprites=sprites, detail=detail)
         self.support = (
             SupportHand(cfg, geometry, frame_size, self.rig.sprites, detail) if cfg.support_hand else None
@@ -1282,6 +1362,7 @@ class HandAnimator:
             outro_end=outro_end,
             offstage_xy=offstage,
             spool_xy=cfg.spool_anchor,
+            rest_share=rest,
         )
         self.center = np.asarray(geometry.center, float)
         self.rim_radius = geometry.pin_circle_radius + cfg.wrap_radius_px
@@ -1359,6 +1440,8 @@ class HandAnimator:
         side_now = self.rig.selector.side
         if side_now in self._offstage:  # the hand leaves (and enters) towards its own shoulder
             self.motion.offstage = self._offstage[side_now]
+        if self.clock is not None:
+            return self._place_timelapse(t)
         st = self.motion.state(t)
         first = self._t is None
         dt = 0.0 if self._t is None else max(t - self._t, 0.0)
@@ -1405,6 +1488,39 @@ class HandAnimator:
         )
         return st, pl
 
+    def real_time(self, t: float) -> float:
+        """Motion time (real craftsman time in timelapse mode) at video time t."""
+        return t if self.clock is None else self.clock(t)
+
+    def _place_timelapse(self, t: float) -> tuple[HandState, HandPlacement]:
+        """Timelapse: sample the real-time motion at the frame's real time (filters run in real time,
+        so the arm follows the jumps of the sampled hand instead of lagging behind them)."""
+        tr = self.clock(t)
+        st = self.motion.state(tr)
+        self._t = t
+        self._last_xy = np.asarray(st.xy, float)
+        side = self.rig.selector.update(st.target_xy, allow_switch=st.phase in ("wrap", "rest"))
+        pl = self.rig.place(
+            st.xy,
+            tr,
+            st.pose,
+            st.height,
+            side,
+            angle_offset_deg=st.angle_noise_deg,
+            scale_mul=st.scale_mul,
+            blend_from=st.prev_pose,
+            blend=st.blend,
+        )
+        return st, pl
+
+    def knot_pins(self, t: float) -> list[np.ndarray]:
+        """Pins carrying a finished knot at video time t."""
+        return self.motion.knot_pins(self.real_time(t))
+
+    def exit_progress(self, t: float) -> float:
+        """0 while the hand works, rising to 1 as it leaves the frame (video time t)."""
+        return self.motion.exit_progress(self.real_time(t))
+
     def samples(self, t: float, frame_dt: float) -> list[tuple[HandState, HandPlacement]]:
         """Motion-blur samples for the frame at t: N sub-frame placements spread over SHUTTER x frame_dt
         and ending exactly at t (the last one is the frame's state, used for the threads). N grows with
@@ -1412,7 +1528,7 @@ class HandAnimator:
         up to `motion_blur_samples`."""
         prev_xy = self._last_xy
         n = 1
-        if self.cfg.motion_blur_samples > 1 and frame_dt > 0 and self._t is not None:
+        if self.clock is None and self.cfg.motion_blur_samples > 1 and frame_dt > 0 and self._t is not None:
             step = BLUR_STEP_PX * self.motion.px_unit
             n = int(np.clip(np.ceil(self._travel * SHUTTER / step), 1, self.cfg.motion_blur_samples))
         if n == 1 or self._t is None:
@@ -1424,7 +1540,7 @@ class HandAnimator:
         if prev_xy is not None:
             self._travel = float(np.hypot(*(np.asarray(out[-1][0].xy) - prev_xy)))
         if self.support is not None:
-            self._support_state = self.support.update(t, out[-1][0].xy, self.motion.exit_progress(t))
+            self._support_state = self.support.update(self.real_time(t), out[-1][0].xy, self.exit_progress(t))
         return out
 
     # ------------------------------------------------------------ drawing

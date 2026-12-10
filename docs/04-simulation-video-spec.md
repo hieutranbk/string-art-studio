@@ -231,6 +231,19 @@ Cài đặt (task 3.3, `render/hand.py`):
 - Dây ngắn hơn 0,3 s: xem §5.5 (task 3.5). Gắn vào `stringart render`: task 3.4.
 
 ### 5.5 Khi Draw Speed cao
+
+**Quyết định (2026-12-10, sau khi xem video 6500 dây × 0,2 s): mặc định là `fast_mode: timelapse`.** Tay chỉ lướt quanh vành trông không thật. Video đích phải giống **một video quay người thợ thật rồi tua nhanh (timelapse)**: tay đi qua từng đinh thật, nhịp không đều (lúc nhanh, lúc chậm, mỏi tay, nghỉ tay). Vì mỗi frame timelapse chỉ chụp một khoảnh khắc của chuyển động thật, tay có thể ở **bất kỳ đâu** trên quỹ đạo: đang kéo chỉ băng qua mặt khung, đang quấn đinh, đang giật căng, chứ không phải luôn ở vành.
+
+#### 5.5.1 Chế độ timelapse (mặc định)
+- **Thời gian thật:** mỗi dây k có thời lượng thật `D[k] = max(hands.real_seconds_per_line · pace[k], d[k])` (mặc định 5 s; `pace` là nhịp mỏi tay của timeline, §7.1). Cử chỉ được lập trong thời gian thật với **đủ ba pha** (§5.4: giật căng → kéo → vòng đinh), đủ 4 tư thế, dừng nhỏ và kéo thêm chỉ như ở tốc độ chậm, dù dây chỉ chiếm vài frame hay một phần frame.
+- **Đồng hồ timelapse** (`TimelapseClock`): ánh xạ thời gian video → thời gian thật, tuyến tính trong mỗi dây, khớp đúng mốc commit (`t = line_end[k]` ↔ cuối pha vòng đinh của dây k). Intro (thắt nút), holds và outro (quấn chốt, rút tay) chạy 1:1 như quay thường. Dây nào trong video còn chậm hơn đời thật thì chiếu 1:1 (không slow-motion).
+- **Mỗi frame lấy mẫu** trạng thái tay tại thời điểm thật tương ứng. Bộ lọc góc cánh tay (`max_turn_deg_s`), chuyển tư thế (0,05 s), rung tay và tay giữ (support hand) đều chạy theo thời gian thật. Nhờ vậy cánh tay luôn hướng đúng về vai ngay cả khi tay "nhảy" giữa hai frame, đúng như timelapse thật.
+- **Không motion blur** (timelapse thật dùng màn trập ngắn so với khoảng chụp), không lò xo quanh vành; `motion_blur_samples`, `spring_tau_s` chỉ dùng cho `sweep`/`fade`.
+- **Aliasing:** nếu số frame mỗi dây là số nguyên (ví dụ 0,1 s ở 30 fps = 3 frame), frame luôn rơi vào cùng pha. Nhịp mỏi tay (§7.1) làm thời lượng dây thay đổi nên tự phá hiện tượng này.
+- **Nghỉ tay:** dây có `rest` > 0 (§7.1) bắt đầu bằng pha `rest`: tay thả lỏng (sprite `rest`), nhấc nhẹ (độ cao 0,1), đứng yên tại đinh vừa quấn, chỉ còn rung nhẹ; sau đó mới làm cử chỉ của dây.
+- **Đo được** (`tests/test_hand_timelapse.py`, 120 dây × 0,11 s, 30 fps): 16% số frame có đầu ngón tay ở trong 0,8 bán kính vòng đinh (chế độ `sweep`: 0%); bước nhảy trung vị giữa hai frame 143 px (`sweep`: 27 px). Trước khi commit mỗi dây, tay ở pha vòng quanh đúng đinh đích.
+
+#### 5.5.2 Chế độ lướt quanh vành (`fast_mode: sweep | fade`, task 3.5)
 Mắt người không theo kịp từng đinh, nên cử chỉ rút gọn dần theo thời lượng dây `d`:
 
 | `d` | Cử chỉ |
@@ -328,8 +341,9 @@ hands:
   wrap_radius_px: 11
   feed_every_lines: 0          # 0 = off; N: every N-th slow line first swings towards the spool
   spring_tau_s: 0.1
-  motion_blur_samples: 5
-  fast_mode: sweep             # sweep | fade
+  motion_blur_samples: 5       # sweep | fade only
+  fast_mode: timelapse         # timelapse (default, §5.5.1) | sweep | fade (§5.5.2)
+  real_seconds_per_line: 5.0   # timelapse: real time the craftsman takes per line (x fatigue pace)
   spool_anchor: [1180, 2100]   # off-frame, free thread end
   support_hand: false          # not combinable with switch_hands (validated)
   support_min_dist_px: 260     # support hand moves away when the working hand gets closer
@@ -377,7 +391,22 @@ timing:
     end_slow_lines: 5         # vài dây cuối chậm lại, có "khoảnh khắc hoàn thành"
     cruise_slowdown: 1.0      # < 1: tốc độ cruise giảm dần tới tỉ lệ này (dồn dây lên sớm, "hook" sớm hơn)
   holds: [ { at_progress: 0.5, seconds: 1.0 } ]   # tạm dừng ở các mốc (hợp với video kể chuyện)
+  fatigue:                    # nhịp người thật (mỏi tay); mặc định tắt
+    amount: 0.2               # độ trôi chậm của tốc độ (độ lệch chuẩn log)
+    period_lines: 60          # độ dài tương quan của độ trôi, tính bằng số dây
+    jitter: 0.12              # dao động riêng từng dây (độ lệch chuẩn log)
+    tiring: 0.1               # dây cuối chậm hơn dây đầu 10% (mỏi dần)
+    rest_every_lines: 400     # trung bình mỗi 400 dây nghỉ tay một lần (0 = không nghỉ)
+    rest_lines: 4             # một lần nghỉ dài bằng 4 dây trung bình
+    seed: 0
 ```
+
+Nhịp mỏi tay (`timing.fatigue`, `timeline.fatigue_factors`):
+- Hệ số mỗi dây `pace[k] = exp(amount·x[k] + jitter·ε[k] + ln(1 + tiring)·k/(K−1))`, chuẩn hoá về trung bình 1. `x` là quá trình AR(1) phương sai 1, hệ số `e^{−1/period_lines}`; `ε` nhiễu chuẩn độc lập. Mọi random qua `default_rng(seed)`.
+- Nghỉ tay: mỗi dây (trừ dây đầu) có xác suất `1/rest_every_lines` là dây nghỉ; thời lượng của nó cộng thêm `rest_lines` dây trung bình, phần nghỉ `rest[k]` (tỉ lệ của dây) do tay thể hiện (§5.5.1).
+- Thời lượng dây trong video nhân với `pace` rồi **chuẩn hoá để tổng không đổi**: `target_duration` vẫn đúng thời lượng, `realtime` 0,2 s/dây vẫn là 0,2 s trung bình. Ví dụ 6500 dây × 0,2 s với `amount 0.25, jitter 0.15, tiring 0.15`: 90% số dây trong 0,11–0,31 s; 200 dây cuối chậm hơn 200 dây đầu ~19%.
+- `Timeline.line_pace` (gồm cả phần nghỉ) đặt thời lượng thật của dây ở chế độ timelapse; `Timeline.line_rest` là phần nghỉ.
+- Ba preset có tay dùng `amount 0.2, jitter 0.12, tiring 0.1, rest_every_lines 400`; mốc "hook" không đổi (37% / 34%, §11).
 
 ### 7.2 Cách tính
 Cài đặt (task 2.4, `render/timeline.py`): lịch tính **theo từng dây** `d[k]` giây (tương đương tích phân `v(t)` nhưng đếm chính xác).

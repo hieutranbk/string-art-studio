@@ -322,7 +322,14 @@ class HandsConfig(_Strict):
     feed_every_lines: int = Field(0, ge=0)
     spring_tau_s: float = Field(0.1, gt=0)
     motion_blur_samples: int = Field(5, ge=1)
-    fast_mode: Literal["sweep", "fade"] = "sweep"
+    fast_mode: Literal["timelapse", "sweep", "fade"] = Field(
+        "timelapse",
+        description="timelapse: real-time gestures sampled at the video frames (docs/04 §5.5); "
+        "sweep / fade: the hand glides along the rim on fast lines (fade: and fades out)",
+    )
+    real_seconds_per_line: float = Field(
+        5.0, gt=0, description="timelapse: time the craftsman really takes per line (before fatigue)"
+    )
     spool_anchor: tuple[float, float] = (1180.0, 2100.0)
     support_hand: bool = False
     support_min_dist_px: float = Field(260.0, ge=0)
@@ -425,6 +432,25 @@ class HoldConfig(_Strict):
     seconds: float = Field(gt=0)
 
 
+class FatigueConfig(_Strict):
+    """Human pace (docs/04 §7.1, timelapse): per-line speed variation of a tiring craftsman.
+
+    Line durations are multiplied by a factor of mean 1 and renormalised, so the total stays the same."""
+
+    amount: float = Field(0.0, ge=0, le=2, description="log-std of the slow speed drift (0 = metronome)")
+    period_lines: float = Field(60.0, gt=0, description="correlation length of the drift, in lines")
+    jitter: float = Field(0.0, ge=0, le=2, description="log-std of the independent per-line variation")
+    tiring: float = Field(0.0, ge=0, le=5, description="the last lines are this much slower than the first")
+    rest_every_lines: float = Field(0.0, ge=0, description="mean lines between short rests (0 = none)")
+    rest_lines: float = Field(4.0, ge=0, description="a rest lasts this many average line durations")
+    seed: int = 0
+
+    @property
+    def active(self) -> bool:
+        """Whether any variation is on."""
+        return bool(self.amount or self.jitter or self.tiring or (self.rest_every_lines and self.rest_lines))
+
+
 class TimingConfig(_Strict):
     """Draw Speed (docs/04 §7, task 2.4). The frame rate comes from `output.fps`."""
 
@@ -441,6 +467,7 @@ class TimingConfig(_Strict):
     )
     realtime_seconds_per_line: float = Field(1.5, gt=0, description="mode realtime: constant time per line")
     holds: list[HoldConfig] = Field(default_factory=list)
+    fatigue: FatigueConfig = Field(default_factory=FatigueConfig)
 
     @model_validator(mode="after")
     def _check_custom(self) -> TimingConfig:

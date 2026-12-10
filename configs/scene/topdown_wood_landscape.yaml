@@ -38,3 +38,4 @@ timing:
   speed_profile: ramp
   ramp: { slow_lines: 12, slow_seconds_per_line: 0.25, accel_portion: 0.10, end_slow_lines: 5, cruise_slowdown: 0.3 }   # accel_portion = share of drawing time; cruise eases to 0.3x (face at ~35-40%)
   holds: []
+  fatigue: { amount: 0.2, period_lines: 60, jitter: 0.12, tiring: 0.1, rest_every_lines: 400, rest_lines: 4 }   # human pace (timelapse)

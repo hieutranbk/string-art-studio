@@ -13,6 +13,10 @@ Modes (docs/04 §7.1):
 Profiles: constant; ramp (slow first lines, then speed growing exponentially IN TIME for
 `accel_portion` of the drawing time, cruise, symmetric deceleration over the last `end_slow_lines`);
 custom (relative speed curve over progress, linearly interpolated).
+Fatigue (`timing.fatigue`, docs/04 §7.1): the per-line durations are multiplied by a human pace
+factor (slow drift + per-line jitter + gradual tiring + occasional rests) and renormalised, so the
+total is unchanged. `line_pace` (mean ~1, rests included) also sets the hand's real-time line length
+in timelapse mode; `line_rest` is the share of each line spent resting before the gesture.
 Note: `accel_portion` is a fraction of the drawing TIME, not of the lines: an exponential ramp from
 ~1 to ~200 lines/s spread over 15% of the lines would alone take ~16 s for 4000 lines.
 """
@@ -27,7 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
-from stringart.config import TimingConfig
+from stringart.config import FatigueConfig, TimingConfig
 
 PHASE_INTRO, PHASE_DRAW, PHASE_HOLD, PHASE_OUTRO = 0, 1, 2, 3
 PHASE_NAMES = ("intro", "draw", "hold", "outro")
@@ -61,6 +65,8 @@ class Timeline:
     committed: np.ndarray = field(repr=False)  # (n_frames,) int64 lines fully strung at each frame
     progress: np.ndarray = field(repr=False)  # (n_frames,) float64 fraction of the line in progress
     phase: np.ndarray = field(repr=False)  # (n_frames,) uint8, see PHASE_NAMES
+    line_pace: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)  # (K,) human pace
+    line_rest: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)  # (K,) rest share
 
     @property
     def duration_s(self) -> float:
@@ -162,6 +168,37 @@ def line_durations(k: int, cfg: TimingConfig, v: float, t_draw: float | None = N
     return _ramp_durations(k, cfg, v, t_acc)
 
 
+def fatigue_factors(k: int, cfg: FatigueConfig) -> tuple[np.ndarray, np.ndarray]:
+    """(pace, rest share) per line: pace is the duration factor (geometric drift of mean 1 times the
+    rest multiplier), rest share the part of the line spent resting (0 for normal lines)."""
+    pace, rest = np.ones(max(k, 0)), np.zeros(max(k, 0))
+    if k <= 0 or not cfg.active:
+        return pace, rest
+    rng = np.random.default_rng(cfg.seed)
+    log = np.zeros(k)
+    if cfg.amount > 0:  # AR(1) drift over the lines, unit variance
+        rho = math.exp(-1.0 / cfg.period_lines)
+        eps = rng.standard_normal(k) * math.sqrt(1.0 - rho * rho)
+        x = np.empty(k)
+        x[0] = rng.standard_normal()
+        for i in range(1, k):
+            x[i] = rho * x[i - 1] + eps[i]
+        log += cfg.amount * x
+    if cfg.jitter > 0:
+        log += cfg.jitter * rng.standard_normal(k)
+    if cfg.tiring > 0:
+        log += math.log1p(cfg.tiring) * np.linspace(0.0, 1.0, k)
+    pace = np.exp(log)
+    pace /= pace.mean()
+    if cfg.rest_every_lines > 0 and cfg.rest_lines > 0:
+        is_rest = rng.random(k) < 1.0 / cfg.rest_every_lines
+        is_rest[0] = False  # never right after the knot
+        mult = np.where(is_rest, 1.0 + cfg.rest_lines / pace, 1.0)  # rest = rest_lines average lines
+        rest = 1.0 - 1.0 / mult
+        pace = pace * mult
+    return pace, rest
+
+
 def _solve_cruise(k: int, cfg: TimingConfig, t_draw: float) -> tuple[float, np.ndarray]:
     """Cruise speed whose schedule lasts exactly t_draw (bisection on log v)."""
     lo, hi = math.log(1e-6), math.log(1e7)
@@ -220,6 +257,11 @@ def build_timeline(num_lines: int, cfg: TimingConfig, fps: float) -> Timeline:
         n_frames = max(int(round((draw_end + cfg.outro_s) * fps)), 1)
         n_frames = max(n_frames, int(math.ceil(draw_end * fps - _EPS)) + 1)  # last frame shows all lines
 
+    pace, rest = fatigue_factors(k, cfg.fatigue)
+    if k > 0 and cfg.fatigue.active:  # human pace: same total, uneven lines
+        d2 = d * pace
+        d = d2 * (float(d.sum()) / float(d2.sum()))
+
     # absolute start/end per line, inserting holds before line `after`
     offsets = np.zeros(k + 1)
     holds: list[Hold] = []
@@ -265,4 +307,6 @@ def build_timeline(num_lines: int, cfg: TimingConfig, fps: float) -> Timeline:
         committed=committed,
         progress=progress,
         phase=phase,
+        line_pace=pace,
+        line_rest=rest,
     )

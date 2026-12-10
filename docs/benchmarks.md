@@ -165,3 +165,16 @@ Render (Einstein, 4500 dây):
 
 Video: `outputs/presets/einstein_<preset>.mp4`. Bảng frame: `outputs/presets/sheet_<preset>.png`.
 
+## Task 3.10: tay kiểu timelapse, nhịp mỏi tay (2026-12-10)
+
+Vị trí đầu ngón tay theo frame (`tests/test_hand_timelapse.py`, 120 dây × 0,11 s, 30 fps, 200 đinh):
+
+| `fast_mode` | Frame có tay trong 0,6 / 0,8 / 0,9 R | Bước nhảy trung vị giữa 2 frame |
+|---|---|---|
+| `sweep` (lướt vành, cũ) | 0% / 0% / 0% | 27 px |
+| `timelapse` | 9% / 16% / 24% | 143 px |
+
+Mốc "hook" (Einstein 200 đinh) với `fatigue` của preset: `topdown_wood_vertical` 8,8 s (37%), `horizontal_wood` 10,1 s (34%), không đổi so với task 3.9.
+
+Render Isaac_Newton (400 đinh, 6500 dây, `realtime` 0,2 s/dây, `fatigue` amount 0,25 / jitter 0,15 / tiring 0,15 / nghỉ mỗi ~300 dây): 1305 s video.
+

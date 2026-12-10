@@ -54,6 +54,7 @@ Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫ
 | [x] 3.7 | Mở đầu và kết thúc (04 §5.1): thắt nút đinh đầu trong intro (camera nhắm đinh đầu), quấn chốt + rút tay ở outro; tuỳ chọn tay thứ hai giữ chỉ (`support_hand`) | Intro thấy tay buộc chỉ; frame cuối sạch tay ≥ 2 s |
 | [x] 3.8 | Overlay bộ đếm/tiến độ (04 §8) | Bật/tắt được |
 | [x] 3.9 | Preset `topdown_wood_vertical`, `topdown_wood_landscape`, `horizontal_wood` với tay người thợ | Video 24 s: bố cục và nhịp tham khảo video mẫu, tay đi chỉ tự nhiên |
+| [x] 3.10 | Tay kiểu timelapse thật (04 §5.5.1): lập cử chỉ đủ ba pha trong thời gian thật, mỗi frame lấy mẫu qua `TimelapseClock` (mặc định `fast_mode: timelapse`); nhịp mỏi tay `timing.fatigue` (trôi chậm, dao động từng dây, mỏi dần, nghỉ tay) (04 §7.1) | Ở tốc độ cao tay xuất hiện ở vị trí bất kỳ trên quỹ đạo thật (không chỉ ở vành), mỗi dây commit khi tay đang quấn đúng đinh; tổng thời lượng giữ nguyên |
 
 **Mốc M3 (đạt 2026-12-10):** video có tay người thợ đi chỉ qua từng đinh một cách tự nhiên; bố cục và nhịp tham khảo video mẫu (không tái hiện tờ hướng dẫn). Video: `outputs/presets/einstein_*.mp4`.
 
