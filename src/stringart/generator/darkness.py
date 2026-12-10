@@ -3,13 +3,17 @@ Spec: docs/03 §3, docs/04 §3.1.
 
 The model works on LINEAR light. Images are converted with `srgb_to_linear` on the way in
 (preprocess) and `linear_to_srgb` on the way out (preview / export / renderer).
-
-TODO (task 1.5): canvas accumulation helpers for the multiplicative model.
+Canvas brightness B is a flat float64 array of length R*R (1 = bare board, 0 = fully covered).
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
+from numba import njit
+
+from stringart.geometry.lines import chord
 
 
 def srgb_to_linear(v: np.ndarray) -> np.ndarray:
@@ -22,3 +26,38 @@ def linear_to_srgb(v: np.ndarray) -> np.ndarray:
     """Linear light in [0, 1] -> sRGB-encoded values in [0, 1]."""
     v = np.clip(np.asarray(v, dtype=np.float32), 0.0, 1.0)
     return np.where(v <= 0.0031308, v * 12.92, 1.055 * v ** (1.0 / 2.4) - 0.055).astype(np.float32)
+
+
+@njit(cache=True)
+def thread_cover(alpha: float, c: float) -> float:
+    """Fraction of a pixel covered by one thread: a = min(alpha * c, 1) (docs/03 §3)."""
+    a = alpha * c
+    return a if a < 1.0 else 1.0
+
+
+@njit(cache=True)
+def apply_coverage(brightness: np.ndarray, idx: np.ndarray, cov: np.ndarray, n: int, alpha: float) -> None:
+    """In place: B[x] *= 1 - min(alpha * c(x), 1) for the first n pixels of a rasterized line."""
+    for t in range(n):
+        brightness[idx[t]] *= 1.0 - thread_cover(alpha, cov[t])
+
+
+@njit(cache=True)
+def _render(pins_xy: np.ndarray, seq: np.ndarray, resolution: int, alpha: float) -> np.ndarray:
+    b = np.ones(resolution * resolution, dtype=np.float64)
+    m = 2 * (resolution + 2)  # == geometry.lines.max_line_pixels(resolution)
+    idx = np.empty(m, dtype=np.int64)
+    cov = np.empty(m, dtype=np.float32)
+    for k in range(seq.shape[0] - 1):
+        n = chord(pins_xy, seq[k], seq[k + 1], resolution, idx, cov)
+        apply_coverage(b, idx, cov, n, alpha)
+    return b
+
+
+def render_brightness(
+    pins_xy: np.ndarray, sequence: Sequence[int] | np.ndarray, resolution: int, alpha: float
+) -> np.ndarray:
+    """Linear canvas brightness (R, R) float64 after stringing a 0-based pin sequence."""
+    seq = np.asarray(sequence, dtype=np.int64)
+    xy = np.ascontiguousarray(pins_xy, dtype=np.float64)
+    return _render(xy, seq, int(resolution), float(alpha)).reshape(resolution, resolution)

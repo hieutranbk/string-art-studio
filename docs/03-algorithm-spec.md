@@ -84,6 +84,12 @@ for step in range(max_lines):
     current = best_j
 ```
 
+Ghi chú cài đặt (task 1.5):
+- Vòng ngoài viết bằng Python (lọc ứng viên, lấy mẫu `rng.choice(..., replace=False)`, callback tiến độ); gain của mọi ứng viên tính song song bằng kernel numba `prange`, rasterize on-the-fly, mỗi ứng viên một buffer riêng nên kết quả deterministic. Hoà gain chọn đinh có index nhỏ nhất.
+- `history` = các đinh đã **rời đi** trong `window` bước gần nhất, `window = min(recent_pins_window, N // 10)` (4.4.1 luôn bật).
+- `no_gain` đếm số bước **liên tiếp** gain ≤ 0 (reset khi gain > 0). Khi dừng vì `patience`, các dây cuối có gain ≤ 0 bị **cắt bỏ** (chúng chỉ làm tăng sai số), canvas được dựng lại từ phần còn giữ.
+- Tổng gain các dây = độ giảm sai số có trọng số `Σ w·(d − D)²` (được kiểm thử).
+
 ### 4.4 Cải tiến (bật/tắt bằng cấu hình, đo bằng metrics)
 1. **Lịch sử đinh tự co lại** khi N nhỏ (giống String Studio): `window = min(recent_pins_window, N // 10)`.
 2. **Hai pha:** 80% đầu dùng `sum` (dựng khối), 20% cuối dùng `mean` (chi tiết mắt, môi).

@@ -15,3 +15,4 @@ Máy: Intel Core i7/i9 thế hệ 13–14 (Raptor Lake, family 6 model 183), 20 
 | 2026-12-10 | (task 1.3) | `chord`, N=300 R=800 / N=400 R=1000 | 0,95 / 1,16 µs/dây | |
 | 2026-12-10 | (task 1.3) | `build_line_cache` CSR | N=200 R=600: 0,05 s, 69 MB; N=300 R=600: 0,13 s, 155 MB; N=300 R=800: 0,18 s, 207 MB | ~690 px/dây ở R=600 |
 | 2026-12-10 | (task 1.4) | `preprocess` astronaut 512² → R=600, CLAHE | 28 ms | d trung bình trong vòng tròn = 0,70 |
+| 2026-12-10 | (task 1.5) | `solve_greedy` astronaut, N=200, 4000 dây, R=600, lw=46, sum | **0,47 s** (mục tiêu ≤ 10 s; sau JIT warm-up) | sai số có trọng số −92,7%; tương quan sau blur σ=3 với target = 0,88 |
