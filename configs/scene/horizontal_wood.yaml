@@ -1,0 +1,38 @@
+# 16:9, board offset to the right, free space on the left for titles/text (docs/04 §10 horizontal_wood)
+# See docs/04-simulation-video-spec.md
+output: { width: 1920, height: 1080, fps: 30, crf: 19 }
+background:
+  type: texture
+  file: assets/textures/wood_table_landscape.jpg   # optional; procedural wood when missing
+  wood_style: walnut       # light_oak | whitewash | honey_pine | teak | walnut | rustic_barn
+  grain: horizontal        # vertical | horizontal
+board: { diameter_px: 960, center: [1380, 540], face_color: "#f7f5ef", rim_color: "#efe3c2", rim_width_px: 36, shadow: true, shadow_opacity: 0.45 }
+pins:
+  style: brass_nail
+  radius_px: 3.3
+  labels_every: 5
+  label_font: assets/fonts/label.ttf
+  label_size_px: 15
+  highlight: { 1: "#d23a3a", 50: "#2f6fd6", 100: "#d23a3a", 150: "#2f6fd6", 200: "#d23a3a" }   # 1-based labels
+thread: { color: "#1d2433", tangent_offset: true, jitter: 0.03, fresh_vibration: true, free_end_to_spool: true }
+sheet: { enabled: false }          # left side is reserved for text
+hands:
+  enabled: true
+  sprites_dir: assets/hands
+  shoulder_anchors: { left: [1000, 1400], right: [2150, 1150] }
+  switch_hysteresis_deg: 20
+  spring_tau_s: 0.1
+  motion_blur_samples: 5
+  second_hand_on_sheet: false
+  shadow: { offset: [8, 12], blur_px: 12, opacity: 0.35 }
+overlay: { counter: false, progress_bar: false, title: null, watermark: null }
+camera: { intro_zoom: 2.5, intro_pan: true, handheld_noise_px: 3, handheld_rot_deg: 0.2, outro_push_in: 1.06 }
+post: { vignette: 0.25, grain: 0.03, warmth: 0.05 }
+timing:
+  intro_s: 2.0
+  outro_s: 3.0
+  mode: target_duration
+  target_duration_s: 30
+  speed_profile: ramp
+  ramp: { slow_lines: 12, slow_seconds_per_line: 1.0, accel_portion: 0.15, end_slow_lines: 5 }
+  holds: []

@@ -29,7 +29,7 @@
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
 | [x] 2.1 | `encoder.py`: pipe RGBA vào ffmpeg | Xuất được video 3 s màu đơn |
-| 2.2 | `scene.py`: nền, bóng khung, mặt khung, vành số, đinh (cache) | Ảnh tĩnh giống bố cục video mẫu |
+| [x] 2.2 | `scene.py`: nền, bóng khung, mặt khung, vành số, đinh (cache) | Ảnh tĩnh giống bố cục video mẫu |
 | 2.3 | `canvas.py`: lớp chỉ tích luỹ, công thức α_render (04 §3.1) | Frame cuối khớp preview (MSE < 1e-3) |
 | 2.4 | `timeline.py`: các mode + speed profile `ramp`, `holds`, `markers.json` | Test: tổng số dây commit = K; thời lượng đúng ±1 frame |
 | 2.5 | CLI `stringart render x.stringart.json -s configs/scene/minimal_bg.yaml --duration 24` | Video chạy mượt, đúng thời lượng |

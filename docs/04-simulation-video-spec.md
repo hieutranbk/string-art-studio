@@ -28,6 +28,10 @@
 
 Lớp 1–4 và 6 render **một lần** (cache); lớp 8 render lại chỉ khi đổi hàng.
 
+Cài đặt (task 2.2, `render/scene.py`): lớp 1–4 gộp thành ảnh RGBA đục `below`, lớp 6 thành ảnh RGBA **premultiplied** trong suốt `pins` (lưu ý `skia.Image.toarray` mặc định trả unpremultiplied, phải truyền `alphaType=kPremul`). Cache trong bộ nhớ theo (scene config, số đinh, quy ước đánh số).
+- Nền `texture`: dùng `background.file` (co phủ khung hình); thiếu file thì sinh **vân gỗ thủ tục** (ván, vân uốn quanh mắt gỗ, đốm nhỏ; deterministic theo `background.seed`). Kiểu gỗ `background.wood_style`: `light_oak` (giống video mẫu), `whitewash`, `honey_pine` (nhiều mắt gỗ), `teak`, `walnut`, `rustic_barn` (gỗ cũ, ván rõ); hướng vân `background.grain`: `vertical` | `horizontal`; `fallback_color` (tuỳ chọn) ghi đè màu gỗ. Có thể đặt ảnh thật ở `assets/textures/` và trỏ `file` tới.
+- Mặt khung: noise nhẹ `board.face_noise` (mặc định 0,008 ≈ ±2/255), đủ nhỏ để không ảnh hưởng test khớp preview.
+
 ## 3. Vẽ sợi chỉ
 
 ### 3.1 Độ mờ khớp với thuật toán
@@ -50,6 +54,8 @@ Vẽ bằng skia với antialias, blend `SrcOver` màu chỉ (đúng mô hình n
 ## 4. Đinh và vành số
 
 - Toạ độ đinh lấy từ `geometry/pins.py` (cùng quy ước với Generator).
+- Hình học: `board.diameter_px` là đường kính **ngoài** (gồm vành); vành rộng `rim_width_px`; đinh nằm trên vòng bán kính `rim_inner − pins.inset_px` (mặc định 8 px). Đường kính vòng đinh chính là `P` ở §3.1.
+- Số trên vành: chỉ khi `labels_every > 0`; vẽ nhãn chia hết cho `labels_every` và mọi nhãn trong `highlight` (key là số đinh 1-based, nên phụ thuộc N). Chữ nằm theo tiếp tuyến, giữa dải vành; nửa dưới xoay thêm 180° để luôn đọc thuận. Font: `label_font` nếu có, không thì Bahnschrift/Roboto Condensed/Arial (condensed, đậm 600).
 - Đầu đinh: bán kính 2,5–3,5 px (ở 1080p), gradient `#c9a45c → #7a5a22`, chấm sáng lệch trên trái, bóng lệch dưới phải 1–2px.
 - Số: font sans condensed, cỡ ~14px, xoay theo góc đinh; số đặc biệt tô màu.
 
@@ -163,10 +169,11 @@ close pipe → mux audio (nếu có)
 ## 10. Preset cảnh
 | Preset | Mô tả |
 |---|---|
-| `topdown_wood_vertical` | Giống video mẫu: 9:16, bàn gỗ sáng, khung trắng vành kem, chỉ xanh đen, tờ giấy, hai tay |
+| `topdown_wood_vertical` | Giống video mẫu: 9:16 (1080×1920), bàn gỗ sáng, khung trắng vành kem, chỉ xanh đen, tờ giấy, hai tay |
+| `topdown_wood_landscape` | Bản ngang 16:9 (1920×1080) của video mẫu: khung giữa, gỗ sồi vân ngang, tờ giấy bên trái, tay từ dưới lên |
 | `dark_studio` | Nền đen nhám, khung đen, chỉ trắng, đèn spot vignette mạnh |
 | `minimal_bg` | Không tay, không giấy, nền phẳng, chỉ dây hiện dần, cho video nền thuyết trình (16:9) |
-| `horizontal_wood` | 16:9, khung lệch phải, chừa chỗ chữ bên trái |
+| `horizontal_wood` | 16:9 (1920×1080), khung lệch phải, chừa chỗ chữ bên trái (không tờ giấy), gỗ walnut vân ngang, video 30 s |
 
 ## 11. Tiêu chí "hấp dẫn" để tự đánh giá
 - Trong 3 giây đầu người xem hiểu "đây là tranh làm từ chỉ" (dây đầu chậm + zoom vào đinh).

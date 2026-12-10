@@ -1,11 +1,12 @@
 """Pydantic config models loaded from YAML.
 
-Spec: docs/02 §5, docs/03, configs/generator/*.yaml. Roadmap task 1.1.
-SceneConfig / RenderConfig are added with the simulator tasks (phase 2).
+Spec: docs/02 §5, docs/03, docs/04, configs/generator/*.yaml, configs/scene/*.yaml.
+Roadmap tasks 1.1 (GeneratorConfig), 2.2 (SceneConfig).
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
@@ -183,3 +184,199 @@ def load_generator_config(path: Path, overrides: Mapping[str, Any] | None = None
 def save_generator_config(cfg: GeneratorConfig, path: Path) -> None:
     """Write a config back to YAML (round-trips through load_generator_config)."""
     Path(path).write_text(yaml.safe_dump(cfg.model_dump(), sort_keys=False, allow_unicode=True), "utf-8")
+
+
+# ====================================================================== scene (docs/04)
+
+
+class OutputConfig(_Strict):
+    """Video frame size and encoding (docs/04 §9)."""
+
+    width: int = Field(1080, gt=0, multiple_of=2)
+    height: int = Field(1920, gt=0, multiple_of=2)
+    fps: float = Field(30.0, gt=0)
+    crf: int = Field(19, ge=0, le=51)
+
+
+class BackgroundConfig(_Strict):
+    """Layer 1: table. 'texture' uses `file`, or procedural wood (`wood_style`) if no file is found."""
+
+    type: Literal["solid", "texture"] = "solid"
+    color: str = Field("#ebe7df", pattern=HEX_COLOR_PATTERN)
+    file: Path | None = None
+    wood_style: Literal["light_oak", "whitewash", "honey_pine", "teak", "walnut", "rustic_barn"] = "light_oak"
+    grain: Literal["vertical", "horizontal"] = "vertical"
+    fallback_color: str | None = Field(
+        None, pattern=HEX_COLOR_PATTERN, description="Overrides the wood color"
+    )
+    seed: int = 7
+
+
+class BoardSceneConfig(_Strict):
+    """Layers 2-4: shadow, board face, rim. `diameter_px` is the outer diameter (rim included)."""
+
+    diameter_px: float = Field(900.0, gt=0)
+    center: tuple[float, float] = (540.0, 1060.0)
+    face_color: str = Field("#f7f5ef", pattern=HEX_COLOR_PATTERN)
+    face_noise: float = Field(0.008, ge=0, le=0.2, description="MDF-like noise amplitude (0..1)")
+    rim_color: str = Field("#efe3c2", pattern=HEX_COLOR_PATTERN)
+    rim_width_px: float = Field(34.0, ge=0)
+    shadow: bool = True
+    shadow_blur_px: float = Field(25.0, ge=0)
+    shadow_offset_px: tuple[float, float] = (0.0, 8.0)
+    shadow_opacity: float = Field(0.3, ge=0, le=1)
+
+
+class PinsSceneConfig(_Strict):
+    """Layers 4 (labels) and 6 (nail heads), docs/04 §4."""
+
+    style: Literal["brass_nail", "silver_nail"] = "brass_nail"
+    radius_px: float = Field(3.2, gt=0)
+    inset_px: float = Field(8.0, ge=0, description="Pin circle radius = rim inner radius - inset")
+    labels_every: int = Field(5, ge=0, description="0 = no labels")
+    label_font: Path | None = None
+    label_size_px: float = Field(14.0, gt=0)
+    label_color: str = Field("#6b5a3e", pattern=HEX_COLOR_PATTERN)
+    highlight: dict[int, str] = Field(default_factory=dict, description="1-based label -> '#rrggbb'")
+
+    @field_validator("highlight")
+    @classmethod
+    def _check_highlight(cls, v: dict[int, str]) -> dict[int, str]:
+        bad = {k: c for k, c in v.items() if not re.match(HEX_COLOR_PATTERN, c)}
+        if bad:
+            raise ValueError(f"highlight colors must be '#rrggbb': {bad}")
+        return v
+
+
+class ThreadSceneConfig(_Strict):
+    """Thread look in the video (tasks 2.3, 2.6). `color` None = use the sequence file's thread color."""
+
+    color: str | None = Field(None, pattern=HEX_COLOR_PATTERN)
+    tangent_offset: bool = True
+    jitter: float = Field(0.03, ge=0, le=0.5)
+    fresh_vibration: bool = True
+    free_end_to_spool: bool = False
+
+
+class SheetConfig(_Strict):
+    """Layer 8: instruction sheet (phase 3)."""
+
+    enabled: bool = False
+    position: tuple[float, float] = (30.0, 40.0)
+    size: tuple[float, float] = (430.0, 330.0)
+    rotation_deg: float = -6.0
+    pages: int = Field(3, ge=1)
+    highlight_current_step: bool = True
+
+
+class HandShadowConfig(_Strict):
+    """Hand drop shadow (docs/04 §2 layer 9)."""
+
+    offset: tuple[float, float] = (8.0, 12.0)
+    blur_px: float = Field(12.0, ge=0)
+    opacity: float = Field(0.35, ge=0, le=1)
+
+
+class HandsConfig(_Strict):
+    """Layers 9-10: hands (phase 3)."""
+
+    enabled: bool = False
+    sprites_dir: Path = Path("assets/hands")
+    shoulder_anchors: dict[Literal["left", "right"], tuple[float, float]] = Field(
+        default_factory=lambda: {"left": (-260.0, 1900.0), "right": (1340.0, 1900.0)}
+    )
+    switch_hysteresis_deg: float = 20.0
+    spring_tau_s: float = Field(0.1, gt=0)
+    motion_blur_samples: int = Field(5, ge=1)
+    second_hand_on_sheet: bool = True
+    shadow: HandShadowConfig = Field(default_factory=HandShadowConfig)
+
+
+class OverlayConfig(_Strict):
+    """Layer 11 (docs/04 §8)."""
+
+    counter: bool = False
+    progress_bar: bool = False
+    title: str | None = None
+    watermark: str | None = None
+
+
+class CameraConfig(_Strict):
+    """docs/04 §6 (task 2.7)."""
+
+    intro_zoom: float = Field(1.0, ge=1.0)
+    intro_pan: bool = False
+    handheld_noise_px: float = Field(0.0, ge=0)
+    handheld_rot_deg: float = Field(0.0, ge=0)
+    outro_push_in: float = Field(1.0, ge=1.0)
+
+
+class PostConfig(_Strict):
+    """Layer 12 post effects (task 2.7)."""
+
+    vignette: float = Field(0.0, ge=0, le=1)
+    grain: float = Field(0.0, ge=0, le=1)
+    warmth: float = Field(0.0, ge=-1, le=1)
+
+
+class RampConfig(_Strict):
+    """Speed profile 'ramp' (docs/04 §7.1)."""
+
+    slow_lines: int = Field(12, ge=0)
+    slow_seconds_per_line: float = Field(1.0, ge=0)
+    accel_portion: float = Field(0.15, ge=0, le=1)
+    end_slow_lines: int = Field(5, ge=0)
+
+
+class HoldConfig(_Strict):
+    """Pause at a progress mark (docs/04 §7.1)."""
+
+    at_progress: float = Field(ge=0, le=1)
+    seconds: float = Field(gt=0)
+
+
+class TimingConfig(_Strict):
+    """Draw Speed (docs/04 §7, task 2.4). The frame rate comes from `output.fps`."""
+
+    intro_s: float = Field(2.0, ge=0)
+    outro_s: float = Field(3.0, ge=0)
+    mode: Literal["target_duration", "lines_per_second", "realtime"] = "target_duration"
+    target_duration_s: float = Field(24.0, gt=0)
+    lines_per_second: float = Field(150.0, gt=0)
+    speed_profile: Literal["constant", "ramp", "custom"] = "ramp"
+    ramp: RampConfig = Field(default_factory=RampConfig)
+    holds: list[HoldConfig] = Field(default_factory=list)
+
+
+class SceneConfig(_Strict):
+    """A scene preset (configs/scene/*.yaml, docs/04 §10)."""
+
+    output: OutputConfig = Field(default_factory=OutputConfig)
+    background: BackgroundConfig = Field(default_factory=BackgroundConfig)
+    board: BoardSceneConfig = Field(default_factory=BoardSceneConfig)
+    pins: PinsSceneConfig = Field(default_factory=PinsSceneConfig)
+    thread: ThreadSceneConfig = Field(default_factory=ThreadSceneConfig)
+    sheet: SheetConfig = Field(default_factory=SheetConfig)
+    hands: HandsConfig = Field(default_factory=HandsConfig)
+    overlay: OverlayConfig = Field(default_factory=OverlayConfig)
+    camera: CameraConfig = Field(default_factory=CameraConfig)
+    post: PostConfig = Field(default_factory=PostConfig)
+    timing: TimingConfig = Field(default_factory=TimingConfig)
+
+    @model_validator(mode="after")
+    def _check_board(self) -> SceneConfig:
+        if self.board.rim_width_px + self.pins.inset_px >= self.board.diameter_px / 2:
+            raise ValueError("board.rim_width_px + pins.inset_px must be smaller than the board radius")
+        return self
+
+
+def load_scene_config(path: Path, overrides: Mapping[str, Any] | None = None) -> SceneConfig:
+    """Load and validate a scene YAML (dotted-key overrides); asset paths are relative to the cwd."""
+    path = Path(path)
+    raw = load_yaml(path)
+    if overrides:
+        raw = _apply_overrides(raw, overrides)
+    try:
+        return SceneConfig.model_validate(raw)
+    except ValidationError as err:
+        raise ConfigError(format_validation_error(err, path)) from err
