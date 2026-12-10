@@ -14,11 +14,11 @@ Ràng buộc thực tế:
 1. Đọc ảnh, sửa hướng EXIF, chuyển RGB.
 2. **Crop vuông** (người dùng chọn vùng; mặc định crop giữa hoặc theo khuôn mặt nếu phát hiện được).
 3. Resize về `resolution × resolution` (mặc định 600; cho phép 400/600/800/1000).
-4. Grayscale theo độ sáng cảm nhận (`0.299R + 0.587G + 0.114B`), sau đó **chuyển sang tuyến tính** (gỡ gamma sRGB) để mô hình chồng chỉ đúng vật lý.
-5. Tăng tương phản: CLAHE (clipLimit 2.0, tile 8×8), sau đó `gamma` tuỳ chỉnh.
+4. Grayscale theo độ sáng cảm nhận (`0.299R + 0.587G + 0.114B`), tính trên giá trị sRGB.
+5. Tăng tương phản **trong miền sRGB (cảm nhận)**: CLAHE (clipLimit 2.0, tile 8×8), sau đó `gamma` tuỳ chỉnh (`b ← b^gamma`, gamma > 1 làm tối). Cuối cùng mới **chuyển sang tuyến tính** (gỡ gamma sRGB, `darkness.srgb_to_linear`) để mô hình chồng chỉ đúng vật lý. (CLAHE trong miền tuyến tính sẽ dàn đều histogram ánh sáng vật lý, nên khi hiển thị ra ảnh sẽ sáng bệch.) Ảnh hiển thị (`target.png`, preview, renderer) phải mã hoá ngược bằng `darkness.linear_to_srgb`.
 6. Tuỳ chọn xoá nền (rembg hoặc mask người dùng vẽ): nền thành trắng giúp chân dung "sạch".
 7. Độ tối mục tiêu: `d(x) = 1 − brightness(x)` ∈ [0,1] (đảo lại nếu chế độ chỉ trắng nền đen).
-8. **Mask tròn:** ngoài vòng tròn thì `d = 0` và importance = 0.
+8. **Mask tròn:** bán kính bằng vòng đinh (`R/2 − margin`, tâm `(R−1)/2`); ngoài vòng tròn thì `d = 0` và importance = 0.
 9. **Importance map** `w(x)` (mặc định 1):
    - Vùng mặt (OpenCV Haar/DNN hoặc MediaPipe): `w += s · gaussian(face_box)`, `s = importance_strength`.
    - Tuỳ chọn cạnh (Canny + dilate): `w += s_edge`.
