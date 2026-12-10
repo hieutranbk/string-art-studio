@@ -13,7 +13,7 @@
 ## Giai đoạn 1: Generator v1 (4–6 ngày)
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
-| 1.1 | `config.py`: pydantic `GeneratorConfig` + load YAML | Sai kiểu thì báo lỗi rõ ràng |
+| [x] 1.1 | `config.py`: pydantic `GeneratorConfig` + load YAML | Sai kiểu thì báo lỗi rõ ràng |
 | 1.2 | `geometry/pins.py`: toạ độ, quy ước đánh số, chuyển 0/1-based | `test_pins` pass |
 | 1.3 | `geometry/lines.py`: Xiaolin Wu (numba) | `test_lines` pass; benchmark 1 dây < 5 µs |
 | 1.4 | `preprocess.py`: crop, grayscale tuyến tính, CLAHE, gamma, mask tròn | Lưu `target.png` để kiểm tra bằng mắt |
