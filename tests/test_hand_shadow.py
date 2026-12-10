@@ -129,7 +129,7 @@ def test_cli_render_with_hands_and_intro_zoom(tmp_path: Path) -> None:
 
     data = _scene().model_dump(mode="json")
     data["camera"] = {"intro_zoom": 2.5, "intro_pan": True, "handheld_noise_px": 2.0, "outro_push_in": 1.05}
-    data["timing"]["intro_s"] = 1.0
+    data["timing"].update({"intro_s": 1.0, "outro_s": 2.5, "target_duration_s": 6})
     scene = tmp_path / "scene.yaml"
     scene.write_text(yaml.safe_dump(data), encoding="utf-8")
     yy, xx = np.mgrid[0:80, 0:80]

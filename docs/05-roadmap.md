@@ -51,7 +51,7 @@ Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫ
 | [x] 3.4 | Dây căng + chỉ tự do gắn tay (04 §5.6): dây từ điểm tiếp xúc đinh cuối tới fingertip (gấp quanh đinh khi đang vòng), chỉ tự do Bezier chùng ra cuộn, nằm dưới tay | Mọi frame dây căng dính fingertip (≤ 0,5 px) và gốc ở đinh vừa commit |
 | [x] 3.5 | Tốc độ cao (04 §5.5): rút gọn cử chỉ theo `d`, spring, motion blur, chuyển mức mượt, `fast_mode` sweep/fade | Ở 200 dây/s tay lướt mượt; không nhảy khi timeline tăng tốc |
 | [x] 3.6 | Bóng tay theo độ cao; vẽ tay/bóng/chỉ tự do trong không gian output sau camera (04 §5.7) | Bóng mềm cùng hướng sáng với bóng khung; tay vẫn nét khi intro zoom |
-| 3.7 | Mở đầu và kết thúc (04 §5.1): thắt nút đinh đầu trong intro (camera nhắm đinh đầu), quấn chốt + rút tay ở outro; tuỳ chọn tay thứ hai giữ chỉ (`support_hand`) | Intro thấy tay buộc chỉ; frame cuối sạch tay ≥ 2 s |
+| [x] 3.7 | Mở đầu và kết thúc (04 §5.1): thắt nút đinh đầu trong intro (camera nhắm đinh đầu), quấn chốt + rút tay ở outro; tuỳ chọn tay thứ hai giữ chỉ (`support_hand`) | Intro thấy tay buộc chỉ; frame cuối sạch tay ≥ 2 s |
 | 3.8 | Overlay bộ đếm/tiến độ (04 §8) | Bật/tắt được |
 | 3.9 | Preset `topdown_wood_vertical`, `topdown_wood_landscape`, `horizontal_wood` với tay người thợ | Video 24 s: bố cục và nhịp tham khảo video mẫu, tay đi chỉ tự nhiên |
 

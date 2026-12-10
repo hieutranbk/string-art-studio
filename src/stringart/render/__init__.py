@@ -13,7 +13,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    import numpy as np
+
     from stringart.config import SceneConfig
+    from stringart.render.camera import CameraRig
+    from stringart.render.canvas import ThreadCanvas
+    from stringart.render.hand import HandAnimator
     from stringart.render.timeline import Timeline
 
 PREVIEW_SCALE = 0.5
@@ -95,13 +100,13 @@ def unsupported_features(cfg: SceneConfig) -> list[str]:
     return notes
 
 
-def draw_hand_layers(  # noqa: PLR0913
-    frame,  # noqa: ANN001
-    canvas,  # noqa: ANN001
-    hands,  # noqa: ANN001
+def draw_hand_layers(
+    frame: np.ndarray,
+    canvas: ThreadCanvas,
+    hands: HandAnimator,
     scene: SceneConfig,
     t: float,
-    camera=None,  # noqa: ANN001
+    camera: CameraRig | None = None,
 ) -> None:
     """Layers 7, 9, 10 with the hand (docs/04 §5.6-5.7), drawn on the camera's output frame (in place):
     free thread to the spool, taut thread from the last hooked pin to the fingertip, the hand's soft
@@ -109,7 +114,7 @@ def draw_hand_layers(  # noqa: PLR0913
     stay sharp while the camera zooms (the hand uses its high-detail sprites)."""
     import numpy as np
 
-    from stringart.render.hand import FREE_OPACITY, free_thread_points
+    from stringart.render.hand import FREE_OPACITY, free_thread_points, knot_ring
 
     samples = hands.samples(t, 1.0 / scene.output.fps)
     st, pl = samples[-1]
@@ -118,16 +123,22 @@ def draw_hand_layers(  # noqa: PLR0913
         view = camera.view(t)
         cam, zoom = camera.matrix(view, camera.frame_center), float(view.zoom)
 
-    def out(pts):  # noqa: ANN001, ANN202
+    def out(pts: np.ndarray) -> np.ndarray:
         pts = np.asarray(pts, dtype=np.float64)
         return pts if cam is None else pts @ cam[:, :2].T + cam[:, 2]
 
-    if scene.thread.free_end_to_spool:
+    for pin in hands.motion.knot_pins(t):  # a few turns of thread left on the first / last pin
+        ring = knot_ring(pin, scene.pins.radius_px, hands.motion.px_unit)
+        canvas.draw_strand(frame, out(ring), min(3.0 * canvas.alpha * zoom, 1.0))
+    holding = st.phase not in ("withdraw", "gone")  # the thread is cut before the hand leaves
+    fade = hands.opacity  # fast_mode: fade also fades the threads held by the hand
+    if scene.thread.free_end_to_spool and holding:
         slack = 1.0 - hands.rig.reach(pl.side, pl.thread_exit)
         free = free_thread_points(pl.thread_exit, scene.hands.spool_anchor, slack)
-        canvas.draw_strand(frame, out(free), min(canvas.alpha * FREE_OPACITY * zoom, 1.0))
-    taut = canvas.taut_path(st.line, st.xy, wrapping=st.phase == "wrap")
-    canvas.draw_strand(frame, out(taut), min(canvas.line_alpha(st.line) * zoom, 1.0))
+        canvas.draw_strand(frame, out(free), min(canvas.alpha * FREE_OPACITY * zoom * fade, 1.0))
+    if holding and st.phase != "enter":
+        taut = canvas.taut_path(st.line, st.xy, wrapping=st.phase == "wrap")
+        canvas.draw_strand(frame, out(taut), min(canvas.line_alpha(st.line) * zoom * fade, 1.0))
     hands.render_samples(frame, samples, cam, zoom)
 
 
@@ -177,11 +188,24 @@ def render_video(
     )
     timeline = build_timeline(canvas.num_lines, scene.timing, scene.output.fps)
 
+    use_hands = scene.hands.enabled and canvas.num_lines > 0  # nothing to string: no hand
+    focus = None
+    cam_cfg = scene.camera
+    if use_hands and cam_cfg.intro_zoom > 1 and cam_cfg.intro_focus_first_pin:
+        # the intro close-up shows the hand tying the first knot
+        pan = scene.camera.intro_pan_deg if scene.camera.intro_pan else 0.0
+        focus = float(np.degrees(layers.geometry.angles[int(seq[0])])) - pan / 2.0
     camera = CameraRig(
-        scene, layers.geometry, timeline.intro_s, timeline.draw_end_s, timeline.duration_s, seed=th.seed
+        scene,
+        layers.geometry,
+        timeline.intro_s,
+        timeline.draw_end_s,
+        timeline.duration_s,
+        seed=th.seed,
+        focus_deg=focus,
     )
     hands = None
-    if scene.hands.enabled:
+    if use_hands:
         from stringart.render.hand import HandAnimator
 
         hands = HandAnimator(
@@ -192,6 +216,8 @@ def render_video(
             timeline.line_start,
             timeline.line_end,
             detail=scene.camera.intro_zoom if camera.enabled else 1.0,
+            intro_start=0.0,
+            outro_end=timeline.duration_s,
         )
     zoom = scene.camera.intro_zoom
     if camera.enabled and zoom > 1 and timeline.intro_s > 0:

@@ -1,8 +1,14 @@
-"""Craftsman hand sprites: loading, appearance (nails, bracelet, ring), mirroring. Spec: docs/04 §5.
+"""The craftsman's threading hand (docs/04 §5). Roadmap tasks:
 
-Roadmap task 3.1 (sprites, styles) and 3.2 (`HandRig`: shoulder anchor, rotation about the
-fingertip with a turn-rate limit, dominant/switching hand, reach and lift scale) and 3.3 (`HandMotion`:
-tug -> carry -> wrap per line, poses, human variation; `HandAnimator` draws it). Fast lines: 3.5.
+- 3.1 sprites and styles (`HandSpriteSet`: nails, bracelet, ring, left-hand mirroring);
+- 3.2 placement (`HandRig`: shoulder anchor, rotation about the fingertip with a turn-rate limit,
+  dominant/switching hand, reach and lift scale, arm extended to the frame edge);
+- 3.3 gesture per line (`LineGesture`, `HandMotion`: tug -> carry -> wrap, poses, human variation,
+  optional thread feeding and micro pauses);
+- 3.4 free thread to the spool (`free_thread_points`; the taut thread lives in render.canvas);
+- 3.5 fast lines (`HandAnimator`: rim-gliding spring, motion blur, fade);
+- 3.6 drop shadow and drawing after the camera (`HandRig.draw`, `ShadowSpec`, high-detail sprites);
+- 3.7 intro knot / outro tie-off and leave (`HandMotion`), optional `SupportHand`.
 
 A sprite set lives in `<sprites_dir>/<model>/` and is produced by `scripts/hands/` (Blender + MPFB2,
 CC0). `hands.json` lists the poses; every anchor is in sprite pixels (x right, y down) of the
@@ -13,6 +19,7 @@ is lengthened by repeating the last row (cv2 BORDER_REPLICATE) so it always reac
 from __future__ import annotations
 
 import json
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -26,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from stringart.config import HandsConfig, HandStyleConfig
 from stringart.generator.darkness import hex_to_linear_rgb, linear_to_srgb, srgb_to_linear
-from stringart.render.camera import HIRES_MIN_ZOOM
+from stringart.render.camera import HIRES_MIN_ZOOM, ease_in_out
 from stringart.render.scene import SceneGeometry
 
 REQUIRED_POSES = ("pinch", "pinch_reach", "wrap_a", "wrap_b", "tug", "rest")
@@ -746,6 +753,11 @@ NOISE_FREQS_HZ = (0.7, 1.3, 2.1)
 WRAP_NOISE_FACTOR = 0.4  # steadier hand while wrapping
 POSE_CROSSFADE_S = 0.05  # 1-2 frames: longer fades show a double hand
 REACH_POSE_AT = 0.65  # stateless pinch / pinch_reach threshold for a planned carry
+FEED_PULL_PX = 140.0  # thread feeding: the carry first swings this far towards the spool (x px_unit)
+MICRO_PAUSE_P = 0.12  # chance that a full-gesture line starts its carry after a short pause
+MICRO_PAUSE_SHARE = 0.15  # pause length, share of the carry phase
+SPEED_DROP_S = 0.15  # faster smoothing of the spring weight towards 0 when the outro is ahead
+LINE_PHASES = ("tug", "carry", "wrap")
 FULL_GESTURE_S = 0.30  # lines at least this long get the full tug-carry-wrap gesture (docs/04 §5.5)
 WRAP_POSES_S = 0.15  # below: no pose changes within a line (pinch only)
 FAST_LINE_S = 0.15  # at/below: the hand follows a spring along the rim instead of gesturing
@@ -760,11 +772,39 @@ SPEED_LOOKAHEAD_S = 0.6  # the weight targets the fastest line of this upcoming 
 SHORT_WRAP_RAD = np.pi / 2
 FAST_HEIGHT = 0.3
 SHUTTER = 0.5  # motion blur: fraction of the frame interval
-BLUR_STEP_PX = 4.0  # one sub-frame sample per this much fingertip travel
+BLUR_STEP_PX = 4.0  # one sub-frame sample per this much fingertip travel (x px_unit)
 FADE_LPS = (60.0, 100.0)  # fast_mode: fade -> opacity 1 .. 0 between these lines per second
+INTRO_ENTER_SHARE = 0.25  # intro: share spent bringing the hand in; the rest ties the knot
+KNOT_LOOPS = 3  # turns of thread round the first pin (the knot)
+TIE_LOOPS = 2  # turns round the last pin when tying off
+KNOT_POSE = "wrap_a"
+TIE_S = 0.5
+WITHDRAW_S = 0.7
+MIN_WITHDRAW_S = 0.3
+CLEAN_HOLD_S = 2.0  # final frames without the hand (docs/04 §5.1, §11)
+MIN_CHOREO_S = 0.4  # shorter intros keep the hand resting at the first pin
+OFFSTAGE_EXTRA = 0.15  # beyond the shoulder anchor, x board diameter: the hand is fully out of frame
+KNOT_RING_GAP_PX = 0.8  # knot ring radius = pin radius + this (x px_unit)
+SUPPORT_SPAN_DEG = 60.0  # support hand: rim spots within +- this of its shoulder direction
+SUPPORT_SPOTS = 7
+SUPPORT_MOVE_S = 0.5  # minimum relocation time
+SUPPORT_SPEED_PX_S = 600.0  # mean relocation speed along the rim (x px_unit)
+SUPPORT_CLEARANCE = 1.2  # target spot must be this x min distance from the threading hand
 SHADOW_BASE = 0.5  # shadow offset factor at height 0 (x shadow.offset), + height
 SHADOW_BLUR_LIFT = 0.5  # blur grows by this fraction at height 1
 SHADOW_BLUR_DOWNSCALE = 2  # the shadow is blurred at 1/2 resolution (speed)
+
+
+def _tremor_wake(q: float) -> float:
+    """Tremor scale rising from the steady wrap level to 1 over a phase progress q in [0, 1]."""
+    q = min(max(q, 0.0), 1.0)
+    return WRAP_NOISE_FACTOR + (1.0 - WRAP_NOISE_FACTOR) * q
+
+
+def _tremor_settle(q: float) -> float:
+    """Tremor scale falling from 1 to the steady wrap level over the first 30% of a wrap / knot."""
+    q = min(max(q / 0.3, 0.0), 1.0)
+    return 1.0 - (1.0 - WRAP_NOISE_FACTOR) * q
 
 
 def _hermite(p0: float, v0: float, p1: float, v1: float, dur: float, t: float) -> tuple[float, float]:
@@ -799,6 +839,7 @@ class HandState:
     blend: float = 1.0  # weight of `pose` (1 - blend for prev_pose)
     angle_noise_deg: float = 0.0
     scale_mul: float = 1.0
+    visible: bool = True  # False once the hand has left the frame (outro)
 
 
 class LineGesture:
@@ -823,9 +864,14 @@ class LineGesture:
         shares: tuple[float, float, float],
         bulge: float,
         intensity: float = 1.0,
+        pause: float = 0.0,
+        feed_xy: np.ndarray | None = None,
     ) -> None:
+        """`pause`: share of the carry spent holding still first (micro pause); `feed_xy`: the carry
+        first swings towards this point (the spool), as when pulling more thread."""
         self.t0, self.t1 = t0, t1
         self.intensity = float(np.clip(intensity, 0.0, 1.0))
+        self.feeding = feed_xy is not None
         d = t1 - t0
         st, sc, _ = shares
         self.t_tug, self.t_carry = t0 + st * d, t0 + (st + sc) * d
@@ -858,6 +904,8 @@ class LineGesture:
         chord = float(np.hypot(*(p3 - p0)))
         side = _unit(np.array([-(p3 - p0)[1], (p3 - p0)[0]]))
         p1 = p0 + _unit(p3 - p0) * chord * CARRY_HANDLE + side * bulge * chord
+        if feed_xy is not None:  # pull more thread: swing towards the spool before heading to b
+            p1 = p0 + _unit(np.asarray(feed_xy, float) - p0) * FEED_PULL_PX * px_unit
         p2 = p3 - tan * chord * CARRY_HANDLE
         self.bez = np.array([p0, p1, p2, p3])
         us = np.linspace(0.0, 1.0, 65)
@@ -865,7 +913,8 @@ class LineGesture:
         seg = np.hypot(*np.diff(pts, axis=0).T)
         self.lut_u, self.lut_s = us, np.concatenate([[0.0], np.cumsum(seg)])
         self.carry_len = float(self.lut_s[-1])
-        carry_dur = max(self.t_carry - self.t_tug, 1e-6)
+        self.t_move = self.t_tug + float(np.clip(pause, 0.0, 0.5)) * (self.t_carry - self.t_tug)
+        carry_dur = max(self.t_carry - self.t_move, 1e-6)
         self.v_wrap = min(self.v_wrap, 2.5 * self.carry_len / carry_dur)  # keeps the carry monotonic
         self.tug_dir = _unit(p1 - p0)
         self.tug_len = TUG_PX * px_unit
@@ -886,11 +935,13 @@ class LineGesture:
             q2 = 1.0 - (1.0 - min(max(q, 0.0), 1.0)) ** TUG_EASE_POWER
             bump = float(np.sin(np.pi * q2)) ** 2
             return self.start + self.tug_dir * self.tug_len * bump, 0.15 * bump, q
+        if t < self.t_move:  # micro pause: the hand rests a moment before the carry
+            return self.start.copy(), 0.0, 0.0
         if t < self.t_carry:
-            dur = self.t_carry - self.t_tug
-            s, _ = _hermite(0.0, 0.0, self.carry_len, self.v_wrap, dur, t - self.t_tug)
+            dur = self.t_carry - self.t_move
+            s, _ = _hermite(0.0, 0.0, self.carry_len, self.v_wrap, dur, t - self.t_move)
             u = float(np.interp(s, self.lut_s, self.lut_u))
-            q = (t - self.t_tug) / max(dur, 1e-9)
+            q = (t - self.t_move) / max(dur, 1e-9)
             return self._bezier(u), float(np.sin(np.pi * q)) ** 0.7, q
         dur = self.t1 - self.t_carry
         w, _ = _hermite(0.0, self.v_wrap / max(self.arc_len, 1e-9), 1.0, 0.0, dur, t - self.t_carry)
@@ -917,7 +968,14 @@ class HandMotion:
         line_end: np.ndarray,
         carry_pose_of: Callable[[tuple[float, float]], str] | None = None,
         noise: bool = True,
+        intro_start: float = 0.0,
+        outro_end: float | None = None,
+        offstage_xy: tuple[float, float] | None = None,
+        spool_xy: tuple[float, float] | None = None,
     ) -> None:
+        """With `offstage_xy` (a point outside the frame, towards the shoulder) the hand enters and ties a
+        knot on the first pin during [intro_start, first line start], and after the last line ties off,
+        cuts the thread and leaves the frame, keeping >= CLEAN_HOLD_S clean before `outro_end`."""
         self.cfg = cfg
         self.points = np.asarray(geometry.pins_xy, float)[np.asarray(sequence)]
         self.center = np.asarray(geometry.center, float)
@@ -940,8 +998,35 @@ class HandMotion:
         self.bulge = rng.uniform(*CARRY_BULGE, size=n) * rng.choice([-1.0, 1.0], size=n) * bulge_scale
         self.wrap_r = cfg.wrap_radius_px * (1 + rng.uniform(-WRAP_RADIUS_JITTER, WRAP_RADIUS_JITTER, size=n))
         self._noise_phase = rng.uniform(0, 2 * np.pi, size=(4, len(NOISE_FREQS_HZ)))
+        full = self.durations >= FULL_GESTURE_S
+        self.pause = np.where(full & (rng.random(n) < MICRO_PAUSE_P), MICRO_PAUSE_SHARE, 0.0)
+        self.spool = None if spool_xy is None else np.asarray(spool_xy, float)
+        every = cfg.feed_every_lines
+        idx = np.arange(n)
+        self.feed = (every > 0) & (idx > 0) & (idx % max(every, 1) == 0) & full & (self.spool is not None)
         self._cache: dict[int, LineGesture] = {}
         self._poses: dict[int, str] = {}
+        self.offstage = None if offstage_xy is None else np.asarray(offstage_xy, float)
+        self.intro: tuple[float, float, float] | None = None  # t0, t_knot, t1
+        if self.k and self.offstage is not None:
+            t0, t1 = float(intro_start), float(self.line_start[0])
+            if t1 - t0 >= MIN_CHOREO_S:
+                self.intro = (t0, t0 + INTRO_ENTER_SHARE * (t1 - t0), t1)
+        self.outro: tuple[float, float, float] | None = None  # t_end_lines, t_tied, t_gone
+        if self.k and self.offstage is not None and outro_end is not None:
+            t2 = float(self.line_end[-1])
+            outro = float(outro_end) - t2
+            avail = outro - CLEAN_HOLD_S
+            if avail < MIN_WITHDRAW_S:
+                warnings.warn(
+                    f"timing.outro_s is {outro:.2f}s: the hand needs >= {CLEAN_HOLD_S + MIN_WITHDRAW_S:.1f}s "
+                    f"to leave and keep {CLEAN_HOLD_S:.0f}s of clean final frames",
+                    stacklevel=2,
+                )
+            tie = min(TIE_S, 0.4 * avail) if avail >= 0.5 else 0.0
+            withdraw = float(np.clip(avail - tie, MIN_WITHDRAW_S, WITHDRAW_S))
+            withdraw = min(withdraw, max(outro - tie - 1e-3, 1e-3))  # gone before the last frame
+            self.outro = (t2, t2 + tie, t2 + tie + withdraw)
 
     def rest_xy(self) -> np.ndarray:
         """Fingertip before the first line: just outside the first pin, towards the second."""
@@ -953,7 +1038,13 @@ class HandMotion:
         """Gesture of line k (cached; built in order because each starts where the previous ended)."""
         if k in self._cache:
             return self._cache[k]
-        start = self.rest_xy() if k == 0 else self.gesture(k - 1).end_xy
+        done = [j for j in self._cache if j < k]
+        for j in range(max(done) + 1 if done else 0, k):  # iterative: no deep recursion on long jumps
+            self._build(j)
+        return self._build(k)
+
+    def _build(self, k: int) -> LineGesture:
+        start = self.rest_xy() if k == 0 else self._cache[k - 1].end_xy
         a, b = self.points[k], self.points[k + 1]
         c = self.points[k + 2] if k + 2 < len(self.points) else None
         g = LineGesture(
@@ -969,6 +1060,8 @@ class HandMotion:
             tuple(self.shares[k]),
             float(self.bulge[k]),
             float(self.intensity[k]),
+            float(self.pause[k]),
+            self.spool if self.feed[k] else None,
         )
         self._cache[k] = g
         if len(self._cache) > 64:  # keep memory bounded on long sequences
@@ -976,6 +1069,83 @@ class HandMotion:
                 if old != k and old != k - 1:
                     del self._cache[old]
         return g
+
+    # ------------------------------------------------------------ intro knot / outro tie-off (task 3.7)
+
+    def _loop(self, pin: np.ndarray, r: float, th0: float, turns: float, q: float) -> np.ndarray:
+        """Point on `turns` eased loops round `pin` starting (and ending) at angle th0."""
+        th = th0 + 2 * np.pi * turns * ease_in_out(q)
+        return pin + r * np.array([np.cos(th), np.sin(th)])
+
+    def _intro_state(self, t: float) -> HandState:
+        p0 = self.points[0]
+        rest = self.rest_xy()
+        if self.intro is None:
+            return HandState(tuple(rest), "rest", 0.0, "before", -1, tuple(p0))
+        t0, tk, t1 = self.intro
+        if t < tk:  # bring the hand in from beyond the shoulder, lowering it onto the first pin
+            u = ease_in_out((t - t0) / max(tk - t0, 1e-9))
+            xy = self.offstage + (rest - self.offstage) * u
+            return HandState(tuple(xy), "pinch", 0.7 * (1.0 - u), "enter", -1, tuple(p0))
+        q = (t - tk) / max(t1 - tk, 1e-9)
+        r = self.cfg.wrap_radius_px
+        th0 = float(np.arctan2(rest[1] - p0[1], rest[0] - p0[0]))
+        xy = self._loop(p0, r, th0, KNOT_LOOPS, q)
+        prev, blend = None, 1.0
+        if t - tk < POSE_CROSSFADE_S:
+            prev, blend = "pinch", (t - tk) / POSE_CROSSFADE_S
+        return HandState(tuple(xy), KNOT_POSE, 0.0, "knot", -1, tuple(p0), prev, blend)
+
+    def _outro_state(self, t: float) -> HandState:
+        g = self.gesture(self.k - 1)
+        end = g.end_xy
+        if self.outro is None:
+            return HandState(tuple(end), "rest", 0.0, "after", self.k, tuple(g.b))
+        t2, tt, tw = self.outro
+        if t < tt:  # tie off: loops round the last pin
+            th0 = float(np.arctan2(end[1] - g.b[1], end[0] - g.b[0]))
+            xy = self._loop(g.b, g.r, th0, TIE_LOOPS, (t - t2) / max(tt - t2, 1e-9))
+            return HandState(tuple(xy), KNOT_POSE, 0.0, "tie", self.k, tuple(g.b))
+        if t < tw:  # thread cut: the hand lifts and leaves towards the shoulder
+            u = ease_in_out((t - tt) / max(tw - tt, 1e-9))
+            xy = end + (self.offstage - end) * u
+            return HandState(tuple(xy), "pinch", 0.8 * u, "withdraw", self.k, tuple(g.b))
+        return HandState(tuple(self.offstage), "pinch", 0.8, "gone", self.k, tuple(g.b), visible=False)
+
+    def _with_tremor(self, st: HandState, t: float) -> HandState:
+        """Same hand tremor as during the lines (steadier while looping round a pin)."""
+        if not st.visible:
+            return st
+        nx, ny, rot, sc = self._noise(t)
+        f = 1.0
+        if st.phase == "knot" and self.intro is not None:
+            f = _tremor_settle((t - self.intro[1]) / max(self.intro[2] - self.intro[1], 1e-9))
+        elif st.phase == "tie":
+            f = WRAP_NOISE_FACTOR
+        elif st.phase == "withdraw" and self.outro is not None:
+            f = _tremor_wake((t - self.outro[1]) / max(self.outro[2] - self.outro[1], 1e-9))
+        xy = (st.xy[0] + f * nx, st.xy[1] + f * ny)
+        return replace(st, xy=xy, angle_noise_deg=f * rot, scale_mul=sc)
+
+    def exit_progress(self, t: float) -> float:
+        """0 while the hand works, rising to 1 as it leaves the frame in the outro."""
+        if self.outro is None:
+            return 0.0
+        _, tt, tw = self.outro
+        return float(np.clip((t - tt) / max(tw - tt, 1e-9), 0.0, 1.0))
+
+    def knot_pins(self, t: float) -> list[np.ndarray]:
+        """Pins carrying a finished knot at time t (first pin after the intro, last after the tie-off)."""
+        pins = []
+        if self.intro is not None and t >= self.intro[2]:
+            pins.append(self.points[0])
+        if self.outro is not None and t >= self.outro[1]:
+            pins.append(self.points[-1])
+        return pins
+
+    def clean_from(self) -> float | None:
+        """Time from which the hand is gone (outro), if planned."""
+        return None if self.outro is None else self.outro[2]
 
     def _carry_pose(self, k: int) -> str:
         if self.durations[k] < WRAP_POSES_S:
@@ -1020,13 +1190,11 @@ class HandMotion:
     def state(self, t: float) -> HandState:
         """Hand state at time t (seconds)."""
         if self.k == 0 or t < self.line_start[0]:
-            xy = self.rest_xy()
-            return HandState(tuple(xy), "rest", 0.0, "before", -1, tuple(self.points[0]))
+            return self._with_tremor(self._intro_state(t), t)
         # same rule as timeline.committed: a line whose end time is reached is strung -> next gesture
         k = int(np.searchsorted(self.line_end, t + 1e-9, side="right"))
         if k >= self.k:
-            g = self.gesture(self.k - 1)
-            return HandState(tuple(g.end_xy), "rest", 0.0, "after", self.k, tuple(g.b))
+            return self._with_tremor(self._outro_state(t), t)
         g = self.gesture(k)
         tt = min(max(t, g.t0), g.t1)
         xy, h, _ = g.position(tt)
@@ -1041,12 +1209,22 @@ class HandMotion:
                 gp = self.gesture(k - 1)
                 prev = self._pose_at(k - 1, gp, gp.t1 - 1e-6)[0]
             else:
-                prev = "rest"
+                prev = KNOT_POSE if self.intro is not None else "rest"
             blend = (tt - since) / POSE_CROSSFADE_S
             if prev == pose:
                 prev, blend = None, 1.0
         nx, ny, rot, sc = self._noise(t)
-        f = WRAP_NOISE_FACTOR if phase == "wrap" else 1.0
+        # tremor scale eases between phases (steady while wrapping) so it never adds a jump
+        if phase == "tug":
+            f = _tremor_wake((tt - g.t0) / max(g.t_tug - g.t0, 1e-9))
+        elif phase == "carry":
+            f = (
+                _tremor_wake((tt - g.t_tug) / max(0.3 * (g.t_carry - g.t_tug), 1e-9))
+                if g.t_tug <= g.t0
+                else 1.0
+            )
+        else:
+            f = _tremor_settle((tt - g.t_carry) / max(g.t1 - g.t_carry, 1e-9))
         xy = (float(xy[0] + f * nx), float(xy[1] + f * ny))
         return HandState(xy, pose, h, phase, k, tuple(g.b), prev, blend, f * rot, sc)
 
@@ -1071,15 +1249,40 @@ class HandAnimator:
         line_end: np.ndarray,
         sprites: HandSpriteSet | None = None,
         detail: float = 1.0,
+        intro_start: float | None = None,
+        outro_end: float | None = None,
     ) -> None:
+        """With `intro_start` / `outro_end` (video times) the hand ties a knot on the first pin in the
+        intro and ties off / leaves the frame in the outro (docs/04 §5.1)."""
         self.cfg = cfg
         self.rig = HandRig(cfg, geometry, frame_size, sprites=sprites, detail=detail)
+        self.support = (
+            SupportHand(cfg, geometry, frame_size, self.rig.sprites, detail) if cfg.support_hand else None
+        )
+        self._support_state: tuple[np.ndarray, float, HandPlacement, bool] | None = None
 
         def carry_pose(xy: tuple[float, float]) -> str:
             reach = self.rig.reach(self.rig.selector.side, xy)
             return "pinch_reach" if reach > REACH_POSE_AT else "pinch"
 
-        self.motion = HandMotion(cfg, geometry, sequence, line_start, line_end, carry_pose)
+        side = self.rig.selector.side
+        offstage = None
+        self._offstage: dict[str, np.ndarray] = {}
+        if intro_start is not None or outro_end is not None:
+            self._offstage = {s: offstage_point(a, geometry) for s, a in cfg.shoulder_anchors.items()}
+            offstage = tuple(self._offstage[side])
+        self.motion = HandMotion(
+            cfg,
+            geometry,
+            sequence,
+            line_start,
+            line_end,
+            carry_pose,
+            intro_start=0.0 if intro_start is None else intro_start,
+            outro_end=outro_end,
+            offstage_xy=offstage,
+            spool_xy=cfg.spool_anchor,
+        )
         self.center = np.asarray(geometry.center, float)
         self.rim_radius = geometry.pin_circle_radius + cfg.wrap_radius_px
         self._t: float | None = None
@@ -1094,8 +1297,13 @@ class HandAnimator:
 
     def _line_seconds(self, t: float) -> float:
         """Shortest line duration over [t, t + SPEED_LOOKAHEAD_S]: the spring starts taking over
-        before fast lines arrive (the blend weight is smoothed, so it must not lag the timeline)."""
+        before fast lines arrive (the blend weight is smoothed, so it must not lag the timeline).
+        Infinite (no spring) outside the lines and when the outro choreography is that close."""
         m = self.motion
+        if m.k == 0 or t < m.line_start[0]:
+            return float("inf")
+        if m.outro is not None and t + SPEED_LOOKAHEAD_S >= m.outro[0]:
+            return float("inf")
         k0 = max(m.line_at(t), 0)
         k1 = int(np.searchsorted(m.line_start, t + SPEED_LOOKAHEAD_S, side="right"))
         if k0 >= m.k or k1 <= k0:
@@ -1148,13 +1356,18 @@ class HandAnimator:
 
     def place(self, t: float) -> tuple[HandState, HandPlacement]:
         """State and placement at time t (advances the spring and the rotation filter)."""
+        side_now = self.rig.selector.side
+        if side_now in self._offstage:  # the hand leaves (and enters) towards its own shoulder
+            self.motion.offstage = self._offstage[side_now]
         st = self.motion.state(t)
         first = self._t is None
         dt = 0.0 if self._t is None else max(t - self._t, 0.0)
         self._t = t
-        d = self._line_seconds(t)
+        d = self._line_seconds(t) if st.phase in LINE_PHASES else float("inf")
         w_target = float(np.clip((FAST_BLEND_ON_S - d) / (FAST_BLEND_ON_S - FAST_LINE_S), 0.0, 1.0))
-        k_s = 1.0 if first else 1.0 - float(np.exp(-dt / SPEED_SMOOTH_S))
+        # hand back to the planned choreography quickly when the intro/outro is next
+        tau = SPEED_DROP_S if (w_target < self._w and not np.isfinite(d)) else SPEED_SMOOTH_S
+        k_s = 1.0 if first else 1.0 - float(np.exp(-dt / tau))
         self._w += (w_target - self._w) * k_s
         o_target = 1.0
         if self.cfg.fast_mode == "fade" and np.isfinite(d):
@@ -1162,15 +1375,16 @@ class HandAnimator:
             o_target = 1.0 - float(np.clip((lps - FADE_LPS[0]) / (FADE_LPS[1] - FADE_LPS[0]), 0.0, 1.0))
         self._opacity += (o_target - self._opacity) * k_s
         g_xy = np.asarray(st.xy, float)
-        if self._w < 1e-3:
+        if self._w < 1e-3 or first:  # the spring always starts from the planned position
             self._spring_reset(g_xy)
+        if self._w < 1e-3:
             xy = g_xy
         else:
             s_xy = self._spring_step(st.target_xy, dt)
             ws = 1.0 - (1.0 - self._w) ** 3  # the gesture share vanishes quickly once lines get fast
             xy = (1.0 - ws) * g_xy + ws * s_xy
         self._last_xy = xy
-        if self._w > 0.5:
+        if self._w > 0.5 and st.phase in LINE_PHASES:
             st = replace(st, pose="pinch", prev_pose=None, blend=1.0, phase="fast")
         st = replace(
             st,
@@ -1199,7 +1413,8 @@ class HandAnimator:
         prev_xy = self._last_xy
         n = 1
         if self.cfg.motion_blur_samples > 1 and frame_dt > 0 and self._t is not None:
-            n = int(np.clip(np.ceil(self._travel * SHUTTER / BLUR_STEP_PX), 1, self.cfg.motion_blur_samples))
+            step = BLUR_STEP_PX * self.motion.px_unit
+            n = int(np.clip(np.ceil(self._travel * SHUTTER / step), 1, self.cfg.motion_blur_samples))
         if n == 1 or self._t is None:
             out = [self.place(t)]
         else:
@@ -1208,6 +1423,8 @@ class HandAnimator:
             out = [self.place(ti) for ti in times]
         if prev_xy is not None:
             self._travel = float(np.hypot(*(np.asarray(out[-1][0].xy) - prev_xy)))
+        if self.support is not None:
+            self._support_state = self.support.update(t, out[-1][0].xy, self.motion.exit_progress(t))
         return out
 
     # ------------------------------------------------------------ drawing
@@ -1215,17 +1432,16 @@ class HandAnimator:
     def shadow_spec(
         self, height: float, camera: np.ndarray | None = None, zoom: float = 1.0
     ) -> ShadowSpec | None:
-        """Drop shadow for a hand at `height` (docs/04 §5.7): offset (0.5 + h) x shadow.offset in the
-        light direction, blur (1 + 0.5 h) x shadow.blur_px, both carried through the camera."""
-        sh = self.cfg.shadow
-        if sh.opacity <= 0:
-            return None
-        h = float(np.clip(height, 0.0, 1.0))
-        off = np.asarray(sh.offset, float) * (SHADOW_BASE + h)
-        if camera is not None:
-            off = camera[:, :2] @ off
-        sigma = sh.blur_px * (1.0 + SHADOW_BLUR_LIFT * h) * zoom / 2.0
-        return ShadowSpec((float(off[0]), float(off[1])), float(sigma), sh.opacity * self._opacity)
+        """Drop shadow of the threading hand at `height` (see `shadow_for`)."""
+        return shadow_for(self.cfg, height, camera, zoom, self._opacity)
+
+    def _draw_support(self, frame: np.ndarray, camera: np.ndarray | None, zoom: float) -> None:
+        if self.support is None or self._support_state is None:
+            return
+        _, h, pl, visible = self._support_state
+        if visible:
+            sh = shadow_for(self.cfg, h, camera, zoom, self._opacity)
+            self.support.rig.draw(frame, [(pl, 1.0)], self._opacity, camera, zoom, sh)
 
     def render(
         self,
@@ -1236,6 +1452,9 @@ class HandAnimator:
         zoom: float = 1.0,
     ) -> None:
         """Draw a placed hand (pose cross-fade, shadow) over `frame` (opaque uint8 RGBA, in place)."""
+        self._draw_support(frame, camera, zoom)
+        if not st.visible:
+            return
         layers = [(pl, 1.0)]
         if st.prev_pose is not None and st.blend < 1.0:
             layers = [(self.rig.with_pose(pl, st.prev_pose), 1.0 - st.blend), (pl, st.blend)]
@@ -1251,6 +1470,10 @@ class HandAnimator:
         """Draw the motion-blurred hand: the sub-frame sprites averaged (one sample = plain render)."""
         if len(samples) == 1:
             self.render(frame, *samples[0], camera=camera, zoom=zoom)
+            return
+        self._draw_support(frame, camera, zoom)
+        samples = [s for s in samples if s[0].visible]
+        if not samples:
             return
         w = 1.0 / len(samples)
         st = samples[-1][0]
@@ -1268,6 +1491,115 @@ class HandAnimator:
         st, pl = self.place(t)
         self.render(frame, st, pl)
         return st, pl
+
+
+# ===================================================================== intro/outro, support hand (task 3.7)
+
+
+def offstage_point(shoulder: tuple[float, float], geometry: SceneGeometry) -> np.ndarray:
+    """A fingertip position beyond the shoulder anchor, far enough that the hand is out of frame."""
+    s = np.asarray(shoulder, float)
+    return s + _unit(s - np.asarray(geometry.center, float)) * OFFSTAGE_EXTRA * 2 * geometry.outer_radius
+
+
+def shadow_for(
+    cfg: HandsConfig,
+    height: float,
+    camera: np.ndarray | None = None,
+    zoom: float = 1.0,
+    opacity: float = 1.0,
+) -> ShadowSpec | None:
+    """Drop shadow for a hand at `height` (docs/04 §5.7): offset (0.5 + h) x shadow.offset in the light
+    direction, blur (1 + 0.5 h) x shadow.blur_px, both carried through the camera."""
+    sh = cfg.shadow
+    if sh.opacity <= 0:
+        return None
+    h = float(np.clip(height, 0.0, 1.0))
+    off = np.asarray(sh.offset, float) * (SHADOW_BASE + h)
+    if camera is not None:
+        off = camera[:, :2] @ off
+    sigma = sh.blur_px * (1.0 + SHADOW_BLUR_LIFT * h) * zoom / 2.0
+    return ShadowSpec((float(off[0]), float(off[1])), float(sigma), sh.opacity * opacity)
+
+
+def knot_ring(pin_xy: np.ndarray, pin_radius: float, px_unit: float = 1.0, segments: int = 16) -> np.ndarray:
+    """Closed polyline of a few turns of thread hugging a pin (frame px)."""
+    a = np.linspace(0.0, 2 * np.pi, segments + 1)[:, None]
+    r = pin_radius + KNOT_RING_GAP_PX * px_unit
+    return np.asarray(pin_xy, float) + r * np.hstack([np.cos(a), np.sin(a)])
+
+
+class SupportHand:
+    """Optional second (non-dominant) hand resting on the rim, holding the board (docs/04 §5.1).
+
+    It sits on one of SUPPORT_SPOTS rim points within +-SUPPORT_SPAN_DEG of its own shoulder direction.
+    When the threading hand comes closer than `support_min_dist_px`, it slides along the rim (eased,
+    slightly lifted, >= SUPPORT_MOVE_S at ~SUPPORT_SPEED_PX_S) to the nearest spot at least
+    SUPPORT_CLEARANCE x that distance away (the farthest spot if none is). It leaves with the
+    threading hand and fades with it (fast_mode: fade). Not combinable with switch_hands.
+    """
+
+    def __init__(
+        self,
+        cfg: HandsConfig,
+        geometry: SceneGeometry,
+        frame_size: tuple[int, int],
+        sprites: HandSpriteSet,
+        detail: float = 1.0,
+    ) -> None:
+        side = "left" if cfg.handedness == "right" else "right"
+        if side not in cfg.shoulder_anchors:
+            raise ValueError(f"hands.support_hand needs hands.shoulder_anchors.{side}")
+        self.side = side
+        sub = cfg.model_copy(update={"handedness": side, "switch_hands": False})
+        self.rig = HandRig(sub, geometry, frame_size, sprites=sprites, detail=detail)
+        c = np.asarray(geometry.center, float)
+        shoulder = np.asarray(cfg.shoulder_anchors[side], float)
+        base = np.arctan2(shoulder[1] - c[1], shoulder[0] - c[0])
+        angs = base + np.radians(np.linspace(-SUPPORT_SPAN_DEG, SUPPORT_SPAN_DEG, SUPPORT_SPOTS))
+        r = (geometry.rim_inner_radius + geometry.outer_radius) / 2.0
+        self.spots = c + r * np.stack([np.cos(angs), np.sin(angs)], axis=1)
+        self.angles, self.center, self.radius = angs, c, r
+        self.idx = SUPPORT_SPOTS // 2
+        self.min_dist = cfg.support_min_dist_px
+        self.speed = SUPPORT_SPEED_PX_S * geometry.outer_radius / PX_UNIT_RADIUS
+        self.offstage = offstage_point(tuple(shoulder), geometry)
+        self._move: tuple[float, int, float, float] | None = None  # from angle, to spot, start, duration
+
+    def update(
+        self, t: float, working_xy: tuple[float, float], exit_u: float = 0.0
+    ) -> tuple[np.ndarray, float, HandPlacement, bool]:
+        """(fingertip, height, placement, visible) at time t (call with increasing t)."""
+        w = np.asarray(working_xy, float)
+        h = 0.0
+        if self._move is not None:  # slide along the rim (arc), eased, slightly lifted
+            a0, to, t0, dur = self._move
+            q = (t - t0) / dur
+            if q >= 1.0:
+                self.idx, self._move = to, None
+                xy = self.spots[to]
+            else:
+                a = a0 + (self.angles[to] - a0) * ease_in_out(q)
+                xy = self.center + self.radius * np.array([np.cos(a), np.sin(a)])
+                h = 0.6 * float(np.sin(np.pi * q))
+        else:
+            xy = self.spots[self.idx]
+            if np.hypot(*(xy - w)) < self.min_dist:
+                # nearest spot that is clear of the threading hand (else the farthest one)
+                d = np.hypot(*(self.spots - w).T)
+                order = np.argsort(np.abs(np.arange(SUPPORT_SPOTS) - self.idx), kind="stable")
+                clear = [int(i) for i in order if d[i] >= SUPPORT_CLEARANCE * self.min_dist]
+                to = clear[0] if clear else int(np.argmax(d))
+                if to != self.idx:
+                    arc = abs(self.angles[to] - self.angles[self.idx]) * self.radius
+                    dur = max(SUPPORT_MOVE_S, arc / self.speed)
+                    self._move = (float(self.angles[self.idx]), to, t, dur)
+        if exit_u > 0:
+            u = ease_in_out(exit_u)
+            xy = xy + (self.offstage - xy) * u
+            h = max(h, 0.8 * u)
+        pl = self.rig.place((float(xy[0]), float(xy[1])), t, "rest", h)
+        return xy, h, pl, exit_u < 1.0
 
 
 # ============================================================================ free thread (task 3.4)

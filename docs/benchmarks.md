@@ -120,3 +120,16 @@ Render bằng CLI, chuỗi Tesla 5500 dây:
 
 Ảnh: `outputs/hands/intro_zoom_hand.png` (intro zoom 2,5×), `outputs/hands/shadow_closeup.png`.
 
+## Task 3.7: mở đầu thắt nút, kết thúc rút tay (2026-12-10)
+
+Preset `topdown_wood_vertical`, Tesla 5500 dây, 24 s:
+- Khung sạch tay từ khoảng 21,8 s, tức 2,2 s cuối (test: ≥ `CLEAN_HOLD_S` = 2 s).
+- Render 720 frame trong 28,0 s (26 fps). Cùng lúc đó, đo lại commit của task 3.6 cũng chỉ được 22 fps (trước đây ghi 43 fps), nên chênh lệch là do tải máy chứ không phải do code mới. Ở cùng điều kiện, bản này nhanh ngang hoặc hơn.
+- Bản có tay thứ hai (`outputs/hands/tesla_support.mp4`): 25 fps.
+
+Ảnh: `outputs/hands/intro_frames.png`, `outro_frames.png`, `support_frames.png`.
+
+### Rà soát 3.4–3.7 (2026-12-10)
+
+Đã sửa 9 lỗi và 7 chỗ lệch spec do review tìm ra (chi tiết ở docs/04 §5.1 "Bổ sung khi rà soát"). Thêm 6 test hồi quy. Hiện tại: 248 test nhanh + 12 test slow, không còn cảnh báo. Render lại preset `topdown_wood_vertical` với Tesla: 720 frame trong 27,2 s (26 fps, máy đang tải như lần đo 3.7). Ảnh: `outputs/hands/review_frames.png`.
+

@@ -78,20 +78,39 @@ def _strand_into(
     idx = np.empty(m, dtype=np.int64)
     cov = np.empty(m, dtype=np.float32)
     scale = np.float32(lut.shape[0] - 1)
+    # gather all segments first: a pixel shared by consecutive segments (polyline joint) gets the sum of
+    # their partial end coverages (capped at the full-pixel coverage sqrt(2)), applied once - exactly
+    # what one straight segment through the joint would give
+    total = 0
+    all_idx = np.empty(m * max(pts.shape[0] - 1, 1), dtype=np.int64)
+    all_cov = np.empty(m * max(pts.shape[0] - 1, 1), dtype=np.float32)
     for i in range(pts.shape[0] - 1):
         n = wu_line(pts[i, 0], pts[i, 1], pts[i + 1, 0], pts[i + 1, 1], w, h, idx, cov)
-        for j in range(n):
-            a = thread_cover(alpha, cov[j])
-            if a <= 0.0:
-                continue
-            y = idx[j] // w
-            x = idx[j] - y * w
-            b = np.float32(1.0 - a)
-            for c in range(3):
-                v = u8_lin[frame[y, x, c]] * b + thread_lin[c] * (np.float32(1.0) - b)
-                if v > 1.0:
-                    v = np.float32(1.0)
-                frame[y, x, c] = lut[int(v * scale + np.float32(0.5))]
+        all_idx[total : total + n] = idx[:n]
+        all_cov[total : total + n] = cov[:n]
+        total += n
+    order = np.argsort(all_idx[:total])
+    j = 0
+    while j < total:
+        p = all_idx[order[j]]
+        csum = all_cov[order[j]]
+        j += 1
+        while j < total and all_idx[order[j]] == p:
+            csum += all_cov[order[j]]
+            j += 1
+        if csum > np.float32(1.4142135):
+            csum = np.float32(1.4142135)
+        a = thread_cover(alpha, csum)
+        if a <= 0.0:
+            continue
+        y = p // w
+        x = p - y * w
+        b = np.float32(1.0 - a)
+        for c in range(3):
+            v = u8_lin[frame[y, x, c]] * b + thread_lin[c] * (np.float32(1.0) - b)
+            if v > 1.0:
+                v = np.float32(1.0)
+            frame[y, x, c] = lut[int(v * scale + np.float32(0.5))]
 
 
 def encode_srgb_u8(linear: np.ndarray) -> np.ndarray:

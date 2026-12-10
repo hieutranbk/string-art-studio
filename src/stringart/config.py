@@ -329,6 +329,14 @@ class HandsConfig(_Strict):
     shadow: HandShadowConfig = Field(default_factory=HandShadowConfig)
     seed: int = 0
 
+    @model_validator(mode="after")
+    def _one_hand_per_side(self) -> HandsConfig:
+        if self.support_hand and self.switch_hands:
+            raise ValueError(
+                "hands.support_hand cannot be combined with hands.switch_hands (two same-side hands)"
+            )
+        return self
+
 
 class OverlayConfig(_Strict):
     """Layer 11 (docs/04 §8)."""
@@ -348,6 +356,9 @@ class CameraConfig(_Strict):
         255.0, description="rim point the intro starts on (math angle, 270 = bottom)"
     )
     intro_pan_deg: float = Field(30.0, description="pan along the rim during the zoomed part (+ = ccw)")
+    intro_focus_first_pin: bool = Field(
+        True, description="with hands: start the intro on the first pin, where the knot is tied"
+    )
     intro_hold_portion: float = Field(0.5, ge=0, le=1, description="share of the intro spent zoomed in")
     handheld_noise_px: float = Field(0.0, ge=0)
     handheld_rot_deg: float = Field(0.0, ge=0)

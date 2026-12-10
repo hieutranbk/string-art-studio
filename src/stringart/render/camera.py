@@ -49,8 +49,11 @@ class CameraRig:
         draw_end_s: float,
         duration_s: float,
         seed: int = 0,
+        focus_deg: float | None = None,
     ) -> None:
+        """`focus_deg` overrides camera.intro_focus_deg (the hand's first pin, docs/04 §5.1)."""
         self.cfg = cfg.camera
+        self.focus_deg = cfg.camera.intro_focus_deg if focus_deg is None else float(focus_deg)
         self.w, self.h = cfg.output.width, cfg.output.height
         self.frame_center = ((self.w - 1) / 2.0, (self.h - 1) / 2.0)
         self.board_center = geometry.center
@@ -121,11 +124,11 @@ class CameraRig:
             hold = c.intro_hold_portion * self.intro_s
             pan = c.intro_pan_deg if c.intro_pan else 0.0
             if t < hold:
-                deg = c.intro_focus_deg + pan * ease_in_out(t / hold if hold > 0 else 1.0)
+                deg = self.focus_deg + pan * ease_in_out(t / hold if hold > 0 else 1.0)
                 (cx, cy), zoom = self._rim_point(deg), c.intro_zoom
             else:
                 v = ease_in_out((t - hold) / max(self.intro_s - hold, 1e-9))
-                px, py = self._rim_point(c.intro_focus_deg + pan)
+                px, py = self._rim_point(self.focus_deg + pan)
                 zoom = c.intro_zoom ** (1.0 - v)
                 cx, cy = px + v * (fx - px), py + v * (fy - py)
         elif c.outro_push_in > 1 and t >= self.draw_end_s and self.duration_s > self.draw_end_s:

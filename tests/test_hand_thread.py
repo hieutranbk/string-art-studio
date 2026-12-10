@@ -142,7 +142,9 @@ def test_cli_render_with_hands(tmp_path: Path) -> None:
     from stringart.generator import generate_from_image
 
     scene = tmp_path / "scene.yaml"
-    scene.write_text(yaml.safe_dump(_scene().model_dump(mode="json")), encoding="utf-8")
+    data = _scene().model_dump(mode="json")
+    data["timing"].update({"outro_s": 2.5, "target_duration_s": 6})
+    scene.write_text(yaml.safe_dump(data), encoding="utf-8")
     yy, xx = np.mgrid[0:80, 0:80]
     gray = (255 * np.clip(np.hypot(xx - 40, yy - 36) / 40, 0, 1)).astype(np.uint8)
     img = tmp_path / "blob.png"
@@ -155,3 +157,11 @@ def test_cli_render_with_hands(tmp_path: Path) -> None:
     assert r.exit_code == 0, r.output
     assert out.stat().st_size > 1000
     assert "hands" not in r.output.replace(str(tmp_path), "")  # no "not rendered yet" note for hands
+
+
+def test_polyline_joints_are_not_darkened_twice() -> None:
+    _, layers, canvas, _, _ = _setup(_scene())
+    one, two = layers.compose().copy(), layers.compose().copy()
+    canvas.draw_strand(one, np.array([[20.0, 10.3], [120.0, 10.3]]), 0.6)
+    canvas.draw_strand(two, np.array([[20.0, 10.3], [70.0, 10.3], [120.0, 10.3]]), 0.6)
+    assert np.abs(one.astype(int) - two.astype(int)).max() <= 1
