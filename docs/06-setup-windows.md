@@ -131,3 +131,17 @@ File `.venv\Scripts\python.exe` bị hỏng (thường là 0 byte do lần tạo
 
 ### `running scripts is disabled on this system`
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, sau đó mở lại terminal.
+
+## 9. Blender + MPFB2 (chỉ cần khi sinh lại sprite tay)
+Video không cần Blender: bộ sprite đã render sẵn ở `assets/hands/young_female/`. Chỉ cài khi muốn đổi tư thế, dáng tay hoặc thêm phụ kiện (docs/04 §5.2).
+```powershell
+winget install --id BlenderFoundation.Blender -e          # Blender 5.x
+$B = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
+& $B --online-mode -c extension sync
+& $B --online-mode -c extension install mpfb --enable     # MPFB2 (MakeHuman), assets CC0
+# render thô (~45 s cho 6 tư thế) rồi đóng gói vào assets/
+& $B -b --python scripts/hands/blender_hand.py -- cache/hands_raw            # thêm tên tư thế để render một phần
+python scripts/hands/pack_hand_sprites.py cache/hands_raw assets/hands/young_female
+```
+- Nếu không có `--online-mode`, Blender báo "Online access required" và không tải được extension.
+- Script Blender dùng Python của Blender (`bpy`, `bl_ext.blender_org.mpfb`); không import gì từ venv của dự án.

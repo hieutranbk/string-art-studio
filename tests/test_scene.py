@@ -188,7 +188,7 @@ def test_landscape_presets() -> None:
     assert (
         side.board.center[0] - side.board.diameter_px / 2 > side.output.width * 0.4
     )  # free space on the left
-    assert not side.sheet.enabled
+    assert side.hands.enabled and side.hands.style.bracelet == "gold_bangle"
 
 
 def test_compose_and_alpha_over() -> None:

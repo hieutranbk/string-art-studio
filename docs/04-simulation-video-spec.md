@@ -93,32 +93,66 @@ Mỗi dây `p_i → p_{i+1}` (thời lượng `d` lấy từ timeline) gồm ba 
 ### 5.2 Asset
 | Phương án | Chân thực | Công sức | Ghi chú |
 |---|---|---|---|
-| A. **Tự chụp tay thật** nhìn từ trên xuống trên phông xanh/trắng, kẹp một sợi chỉ thật, tách nền bằng `rembg` | Cao | Trung bình | **Khuyên dùng cho Level 2.** Chụp cả cẳng tay để tay "đi vào" từ mép frame; ánh sáng từ trên-trái như cảnh |
+| A. Tự chụp tay thật nhìn từ trên xuống trên phông xanh/trắng, kẹp một sợi chỉ thật, tách nền bằng `rembg` | Cao | Trung bình | Khó giữ tư thế đồng nhất; không đổi được nail, vòng |
 | B. Vẽ vector (Inkscape/Figma), tô gradient | Thấp–vừa | Trung bình | Hợp phong cách hoạt hình/minimal |
-| C. **Mô hình 3D tay (Blender, rig sẵn)** render camera orthographic từ trên xuống: sprite sheet nhiều góc xoay × nhiều tư thế, có alpha + pass bóng | Rất cao, đồng nhất | Cao | **Level 3.** Có thể render 36 góc × 6 tư thế |
+| C. **Mô hình 3D (Blender + MPFB2/MakeHuman, CC0)** render orthographic từ trên xuống | Cao, đồng nhất | Trung bình (đã script hoá) | **Đang dùng (task 3.1).** Tạo người, uốn tư thế và render đều chạy bằng script. Đổi nail, vòng, nhẫn không cần render lại |
 | D. Ảnh AI tạo | Vừa | Thấp | Chú ý license, sự đồng nhất giữa các tư thế |
 
-Tư thế cần cho tay đi chỉ (tối thiểu 6 sprite, cùng một bàn tay, cùng ánh sáng):
+**Bộ tay hiện có: `assets/hands/young_female/`**, bàn tay phải của một cô gái trẻ (~22 tuổi, tay thon, da sáng).
+- **Nguồn:** MakeHuman/MPFB2, license CC0, dùng thương mại được. Không dùng MANO vì license cấm dùng thương mại.
+- **Cách sinh ra** (hướng dẫn cài ở docs/06 §9):
+  1. `scripts/hands/blender_hand.py` chạy trong Blender: tạo người, chỉ giữ cánh tay phải, gắn rig `default` (có xương từng đốt ngón), úp bàn tay và uốn ngón theo từng tư thế. Ngón cái dùng IK để chạm đầu ngón trỏ. Render nhìn từ trên xuống, ánh sáng từ trên-trái, nền trong suốt.
+  2. `scripts/hands/pack_hand_sprites.py` chạy trong venv: cắt ngang bắp tay ở mép dưới, cắt gọn ảnh và ghi `hands.json`.
+
+Tư thế (6 sprite, cùng một bàn tay, cùng ánh sáng):
 
 | `pose` | Dùng khi |
 |---|---|
-| `pinch` | Kéo chỉ, cổ tay thả lỏng, cái + trỏ kẹp chỉ |
+| `pinch` | Kéo chỉ: cái + trỏ kẹp chỉ, các ngón khác thả lỏng |
 | `pinch_reach` | Kéo tới đinh xa vai, cánh tay duỗi |
-| `wrap_a`, `wrap_b` | Hai khung của động tác vòng chỉ quanh đinh (ngón trỏ cong, cổ tay xoay) |
+| `wrap_a`, `wrap_b` | Hai khung của động tác vòng chỉ quanh đinh (`wrap_a` ngón trỏ duỗi dẫn chỉ, cổ tay lệch về phía ngón cái; `wrap_b` ngón trỏ móc, cổ tay lệch về phía ngón út) |
 | `tug` | Giật căng, cổ tay ngả về phía sau |
 | `rest` | Đặt hờ trên vành (intro, outro, lúc dừng) |
-| `support` *(tuỳ chọn)* | Tay không thuận giữ khung hoặc giữ chỉ |
+| `support` *(chưa có)* | Tay không thuận giữ khung hoặc giữ chỉ |
 
-Chỉ cần bộ tay phải: tay trái là ảnh lật gương (meta lật theo). Mỗi sprite có file meta JSON:
+Mỗi tư thế gồm các file:
+
+| File | Nội dung |
+|---|---|
+| `<pose>.png` | Tay + cẳng tay + một phần bắp tay; RGBA straight alpha, sRGB. Bắp tay đi ra ở **mép dưới**, hướng thẳng xuống. Khi đặt tay vào khung hình, cánh tay được kéo dài bằng cách lặp hàng pixel cuối (task 3.2) |
+| `<pose>.nails.png` | Mask móng: R = bóng sáng của lớp sơn bóng trắng, G = vùng đầu móng (French tip), B = số thứ tự ngón × 51 (ngón cái 51 … ngón út 255), A = độ phủ. Dùng để tô sơn lúc chạy, giữ nguyên bóng sáng 3D |
+| `<pose>.<phụ kiện>.png` | `silver_chain`, `gold_bangle`, `pearl_beads`, `red_string`, `ring`. Render với bàn tay che đúng chỗ (holdout), cắt gọn, đặt theo `offset` |
+
+Chỉ có bộ tay phải; tay trái là ảnh lật gương, các điểm neo cũng lật theo (`HandSpriteSet.left()`). `hands.json` mô tả bộ tay (toạ độ pixel của sprite, x sang phải, y xuống dưới):
 ```json
-{ "pose": "pinch", "file": "pinch_01.png", "hand": "right",
-  "fingertip": [412, 88], "thread_exit": [470, 140], "wrist": [300, 520],
-  "arm_direction_deg": 245, "hand_width_px": 180 }
+{ "name": "young_female", "hand": "right", "license": "CC0-1.0", "light_from": "upper-left",
+  "accessories": ["gold_bangle", "pearl_beads", "red_string", "ring", "silver_chain"],
+  "poses": { "pinch": {
+    "file": "pinch.png", "size": [w, h],
+    "fingertip": [x, y], "thread_exit": [x, y], "wrist": [x, y],
+    "arm_exit": [x, h - 1], "arm_exit_width": 190, "arm_direction_deg": 101.3, "hand_width_px": 240,
+    "nails": { "file": "pinch.nails.png", "offset": [x, y] },
+    "accessories": { "ring": { "file": "pinch.ring.png", "offset": [x, y] } } } } }
 ```
-- `fingertip`: điểm kẹp chỉ, nơi dây căng gắn vào.
-- `thread_exit`: nơi đoạn chỉ tự do rời bàn tay về phía cuộn.
-- `wrist`, `arm_direction_deg`: cổ tay và hướng cẳng tay trong ảnh gốc.
-- `hand_width_px`: bề ngang bàn tay trong ảnh, dùng để quy đổi tỉ lệ. Lòng bàn tay thật rộng ~8–9 cm, khung 50–60 cm, nên mặc định `hands.scale` = bề ngang tay ≈ 0,15 × đường kính khung.
+- `fingertip`: điểm kẹp chỉ (trung điểm đầu ngón cái và đầu ngón trỏ), nơi dây căng gắn vào.
+- `thread_exit`: kẽ giữa ngón cái và ngón trỏ, nơi đoạn chỉ tự do rời bàn tay về phía cuộn.
+- `arm_exit`: tâm mặt cắt bắp tay ở mép dưới.
+- `arm_direction_deg`: góc của vector `fingertip → arm_exit`, tính bằng `atan2(dy, dx)` trong toạ độ ảnh. Khi đặt tay, vector này hướng về vai.
+- `hand_width_px` ≈ 1,35 × khoảng cách khớp ngón trỏ ↔ khớp ngón út. Lòng bàn tay thật rộng ~8–9 cm, khung 50–60 cm, nên mặc định `hands.scale` = bề ngang tay / đường kính khung ≈ 0,15.
+
+**Trang trí** (`hands.style`, áp lúc nạp bởi `render/hand.py`, kết quả là sprite RGBA premultiplied):
+- `nails`: `natural` | `nude_pink` | `classic_red` | `french` | `glitter` | `pastel` | `custom`.
+  - `custom` cần thêm `nail_color: "#rrggbb"`.
+  - Màu sơn × độ sáng khuếch tán (tính từ mask R, chuẩn hoá theo phân vị 85%) cộng phần bóng sáng, tính trong miền linear.
+  - `french`: nền hồng trong suốt 55% + đầu móng trắng theo mask G.
+  - `pastel`: mỗi ngón một màu theo mask B.
+  - `glitter`: thêm các hạt lấp lánh theo `style.seed`.
+- `bracelet`: `none` | `silver_chain` | `gold_bangle` | `pearl_beads` | `red_string`.
+- `ring`: `true` | `false`, nhẫn vàng có đá trên ngón áp út.
+
+Bảng xem thử tạo bằng script: `outputs/hands/styles.png` (6 tư thế × 6 kiểu trang trí).
+
+Muốn thêm kiểu tay hoặc phụ kiện thì sửa `MACRO`, `HAND_TARGETS`, `POSES` hay `build_accessories` trong `blender_hand.py`, rồi chạy lại hai script. Bộ mới đặt ở `assets/hands/<model>/` và chọn bằng `hands.model`.
 
 ### 5.3 Đặt tay trong khung hình
 - **Tay thuận cố định** (`handedness: right | left`) vươn tới mọi đinh, như người thợ thật. Tuỳ chọn `switch_hands: true` thì đổi tay theo nửa khung của đinh đích, có vùng trễ `switch_hysteresis_deg` và chỉ đổi lúc đang ở pha vòng đinh, khi tay thấp.
@@ -164,6 +198,8 @@ Mắt người không theo kịp từng đinh, nên cử chỉ rút gọn dần 
 hands:
   enabled: true
   sprites_dir: assets/hands
+  model: young_female          # folder in sprites_dir (§5.2)
+  style: { nails: nude_pink, nail_color: null, bracelet: silver_chain, ring: true, seed: 0 }
   handedness: right            # right | left
   switch_hands: false          # true: change hand by board half (hysteresis)
   switch_hysteresis_deg: 20
@@ -182,7 +218,7 @@ hands:
   shadow: { offset: [8, 12], blur_px: 12, opacity: 0.35 }
   seed: 0
 ```
-Bỏ `sheet:` và `hands.second_hand_on_sheet` khỏi config và preset (task 3.1).
+`sheet:` và `hands.second_hand_on_sheet` đã bỏ khỏi config và preset (task 3.1); config cũ có các key này sẽ báo lỗi. Khi chạy `--preview`, `scale_scene` scale cả các kích thước px của tay (neo vai, cuộn chỉ, bán kính vòng, bóng).
 
 ## 6. Camera
 

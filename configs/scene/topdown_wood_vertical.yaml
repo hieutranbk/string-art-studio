@@ -1,4 +1,4 @@
-# Mimics the reference video (docs/07): 9:16, wood table, 200 numbered pins, sheet, two hands
+# Mimics the reference video (docs/07): 9:16, wood table, 200 numbered pins, craftsman threading hand
 # See docs/04-simulation-video-spec.md
 output: { width: 1080, height: 1920, fps: 30, crf: 19 }
 background:
@@ -14,15 +14,17 @@ pins:
   label_font: assets/fonts/label.ttf
   highlight: { 1: "#d23a3a", 50: "#2f6fd6", 100: "#d23a3a", 150: "#2f6fd6", 200: "#d23a3a" }   # 1-based labels
 thread: { color: "#1d2433", tangent_offset: true, jitter: 0.03, fresh_vibration: true, free_end_to_spool: true }
-sheet: { enabled: true, position: [30, 40], size: [430, 330], rotation_deg: -6, pages: 3, highlight_current_step: true }
-hands:
+hands:                             # craftsman threading hand (docs/04 §5)
   enabled: true
   sprites_dir: assets/hands
-  shoulder_anchors: { left: [-260, 1900], right: [1340, 1900] }
-  switch_hysteresis_deg: 20
+  model: young_female
+  style: { nails: nude_pink, bracelet: silver_chain, ring: true }
+  handedness: right
+  shoulder_anchors: { right: [1340, 1900] }
+  scale: 0.15
+  spool_anchor: [1180, 2100]
   spring_tau_s: 0.1
   motion_blur_samples: 5
-  second_hand_on_sheet: true
   shadow: { offset: [8, 12], blur_px: 12, opacity: 0.35 }
 overlay: { counter: false, progress_bar: false, title: null, watermark: null }
 camera: { intro_zoom: 2.5, intro_pan: true, handheld_noise_px: 3, handheld_rot_deg: 0.2, outro_push_in: 1.06 }

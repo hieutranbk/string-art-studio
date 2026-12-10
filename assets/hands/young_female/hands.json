@@ -1,0 +1,436 @@
+{
+ "name": "young_female",
+ "hand": "right",
+ "source": "MakeHuman / MPFB2 (CC0), rendered by scripts/hands/blender_hand.py",
+ "license": "CC0-1.0",
+ "light_from": "upper-left",
+ "accessories": [
+  "gold_bangle",
+  "pearl_beads",
+  "red_string",
+  "ring",
+  "silver_chain"
+ ],
+ "poses": {
+  "pinch": {
+   "file": "pinch.png",
+   "size": [
+    587,
+    1419
+   ],
+   "fingertip": [
+    43.22,
+    79.45
+   ],
+   "thread_exit": [
+    75.22,
+    288.15
+   ],
+   "wrist": [
+    200.25,
+    456.43
+   ],
+   "arm_exit": [
+    450.5,
+    1418.0
+   ],
+   "arm_exit_width": 262,
+   "arm_direction_deg": 73.08,
+   "hand_width_px": 250.23,
+   "nails": {
+    "file": "pinch.nails.png",
+    "offset": [
+     19,
+     4
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "pinch.gold_bangle.png",
+     "offset": [
+      141,
+      503
+     ]
+    },
+    "pearl_beads": {
+     "file": "pinch.pearl_beads.png",
+     "offset": [
+      134,
+      452
+     ]
+    },
+    "red_string": {
+     "file": "pinch.red_string.png",
+     "offset": [
+      150,
+      452
+     ]
+    },
+    "ring": {
+     "file": "pinch.ring.png",
+     "offset": [
+      137,
+      126
+     ]
+    },
+    "silver_chain": {
+     "file": "pinch.silver_chain.png",
+     "offset": [
+      149,
+      471
+     ]
+    }
+   }
+  },
+  "pinch_reach": {
+   "file": "pinch_reach.png",
+   "size": [
+    398,
+    1473
+   ],
+   "fingertip": [
+    45.99,
+    73.96
+   ],
+   "thread_exit": [
+    46.73,
+    287.64
+   ],
+   "wrist": [
+    140.85,
+    473.19
+   ],
+   "arm_exit": [
+    261.0,
+    1472.0
+   ],
+   "arm_exit_width": 263,
+   "arm_direction_deg": 81.26,
+   "hand_width_px": 250.14,
+   "nails": {
+    "file": "pinch_reach.nails.png",
+    "offset": [
+     27,
+     4
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "pinch_reach.gold_bangle.png",
+     "offset": [
+      62,
+      540
+     ]
+    },
+    "pearl_beads": {
+     "file": "pinch_reach.pearl_beads.png",
+     "offset": [
+      66,
+      483
+     ]
+    },
+    "red_string": {
+     "file": "pinch_reach.red_string.png",
+     "offset": [
+      85,
+      480
+     ]
+    },
+    "ring": {
+     "file": "pinch_reach.ring.png",
+     "offset": [
+      130,
+      143
+     ]
+    },
+    "silver_chain": {
+     "file": "pinch_reach.silver_chain.png",
+     "offset": [
+      79,
+      502
+     ]
+    }
+   }
+  },
+  "wrap_a": {
+   "file": "wrap_a.png",
+   "size": [
+    721,
+    1348
+   ],
+   "fingertip": [
+    39.76,
+    59.02
+   ],
+   "thread_exit": [
+    171.46,
+    258.96
+   ],
+   "wrist": [
+    334.31,
+    385.59
+   ],
+   "arm_exit": [
+    584.5,
+    1347.0
+   ],
+   "arm_exit_width": 262,
+   "arm_direction_deg": 67.07,
+   "hand_width_px": 250.2,
+   "nails": {
+    "file": "wrap_a.nails.png",
+    "offset": [
+     4,
+     5
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "wrap_a.gold_bangle.png",
+     "offset": [
+      274,
+      432
+     ]
+    },
+    "pearl_beads": {
+     "file": "wrap_a.pearl_beads.png",
+     "offset": [
+      268,
+      381
+     ]
+    },
+    "red_string": {
+     "file": "wrap_a.red_string.png",
+     "offset": [
+      283,
+      381
+     ]
+    },
+    "ring": {
+     "file": "wrap_a.ring.png",
+     "offset": [
+      200,
+      82
+     ]
+    },
+    "silver_chain": {
+     "file": "wrap_a.silver_chain.png",
+     "offset": [
+      283,
+      401
+     ]
+    }
+   }
+  },
+  "wrap_b": {
+   "file": "wrap_b.png",
+   "size": [
+    477,
+    1390
+   ],
+   "fingertip": [
+    100.72,
+    134.4
+   ],
+   "thread_exit": [
+    35.73,
+    230.9
+   ],
+   "wrist": [
+    121.01,
+    417.61
+   ],
+   "arm_exit": [
+    340.5,
+    1389.0
+   ],
+   "arm_exit_width": 262,
+   "arm_direction_deg": 79.18,
+   "hand_width_px": 249.28,
+   "nails": {
+    "file": "wrap_b.nails.png",
+    "offset": [
+     130,
+     4
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "wrap_b.gold_bangle.png",
+     "offset": [
+      55,
+      468
+     ]
+    },
+    "pearl_beads": {
+     "file": "wrap_b.pearl_beads.png",
+     "offset": [
+      53,
+      416
+     ]
+    },
+    "red_string": {
+     "file": "wrap_b.red_string.png",
+     "offset": [
+      71,
+      415
+     ]
+    },
+    "ring": {
+     "file": "wrap_b.ring.png",
+     "offset": [
+      126,
+      96
+     ]
+    },
+    "silver_chain": {
+     "file": "wrap_b.silver_chain.png",
+     "offset": [
+      67,
+      436
+     ]
+    }
+   }
+  },
+  "tug": {
+   "file": "tug.png",
+   "size": [
+    475,
+    1458
+   ],
+   "fingertip": [
+    49.15,
+    59.73
+   ],
+   "thread_exit": [
+    49.74,
+    284.83
+   ],
+   "wrist": [
+    149.62,
+    470.12
+   ],
+   "arm_exit": [
+    338.5,
+    1457.0
+   ],
+   "arm_exit_width": 262,
+   "arm_direction_deg": 78.3,
+   "hand_width_px": 250.14,
+   "nails": {
+    "file": "tug.nails.png",
+    "offset": [
+     29,
+     4
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "tug.gold_bangle.png",
+     "offset": [
+      81,
+      529
+     ]
+    },
+    "pearl_beads": {
+     "file": "tug.pearl_beads.png",
+     "offset": [
+      79,
+      474
+     ]
+    },
+    "red_string": {
+     "file": "tug.red_string.png",
+     "offset": [
+      98,
+      472
+     ]
+    },
+    "ring": {
+     "file": "tug.ring.png",
+     "offset": [
+      129,
+      138
+     ]
+    },
+    "silver_chain": {
+     "file": "tug.silver_chain.png",
+     "offset": [
+      92,
+      493
+     ]
+    }
+   }
+  },
+  "rest": {
+   "file": "rest.png",
+   "size": [
+    600,
+    1462
+   ],
+   "fingertip": [
+    34.07,
+    93.18
+   ],
+   "thread_exit": [
+    122.49,
+    319.59
+   ],
+   "wrist": [
+    243.56,
+    487.32
+   ],
+   "arm_exit": [
+    463.5,
+    1461.0
+   ],
+   "arm_exit_width": 262,
+   "arm_direction_deg": 72.57,
+   "hand_width_px": 250.03,
+   "nails": {
+    "file": "rest.nails.png",
+    "offset": [
+     4,
+     4
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "rest.gold_bangle.png",
+     "offset": [
+      179,
+      539
+     ]
+    },
+    "pearl_beads": {
+     "file": "rest.pearl_beads.png",
+     "offset": [
+      175,
+      487
+     ]
+    },
+    "red_string": {
+     "file": "rest.red_string.png",
+     "offset": [
+      193,
+      486
+     ]
+    },
+    "ring": {
+     "file": "rest.ring.png",
+     "offset": [
+      186,
+      156
+     ]
+    },
+    "silver_chain": {
+     "file": "rest.silver_chain.png",
+     "offset": [
+      190,
+      506
+     ]
+    }
+   }
+  }
+ }
+}

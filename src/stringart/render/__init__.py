@@ -43,7 +43,7 @@ def _even(x: float) -> int:
 
 
 def scale_scene(cfg: SceneConfig, factor: float, fps: float | None = None) -> SceneConfig:
-    """Scale every pixel size of a scene (frame, board, rim, pins, labels, shadow); optionally set fps."""
+    """Scale every pixel size of a scene (board, pins, labels, shadows, hands); optionally set fps."""
     b, p, o = cfg.board, cfg.pins, cfg.output
     board = b.model_copy(
         update={
@@ -64,7 +64,22 @@ def scale_scene(cfg: SceneConfig, factor: float, fps: float | None = None) -> Sc
     output = o.model_copy(
         update={"width": _even(o.width * factor), "height": _even(o.height * factor), "fps": fps or o.fps}
     )
-    return cfg.model_copy(update={"output": output, "board": board, "pins": pins})
+    h = cfg.hands
+    hands = h.model_copy(
+        update={
+            "shoulder_anchors": {k: (v[0] * factor, v[1] * factor) for k, v in h.shoulder_anchors.items()},
+            "wrap_radius_px": h.wrap_radius_px * factor,
+            "spool_anchor": (h.spool_anchor[0] * factor, h.spool_anchor[1] * factor),
+            "support_min_dist_px": h.support_min_dist_px * factor,
+            "shadow": h.shadow.model_copy(
+                update={
+                    "offset": (h.shadow.offset[0] * factor, h.shadow.offset[1] * factor),
+                    "blur_px": h.shadow.blur_px * factor,
+                }
+            ),
+        }
+    )
+    return cfg.model_copy(update={"output": output, "board": board, "pins": pins, "hands": hands})
 
 
 def preview_scene(cfg: SceneConfig) -> SceneConfig:
@@ -77,8 +92,6 @@ def unsupported_features(cfg: SceneConfig) -> list[str]:
     notes = []
     if cfg.hands.enabled:
         notes.append("hands (phase 3)")
-    if cfg.sheet.enabled:
-        notes.append("instruction sheet (phase 3)")
     if cfg.overlay.counter or cfg.overlay.progress_bar or cfg.overlay.title or cfg.overlay.watermark:
         notes.append("overlay")
     return notes

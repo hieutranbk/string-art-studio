@@ -35,7 +35,7 @@ stringart-studio/
 │     └─ topdown_dark_horizontal.yaml
 ├─ assets/
 │  ├─ textures/      (wood_table.jpg, paper.jpg, board_rim.png …)
-│  ├─ hands/         (sprite tay theo tư thế + file JSON điểm neo)
+│  ├─ hands/         (bộ sprite tay: young_female/ = 6 tư thế + mask móng + phụ kiện + hands.json)
 │  ├─ fonts/         (font số trên vành đinh)
 │  └─ audio/         (nhạc nền / tiếng "tách" khi móc chỉ, tuỳ chọn)
 ├─ src/stringart/
@@ -62,6 +62,8 @@ stringart-studio/
 │  │  └─ encoder.py             ← pipe frame sang ffmpeg
 │  └─ ui/
 │     └─ app.py                 ← Gradio
+├─ scripts/
+│  └─ hands/                    ← blender_hand.py (chạy trong Blender + MPFB2), pack_hand_sprites.py
 ├─ cache/                       ← precomputed lines (gitignore)
 ├─ outputs/                     ← kết quả (gitignore)
 └─ tests/

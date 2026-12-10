@@ -260,19 +260,42 @@ class ThreadSceneConfig(_Strict):
     free_end_to_spool: bool = False
 
 
-class SheetConfig(_Strict):
-    """Layer 8: instruction sheet (phase 3)."""
+NailStyle = Literal["natural", "nude_pink", "classic_red", "french", "glitter", "pastel", "custom"]
+BraceletStyle = Literal["none", "silver_chain", "gold_bangle", "pearl_beads", "red_string"]
 
-    enabled: bool = False
-    position: tuple[float, float] = (30.0, 40.0)
-    size: tuple[float, float] = (430.0, 330.0)
-    rotation_deg: float = -6.0
-    pages: int = Field(3, ge=1)
-    highlight_current_step: bool = True
+
+class HandStyleConfig(_Strict):
+    """Look of the craftsman hand: nail polish, bracelet, ring (docs/04 §5.2)."""
+
+    nails: NailStyle = "natural"
+    nail_color: str | None = Field(None, pattern=HEX_COLOR_PATTERN, description="polish for nails: custom")
+    bracelet: BraceletStyle = "none"
+    ring: bool = False
+    seed: int = 0
+
+    @model_validator(mode="after")
+    def _custom_needs_color(self) -> HandStyleConfig:
+        if self.nails == "custom" and self.nail_color is None:
+            raise ValueError("hands.style.nails = custom needs hands.style.nail_color")
+        return self
+
+
+class HandPhasesConfig(_Strict):
+    """Share of one line's duration spent in each gesture phase (docs/04 §5.1)."""
+
+    tug: float = Field(0.15, ge=0, le=1)
+    carry: float = Field(0.60, gt=0, le=1)
+    wrap: float = Field(0.25, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _sum_to_one(self) -> HandPhasesConfig:
+        if abs(self.tug + self.carry + self.wrap - 1.0) > 1e-6:
+            raise ValueError("hands.phases tug + carry + wrap must be 1")
+        return self
 
 
 class HandShadowConfig(_Strict):
-    """Hand drop shadow (docs/04 §2 layer 9)."""
+    """Hand drop shadow (docs/04 §2 layer 9, §5.7)."""
 
     offset: tuple[float, float] = (8.0, 12.0)
     blur_px: float = Field(12.0, ge=0)
@@ -280,18 +303,31 @@ class HandShadowConfig(_Strict):
 
 
 class HandsConfig(_Strict):
-    """Layers 9-10: hands (phase 3)."""
+    """Layers 9-10: the craftsman's threading hand (docs/04 §5.8)."""
 
     enabled: bool = False
     sprites_dir: Path = Path("assets/hands")
+    model: str = "young_female"
+    style: HandStyleConfig = Field(default_factory=HandStyleConfig)
+    handedness: Literal["right", "left"] = "right"
+    switch_hands: bool = False
+    switch_hysteresis_deg: float = Field(20.0, ge=0)
     shoulder_anchors: dict[Literal["left", "right"], tuple[float, float]] = Field(
         default_factory=lambda: {"left": (-260.0, 1900.0), "right": (1340.0, 1900.0)}
     )
-    switch_hysteresis_deg: float = 20.0
+    scale: float = Field(0.15, gt=0, le=1, description="hand width / board diameter")
+    max_turn_deg_s: float = Field(240.0, gt=0)
+    phases: HandPhasesConfig = Field(default_factory=HandPhasesConfig)
+    wrap_radius_px: float = Field(11.0, gt=0)
+    feed_every_lines: int = Field(0, ge=0)
     spring_tau_s: float = Field(0.1, gt=0)
     motion_blur_samples: int = Field(5, ge=1)
-    second_hand_on_sheet: bool = True
+    fast_mode: Literal["sweep", "fade"] = "sweep"
+    spool_anchor: tuple[float, float] = (1180.0, 2100.0)
+    support_hand: bool = False
+    support_min_dist_px: float = Field(260.0, ge=0)
     shadow: HandShadowConfig = Field(default_factory=HandShadowConfig)
+    seed: int = 0
 
 
 class OverlayConfig(_Strict):
@@ -383,7 +419,6 @@ class SceneConfig(_Strict):
     board: BoardSceneConfig = Field(default_factory=BoardSceneConfig)
     pins: PinsSceneConfig = Field(default_factory=PinsSceneConfig)
     thread: ThreadSceneConfig = Field(default_factory=ThreadSceneConfig)
-    sheet: SheetConfig = Field(default_factory=SheetConfig)
     hands: HandsConfig = Field(default_factory=HandsConfig)
     overlay: OverlayConfig = Field(default_factory=OverlayConfig)
     camera: CameraConfig = Field(default_factory=CameraConfig)
