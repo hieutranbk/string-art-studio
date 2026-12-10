@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -604,11 +604,13 @@ class HandRig:
         x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, self.w), min(y1, self.h)
         return None if x0 >= x1 or y0 >= y1 else (x0, y0, x1, y1)
 
-    def render_blend(self, frame: np.ndarray, layers: list[tuple[HandPlacement, float]]) -> None:
+    def render_blend(
+        self, frame: np.ndarray, layers: list[tuple[HandPlacement, float]], opacity: float = 1.0
+    ) -> None:
         """Cross-fade several placements (weights sum to 1): blend the warped sprites, composite once."""
         layers = [(p, w) for p, w in layers if w > 1e-4]
         if len(layers) == 1:
-            self.render(frame, layers[0][0])
+            self.render(frame, layers[0][0], opacity)
             return
         rois = [self._roi(p.matrix, self.sprite(p.side, p.pose)) for p, _ in layers]
         rois = [r for r in rois if r is not None]
@@ -630,8 +632,8 @@ class HandRig:
             else:  # running weighted mean, uint8 SIMD
                 acc = cv2.addWeighted(acc, total / (total + w), warped, w / (total + w), 0.0)
                 total += w
-        if acc is not None:
-            _over_into(frame[y0:y1, x0:x1], acc, 1.0)
+        if acc is not None and opacity > 0:
+            _over_into(frame[y0:y1, x0:x1], acc, float(min(opacity, 1.0)))
 
     def render(self, frame: np.ndarray, placement: HandPlacement, opacity: float = 1.0) -> None:
         """Draw the hand over `frame` (opaque uint8 RGBA, in place).
@@ -668,6 +670,22 @@ NOISE_FREQS_HZ = (0.7, 1.3, 2.1)
 WRAP_NOISE_FACTOR = 0.4  # steadier hand while wrapping
 POSE_CROSSFADE_S = 0.05  # 1-2 frames: longer fades show a double hand
 REACH_POSE_AT = 0.65  # stateless pinch / pinch_reach threshold for a planned carry
+FULL_GESTURE_S = 0.30  # lines at least this long get the full tug-carry-wrap gesture (docs/04 §5.5)
+WRAP_POSES_S = 0.15  # below: no pose changes within a line (pinch only)
+FAST_LINE_S = 0.15  # at/below: the hand follows a spring along the rim instead of gesturing
+# (docs/04 §5.5 had 0.08 s; at 30 fps a 0.1 s line is 3 frames and a board-wide carry jumps ~300 px a
+# frame, so the spring takes over earlier)
+FAST_BLEND_ON_S = 0.30  # the spring weight ramps in between this line duration and FAST_LINE_S
+RIM_MAX_RAD_S = 2.5  # angular speed limit of the rim glide (~35 px/frame at 1080p, 30 fps)
+RIM_RADIAL_TAU_S = 0.25  # radial spring towards the rim
+RIM_TARGET_SMOOTH_S = 0.4  # smoothing of the target angle offset while gliding
+SPEED_SMOOTH_S = 0.30  # smoothing of the gesture/spring weight (no jump when the timeline accelerates)
+SPEED_LOOKAHEAD_S = 0.6  # the weight targets the fastest line of this upcoming window
+SHORT_WRAP_RAD = np.pi / 2
+FAST_HEIGHT = 0.3
+SHUTTER = 0.5  # motion blur: fraction of the frame interval
+BLUR_STEP_PX = 4.0  # one sub-frame sample per this much fingertip travel
+FADE_LPS = (60.0, 100.0)  # fast_mode: fade -> opacity 1 .. 0 between these lines per second
 
 
 def _hermite(p0: float, v0: float, p1: float, v1: float, dur: float, t: float) -> tuple[float, float]:
@@ -725,8 +743,10 @@ class LineGesture:
         px_unit: float,
         shares: tuple[float, float, float],
         bulge: float,
+        intensity: float = 1.0,
     ) -> None:
         self.t0, self.t1 = t0, t1
+        self.intensity = float(np.clip(intensity, 0.0, 1.0))
         d = t1 - t0
         st, sc, _ = shares
         self.t_tug, self.t_carry = t0 + st * d, t0 + (st + sc) * d
@@ -743,6 +763,11 @@ class LineGesture:
         ccw = (th_out - th_in) % (2 * np.pi)
         if (th_m - th_in) % (2 * np.pi) < ccw:  # the ccw sweep passes through the V: go the other way
             ccw -= 2 * np.pi
+        if self.intensity < 1.0:  # faster lines: shorter wrap (down to ~90 deg), still ending at u_out
+            full = abs(ccw)
+            short = min(full, SHORT_WRAP_RAD)
+            ccw = float(np.sign(ccw)) * (short + (full - short) * self.intensity)
+            th_in = th_out - ccw
         self.r, self.th0, self.sweep = r, float(th_in), float(ccw)
         self.arc_len = abs(self.sweep) * r
         wrap_dur = max(t1 - self.t_carry, 1e-6)
@@ -827,8 +852,13 @@ class HandMotion:
         n = max(self.k, 1)
         ph = np.array([cfg.phases.tug, cfg.phases.carry, cfg.phases.wrap])
         jit = ph * (1 + rng.uniform(-PHASE_JITTER, PHASE_JITTER, size=(n, 3)))
+        dur = (self.line_end - self.line_start) if self.k else np.ones(1)
+        self.durations = dur
+        self.intensity = np.clip((dur - FAST_LINE_S) / (FULL_GESTURE_S - FAST_LINE_S), 0.0, 1.0)
+        jit[:, 0] *= self.intensity  # the tug fades out on faster lines
         self.shares = jit / jit.sum(axis=1, keepdims=True)
-        self.bulge = rng.uniform(*CARRY_BULGE, size=n) * rng.choice([-1.0, 1.0], size=n)
+        bulge_scale = 0.5 + 0.5 * self.intensity
+        self.bulge = rng.uniform(*CARRY_BULGE, size=n) * rng.choice([-1.0, 1.0], size=n) * bulge_scale
         self.wrap_r = cfg.wrap_radius_px * (1 + rng.uniform(-WRAP_RADIUS_JITTER, WRAP_RADIUS_JITTER, size=n))
         self._noise_phase = rng.uniform(0, 2 * np.pi, size=(4, len(NOISE_FREQS_HZ)))
         self._cache: dict[int, LineGesture] = {}
@@ -859,6 +889,7 @@ class HandMotion:
             self.px_unit,
             tuple(self.shares[k]),
             float(self.bulge[k]),
+            float(self.intensity[k]),
         )
         self._cache[k] = g
         if len(self._cache) > 64:  # keep memory bounded on long sequences
@@ -868,18 +899,32 @@ class HandMotion:
         return g
 
     def _carry_pose(self, k: int) -> str:
+        if self.durations[k] < WRAP_POSES_S:
+            return "pinch"
         if k not in self._poses:
             self._poses[k] = self.carry_pose_of(tuple(self.points[k + 1]))
         return self._poses[k]
 
     def _pose_at(self, k: int, g: LineGesture, t: float) -> tuple[str, float]:
-        """Pose at t and the time that pose started."""
+        """Pose at t and the time that pose started (fewer pose changes on faster lines)."""
+        d = self.durations[k]
+        if d < WRAP_POSES_S:
+            return "pinch", g.t0
+        full = d >= FULL_GESTURE_S
         if t < g.t_tug:
-            return "tug", g.t0
+            return ("tug" if full else self._carry_pose(k)), g.t0
         if t < g.t_carry:
-            return self._carry_pose(k), g.t_tug
+            return self._carry_pose(k), (g.t_tug if full else g.t0)
+        if not full:
+            return "wrap_a", g.t_carry
         mid = (g.t_carry + g.t1) / 2
         return ("wrap_a", g.t_carry) if t < mid else ("wrap_b", mid)
+
+    def line_at(self, t: float) -> int:
+        """Line being strung at time t (-1 before the first, K after the last)."""
+        if self.k == 0 or t < self.line_start[0]:
+            return -1
+        return int(np.searchsorted(self.line_end, t + 1e-9, side="right"))
 
     def _noise(self, t: float) -> tuple[float, float, float, float]:
         if not self.noise:
@@ -914,7 +959,8 @@ class HandMotion:
             if before >= g.t0:
                 prev = self._pose_at(k, g, before)[0]
             elif k > 0:
-                prev = "wrap_b"
+                gp = self.gesture(k - 1)
+                prev = self._pose_at(k - 1, gp, gp.t1 - 1e-6)[0]
             else:
                 prev = "rest"
             blend = (tt - since) / POSE_CROSSFADE_S
@@ -927,7 +973,14 @@ class HandMotion:
 
 
 class HandAnimator:
-    """HandMotion + HandRig: draws the craftsman hand for each frame (call with increasing t)."""
+    """HandMotion + HandRig + fast-speed behaviour: draws the craftsman hand frame by frame.
+
+    Stateful (spring, speed weight, rotation filter): call `place` / `samples` with increasing t.
+    Fast lines (docs/04 §5.5): below FAST_BLEND_ON_S per line the planned gesture is blended into a
+    critically damped spring that glides along the rim towards the pin being hooked (polar
+    coordinates, nearest image of the target angle, time constant `spring_tau_s`); the blend weight is
+    smoothed over SPEED_SMOOTH_S so an accelerating timeline never makes the hand jump.
+    """
 
     def __init__(
         self,
@@ -939,6 +992,7 @@ class HandAnimator:
         line_end: np.ndarray,
         sprites: HandSpriteSet | None = None,
     ) -> None:
+        self.cfg = cfg
         self.rig = HandRig(cfg, geometry, frame_size, sprites=sprites)
 
         def carry_pose(xy: tuple[float, float]) -> str:
@@ -946,10 +1000,103 @@ class HandAnimator:
             return "pinch_reach" if reach > REACH_POSE_AT else "pinch"
 
         self.motion = HandMotion(cfg, geometry, sequence, line_start, line_end, carry_pose)
+        self.center = np.asarray(geometry.center, float)
+        self.rim_radius = geometry.pin_circle_radius + cfg.wrap_radius_px
+        self._t: float | None = None
+        self._w = 0.0  # spring weight
+        self._opacity = 1.0
+        self._spring = np.zeros(4)  # theta, d theta, radius, d radius
+        self._e_avg = 0.0  # smoothed angular offset to the target pins
+        self._last_xy: np.ndarray | None = None
+        self._travel = 0.0  # fingertip travel during the last frame (px), sets the blur samples
+
+    # ------------------------------------------------------------ fast-speed behaviour
+
+    def _line_seconds(self, t: float) -> float:
+        """Shortest line duration over [t, t + SPEED_LOOKAHEAD_S]: the spring starts taking over
+        before fast lines arrive (the blend weight is smoothed, so it must not lag the timeline)."""
+        m = self.motion
+        k0 = max(m.line_at(t), 0)
+        k1 = int(np.searchsorted(m.line_start, t + SPEED_LOOKAHEAD_S, side="right"))
+        if k0 >= m.k or k1 <= k0:
+            return float("inf")
+        return float(m.durations[k0:k1].min())
+
+    def _spring_reset(self, xy: np.ndarray) -> None:
+        self._e_avg = 0.0
+        v = xy - self.center
+        self._spring[:] = (np.arctan2(v[1], v[0]), 0.0, np.hypot(v[0], v[1]), 0.0)
+
+    def _spring_step(self, target_xy: tuple[float, float], dt: float) -> np.ndarray:
+        """Advance the critically damped polar spring by dt towards the pin; returns its xy."""
+        th, om, r, vr = (float(v) for v in self._spring)
+        tv = np.asarray(target_xy, float) - self.center
+        e_inst = float(np.radians(wrap_deg(float(np.degrees(np.arctan2(tv[1], tv[0]) - th)))))
+        # at hundreds of lines/s the target pins jump around the board: follow their smoothed offset
+        # (nearest image of each target angle), not every single pin
+        self._e_avg += (e_inst - self._e_avg) * (1.0 - float(np.exp(-dt / RIM_TARGET_SMOOTH_S)))
+        tgt = th + self._e_avg
+        w = 1.0 / self.cfg.spring_tau_s
+        decay = float(np.exp(-w * dt))
+        e = th - tgt
+        th = tgt + (e + (om + w * e) * dt) * decay
+        om = (om - w * (om + w * e) * dt) * decay
+        om = float(np.clip(om, -RIM_MAX_RAD_S, RIM_MAX_RAD_S))
+        th = float(np.clip(th, self._spring[0] - RIM_MAX_RAD_S * dt, self._spring[0] + RIM_MAX_RAD_S * dt))
+        wr = 1.0 / RIM_RADIAL_TAU_S  # slower radial spring: the hand eases out to the rim
+        dr = float(np.exp(-wr * dt))
+        er = r - self.rim_radius
+        r_new = self.rim_radius + (er + (vr + wr * er) * dt) * dr
+        vr = (vr - wr * (vr + wr * er) * dt) * dr
+        vmax = RIM_MAX_RAD_S * self.rim_radius
+        vr = float(np.clip(vr, -vmax, vmax))
+        r = float(np.clip(r_new, r - vmax * dt, r + vmax * dt))
+        self._spring[:] = (th, om, r, vr)
+        return self.center + r * np.array([np.cos(th), np.sin(th)])
+
+    @property
+    def fast_weight(self) -> float:
+        """Current spring weight (0 = planned gesture, 1 = gliding along the rim)."""
+        return self._w
+
+    @property
+    def opacity(self) -> float:
+        """Hand opacity (fast_mode: fade)."""
+        return self._opacity
+
+    # ------------------------------------------------------------ placement
 
     def place(self, t: float) -> tuple[HandState, HandPlacement]:
-        """State and placement at time t (updates the rotation filter)."""
+        """State and placement at time t (advances the spring and the rotation filter)."""
         st = self.motion.state(t)
+        first = self._t is None
+        dt = 0.0 if self._t is None else max(t - self._t, 0.0)
+        self._t = t
+        d = self._line_seconds(t)
+        w_target = float(np.clip((FAST_BLEND_ON_S - d) / (FAST_BLEND_ON_S - FAST_LINE_S), 0.0, 1.0))
+        k_s = 1.0 if first else 1.0 - float(np.exp(-dt / SPEED_SMOOTH_S))
+        self._w += (w_target - self._w) * k_s
+        o_target = 1.0
+        if self.cfg.fast_mode == "fade" and np.isfinite(d):
+            lps = 1.0 / max(d, 1e-9)
+            o_target = 1.0 - float(np.clip((lps - FADE_LPS[0]) / (FADE_LPS[1] - FADE_LPS[0]), 0.0, 1.0))
+        self._opacity += (o_target - self._opacity) * k_s
+        g_xy = np.asarray(st.xy, float)
+        if self._w < 1e-3:
+            self._spring_reset(g_xy)
+            xy = g_xy
+        else:
+            s_xy = self._spring_step(st.target_xy, dt)
+            ws = 1.0 - (1.0 - self._w) ** 3  # the gesture share vanishes quickly once lines get fast
+            xy = (1.0 - ws) * g_xy + ws * s_xy
+        self._last_xy = xy
+        if self._w > 0.5:
+            st = replace(st, pose="pinch", prev_pose=None, blend=1.0, phase="fast")
+        st = replace(
+            st,
+            xy=(float(xy[0]), float(xy[1])),
+            height=(1.0 - self._w) * st.height + self._w * FAST_HEIGHT,
+        )
         side = self.rig.selector.update(st.target_xy, allow_switch=st.phase == "wrap")
         pl = self.rig.place(
             st.xy,
@@ -964,13 +1111,42 @@ class HandAnimator:
         )
         return st, pl
 
+    def samples(self, t: float, frame_dt: float) -> list[tuple[HandState, HandPlacement]]:
+        """Motion-blur samples for the frame at t: N sub-frame placements spread over SHUTTER x frame_dt
+        and ending exactly at t (the last one is the frame's state, used for the threads). N grows with
+        the fingertip travel of the previous frame (one sample per BLUR_STEP_PX during the shutter),
+        up to `motion_blur_samples`."""
+        prev_xy = self._last_xy
+        n = 1
+        if self.cfg.motion_blur_samples > 1 and frame_dt > 0 and self._t is not None:
+            n = int(np.clip(np.ceil(self._travel * SHUTTER / BLUR_STEP_PX), 1, self.cfg.motion_blur_samples))
+        if n == 1 or self._t is None:
+            out = [self.place(t)]
+        else:
+            t_prev = self._t
+            times = [max(t - SHUTTER * frame_dt * (n - 1 - i) / n, t_prev + 1e-9) for i in range(n)]
+            out = [self.place(ti) for ti in times]
+        if prev_xy is not None:
+            self._travel = float(np.hypot(*(np.asarray(out[-1][0].xy) - prev_xy)))
+        return out
+
+    # ------------------------------------------------------------ drawing
+
     def render(self, frame: np.ndarray, st: HandState, pl: HandPlacement) -> None:
         """Draw a placed hand (with its pose cross-fade) over `frame` (opaque uint8 RGBA, in place)."""
         if st.prev_pose is not None and st.blend < 1.0:
             prev = self.rig.with_pose(pl, st.prev_pose)
-            self.rig.render_blend(frame, [(prev, 1.0 - st.blend), (pl, st.blend)])
+            self.rig.render_blend(frame, [(prev, 1.0 - st.blend), (pl, st.blend)], self._opacity)
         else:
-            self.rig.render(frame, pl)
+            self.rig.render(frame, pl, self._opacity)
+
+    def render_samples(self, frame: np.ndarray, samples: list[tuple[HandState, HandPlacement]]) -> None:
+        """Draw the motion-blurred hand: the sub-frame sprites averaged (one sample = plain render)."""
+        if len(samples) == 1:
+            self.render(frame, *samples[0])
+            return
+        w = 1.0 / len(samples)
+        self.rig.render_blend(frame, [(pl, w) for _, pl in samples], self._opacity)
 
     def draw(self, frame: np.ndarray, t: float) -> tuple[HandState, HandPlacement]:
         """Place and draw the hand at time t over `frame` (opaque uint8 RGBA, in place)."""

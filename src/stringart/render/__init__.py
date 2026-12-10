@@ -97,17 +97,18 @@ def unsupported_features(cfg: SceneConfig) -> list[str]:
 
 def draw_hand_layers(frame, canvas, hands, scene: SceneConfig, t: float) -> None:  # noqa: ANN001
     """Layers 7 and 10 with the hand (docs/04 §5.6): free thread to the spool, taut thread from the
-    last hooked pin to the fingertip, then the hand on top (in place on an RGBA frame)."""
+    last hooked pin to the fingertip, then the (motion-blurred) hand on top, in place on RGBA."""
     from stringart.render.hand import FREE_OPACITY, free_thread_points
 
-    st, pl = hands.place(t)
+    samples = hands.samples(t, 1.0 / scene.output.fps)
+    st, pl = samples[-1]
     if scene.thread.free_end_to_spool:
         slack = 1.0 - hands.rig.reach(pl.side, pl.thread_exit)
         free = free_thread_points(pl.thread_exit, scene.hands.spool_anchor, slack)
         canvas.draw_strand(frame, free, canvas.alpha * FREE_OPACITY)
     taut = canvas.taut_path(st.line, st.xy, wrapping=st.phase == "wrap")
     canvas.draw_strand(frame, taut, canvas.line_alpha(st.line))
-    hands.render(frame, st, pl)
+    hands.render_samples(frame, samples)
 
 
 def render_video(

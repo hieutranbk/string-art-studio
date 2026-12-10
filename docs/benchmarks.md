@@ -93,3 +93,20 @@ Demo `outputs/hands/gesture_1lps.mp4` (1080×1920) và `gesture_1lps_closeup.mp4
 
 Test bất biến (`tests/test_hand_thread.py`): ở mọi frame, đầu dây căng cách đầu ngón tay ≤ 0,5 px, và gốc dây trùng điểm rời của đinh vừa commit (sai số 1e-9).
 
+## Task 3.5: tay ở tốc độ cao (2026-12-10)
+
+Mô phỏng (`tests/test_hand_fast.py`, 30 fps, 1080×1920): 10 dây chậm, tăng tốc hàm mũ lên 200 dây/s trong 2 s, giữ 3 s, rồi giảm về 2 dây/s.
+
+| Chỉ số | Trước khi chỉnh | Sau |
+|---|---|---|
+| Gia tốc đầu ngón tay lớn nhất (px/frame²) | 494 (lúc tăng tốc) | 24,6 (= mức cử chỉ chậm) |
+| Bước lớn nhất mỗi frame ở 200 dây/s (px) | 137 | 35 |
+| Bán kính lúc lướt (vành = 419 px) | n/a | 418,4–419,0 |
+
+Render bằng CLI, chuỗi Tesla 5500 dây:
+
+| Video | Frame | Thời gian render |
+|---|---|---|
+| `outputs/hands/tesla_200lps.mp4` (`--lines-per-second 200`) | 1169 | 20,7 s (57 fps) |
+| `outputs/hands/tesla_hands.mp4` (preset ramp, 24 s) | 720 | 14,0 s (52 fps) |
+

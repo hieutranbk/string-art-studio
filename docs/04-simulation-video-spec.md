@@ -217,6 +217,32 @@ Mắt người không theo kịp từng đinh, nên cử chỉ rút gọn dần 
 - Mốc commit dây vẫn theo timeline (dây xuất hiện đúng tốc độ). Ở tốc độ cao, dây căng nối từ đinh vừa commit tới đầu ngón tay.
 - **Chuyển mức mượt:** vị trí = trộn giữa quỹ đạo cử chỉ và quỹ đạo lò xo với trọng số theo `d`, làm mượt trong ~0,3 s. Không có frame nhảy cóc khi timeline tăng tốc.
 
+Cài đặt (task 3.5, `render/hand.py`). Các ngưỡng đã chỉnh so với bảng trên sau khi đo ở 30 fps: một dây 0,1 s chỉ dài 3 frame, cử chỉ băng qua khung nhảy ~300 px mỗi frame.
+
+| `d` | Hành vi |
+|---|---|
+| ≥ 0,3 s | Đủ ba pha, đủ 4 tư thế |
+| 0,15–0,3 s | Cử chỉ rút gọn theo `intensity = (d − 0,15)/0,15`: pha giật căng × intensity (mất dần), cung vòng thu từ quét đầy đủ về 90° (vẫn kết thúc ở hướng `u_out`), độ phình đường kéo × (0,5 + 0,5·intensity). Tư thế: kéo + `wrap_a`, không `tug`/`wrap_b`. Lò xo bắt đầu trộn vào |
+| < 0,15 s | Chỉ `pinch`, không đổi tư thế; lò xo chiếm hoàn toàn |
+
+- **Lò xo quanh vành** (`HandAnimator`, toạ độ cực, tâm khung):
+  - Góc: lò xo giảm chấn tới hạn (τ = `spring_tau_s`). Đích = góc hiện tại + **độ lệch trung bình đã làm mượt** (τ 0,4 s) tới ảnh gần nhất của đinh đích. Nếu đuổi theo từng đinh, ở 200 dây/s đích nhảy ±180° vài lần mỗi frame và tay giật qua lại.
+  - Tốc độ góc ≤ 2,5 rad/s (≈ 35 px/frame ở 1080p).
+  - Bán kính: lò xo riêng (τ 0,25 s, cùng giới hạn tốc độ) về `vòng đinh + wrap_radius_px`. Tay bám vành, không che chân dung.
+  - Lò xo được khởi tạo từ vị trí của cử chỉ, nên lúc chuyển không nhảy.
+- **Trọng số lò xo `w`:**
+  - Đích = `clip((0,3 − d_min)/(0,3 − 0,15))`, với `d_min` là dây ngắn nhất trong 0,6 s sắp tới (nhìn trước). Nhờ vậy `w` lên kịp trước khi timeline tăng tốc theo hàm mũ.
+  - `w` làm mượt với τ = 0,3 s.
+  - Vị trí trộn theo `1 − (1 − w)³`, để phần cử chỉ (đang nhảy rất nhanh) mất hẳn khi đã nhanh. Độ cao trộn về 0,3. Khi `w` > 0,5 thì tư thế là `pinch` và `phase = "fast"`.
+- **Motion blur** (`samples(t, dt)`):
+  - N mẫu con trải trên màn trập 0,5 frame, kết thúc đúng t. Dây căng gắn vào mẫu cuối.
+  - N = ⌈quãng tay đi được của frame trước × 0,5 / 4 px⌉, tối đa `motion_blur_samples`. Tay đứng yên chỉ 1 mẫu.
+  - `render_samples` trộn đều các sprite đã warp rồi ghép một lần.
+- **`fast_mode: fade`:** độ mờ 1 → 0 khi tốc độ từ 60 lên 100 dây/s, làm mượt cùng τ.
+- **Đo được** (`tests/test_hand_fast.py`, 200 đinh, 30 fps; 10 dây chậm → tăng tốc hàm mũ lên 200 dây/s trong 2 s → giữ 3 s → giảm về 2 dây/s):
+  - gia tốc lớn nhất 24,6 px/frame², bằng mức của cử chỉ chậm; đoạn chuyển chỉ 15,9 (trước khi sửa: 494);
+  - ở 200 dây/s bước mỗi frame ≤ 35 px, bán kính lệch vành < 1 px.
+
 ### 5.6 Sợi chỉ gắn với tay
 - **Dây căng (lớp 7)** khi bật tay: đi từ điểm tiếp xúc (tiếp tuyến) của đinh vừa móc tới `fingertip`. Nó thay cho hành vi hiện tại "điểm `progress` trên dây cung" (§9). Trong pha vòng, khi ngón tay đã đi qua đinh đích, dây vẽ thành hai đoạn: đinh trước → điểm tiếp xúc đinh đích → ngón tay. Dùng cùng rasterizer và mô hình tối màu, độ đậm của một dây, không commit.
 - **Đoạn chỉ tự do:** từ `thread_exit` của sprite tới `spool_anchor` ngoài frame (cuộn chỉ). Vẽ Bezier bậc 2 hơi chùng (độ võng tăng khi tay lại gần cuộn), opacity thấp hơn dây căng, nằm **dưới** sprite tay (bị bàn tay che một phần).
