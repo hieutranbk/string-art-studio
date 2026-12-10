@@ -15,6 +15,7 @@ Máy: Intel Core i7/i9 thế hệ 13–14 (Raptor Lake, family 6 model 183), 20 
 
 | Ngày | Commit | Hạng mục | Kết quả | Ghi chú |
 |---|---|---|---|---|
+| 2026-12-10 | (task 2.1) | `VideoEncoder` 1080×1920, libx264 veryfast CRF 19, BT.709 | màu đơn 3 s: 0,65 s (138 fps), 9 KB; dây vẽ dần 90 frame: 0,64 s (140 fps), 4 MB | ffmpeg 9.0.2 (imageio-ffmpeg); mục tiêu cả pipeline ≥ 15 fps |
 | 2026-12-10 | (task 1.3) | `chord` Xiaolin Wu, N=200 R=600 | **0,74 µs/dây** (mục tiêu < 5 µs) | trung bình ~20k cặp ngẫu nhiên, gọi trong njit; `pytest -m slow tests/test_lines.py` |
 | 2026-12-10 | (task 1.3) | `chord`, N=300 R=800 / N=400 R=1000 | 0,95 / 1,16 µs/dây | |
 | 2026-12-10 | (task 1.3) | `build_line_cache` CSR | N=200 R=600: 0,05 s, 69 MB; N=300 R=600: 0,13 s, 155 MB; N=300 R=800: 0,18 s, 207 MB | ~690 px/dây ở R=600 |

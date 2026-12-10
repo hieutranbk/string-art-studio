@@ -153,7 +153,9 @@ for f in frames:
     ffmpeg.stdin.write(canvas.tobytes())             (RGBA → yuv420p bởi ffmpeg)
 close pipe → mux audio (nếu có)
 ```
-- ffmpeg: `-f rawvideo -pix_fmt rgba -s 1080x1920 -r 30 -i - -c:v libx264 -preset veryfast -crf 19 -pix_fmt yuv420p -movflags +faststart`.
+- ffmpeg: `-f rawvideo -pix_fmt rgba -s 1080x1920 -r 30 -i - -c:v libx264 -preset veryfast -crf 19 -vf <màu> -pix_fmt yuv420p -movflags +faststart`.
+  - `<màu>` = `scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv`: chuyển RGB→YUV theo **BT.709** và gắn tag đủ (matrix/primaries/transfer). Mặc định ffmpeg dùng BT.601 không tag, trình phát hiểu là BT.709 nên màu lệch. Sai số khứ hồi đo được ≤ 1/255 mỗi kênh.
+  - Tìm ffmpeg: biến môi trường `STRINGART_FFMPEG`, rồi `PATH`, rồi binary của `imageio-ffmpeg`. Cài đặt: `render/encoder.py` (`VideoEncoder`, context manager; lỗi ffmpeg báo `EncoderError` kèm log, lỗi giữa chừng thì xoá file dở).
 - **Mục tiêu:** ≥ 15 frame/s render ở 1080×1920 (video 24 s ≤ 1 phút).
 - Chế độ `--preview`: 1/2 độ phân giải, 15 fps, không motion blur.
 - Đầu ra thêm: `--alpha` xuất ProRes 4444 / PNG sequence trong suốt chỉ gồm khung + chỉ (để chồng vào video khác); `--frames-only` PNG sequence; thumbnail = frame cuối.
