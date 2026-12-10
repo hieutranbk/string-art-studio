@@ -54,7 +54,13 @@ ngược lại:         width_px = 1.0,      alpha = α_render
 - **Điểm tiếp xúc đinh:** đầu dây không nằm ở tâm đinh mà ở **mép tiếp tuyến** (lệch ±bán kính đinh tuỳ chiều quấn), nên các dây quanh đinh tạo "bó" tự nhiên thay vì hội tụ một điểm.
 - **Biến thiên nhẹ:** mỗi dây random độ sáng ±3% và opacity ±5% (seed cố định).
 - **Hiệu ứng dây mới:** dây vừa móc xong rung tắt dần trong 0,2–0,3 s (lệch ngang theo sin giảm dần biên độ 1–2px tại giữa dây), hơi sáng/đậm hơn rồi "lắng" về giá trị chuẩn. Chỉ áp dụng khi tốc độ < ~10 dây/s. Kỹ thuật: dây "đang rung" vẽ ở lớp động 7; khi ổn định mới commit vào lớp 5.
-- **Đoạn chỉ tự do:** từ đầu ngón tay ra mép frame (hướng cuộn chỉ), vẽ đường cong Bezier hơi chùng, opacity thấp hơn.
+- **Đoạn chỉ tự do:** từ đầu ngón tay ra mép frame (hướng cuộn chỉ), vẽ đường cong Bezier hơi chùng, opacity thấp hơn. *(Chưa làm: gắn với tay, giai đoạn 3.)*
+
+Cài đặt (task 2.6, `render/canvas.py`, bật/tắt trong `thread:` của scene; tắt hết thì frame cuối vẫn trùng preview):
+- `tangent_offset`: với A→B→C, dây đến B lệch `r = pins.radius_px` vuông góc với dây, **ra ngoài lòng chữ V** (đinh nằm trong chỗ uốn, như dây căng quấn mặt ngoài đinh); dây rời B lệch r về phía ngược hướng dây đến. Đầu dây đầu tiên và cuối cùng ở tâm đinh. Dây vẽ thẳng giữa hai điểm tiếp xúc (sai số O(r²/L)).
+- `jitter` (±3% độ sáng) và `opacity_jitter` (±5%): mô hình tối màu chỉ có một màu chỉ nên cả hai quy về hệ số độ đậm từng dây `α_k = α(1 ± jitter)(1 ± opacity_jitter)`, seed `thread.seed`.
+- `fresh_vibration`: dây kéo ≥ 0,1 s (< 10 dây/s) rung 0,25 s sau khi móc: lệch ngang `1,5 px·(S/800)·sin(πs)·e^{−t/0,07}·cos(2π·14·t)` (đa tuyến 12 đoạn), đậm thêm 30%·e^{−t/0,07}; vẽ ở lớp động, commit vào lớp tích luỹ khi lắng (giữ thứ tự). Dây đang kéo đi từ điểm tiếp xúc ở đinh xuất phát.
+- So với preview (Tesla 1080p): MSE từng pixel 1,4e-2 (sợi dịch vị trí, đúng ý đồ) nhưng sau blur σ=3 chỉ 3,3e-4, độ sáng trung bình lệch 0,002.
 
 ## 4. Đinh và vành số
 

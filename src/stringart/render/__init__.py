@@ -116,7 +116,21 @@ def render_video(
     thread_color = scene.thread.color or doc.thread.color
 
     layers = build_static_layers(scene, n_pins, numbering, resolution)
-    canvas = ThreadCanvas(layers, seq, n_pins, numbering, doc.thread.opacity, resolution, thread_color)
+    th = scene.thread
+    canvas = ThreadCanvas(
+        layers,
+        seq,
+        n_pins,
+        numbering,
+        doc.thread.opacity,
+        resolution,
+        thread_color,
+        pin_radius_px=scene.pins.radius_px if th.tangent_offset else 0.0,
+        jitter=th.jitter,
+        opacity_jitter=th.opacity_jitter,
+        vibration=th.fresh_vibration,
+        seed=th.seed,
+    )
     timeline = build_timeline(canvas.num_lines, scene.timing, scene.output.fps)
 
     output = Path(output)
@@ -125,8 +139,14 @@ def render_video(
     frame = np.empty_like(layers.below)
     with VideoEncoder(output, w, h, fps=scene.output.fps, crf=scene.output.crf) as enc:
         for f in range(timeline.n_frames):
-            canvas.commit_to(int(timeline.committed[f]))
-            canvas.compose(frame, float(timeline.progress[f]))
+            canvas.render_frame(
+                frame,
+                int(timeline.committed[f]),
+                float(timeline.progress[f]),
+                timeline.frame_time(f),
+                timeline.line_end,
+                timeline.line_durations,
+            )
             enc.write(frame)
             if progress is not None:
                 progress(f + 1, timeline.n_frames)

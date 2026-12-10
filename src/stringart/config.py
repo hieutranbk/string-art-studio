@@ -253,8 +253,10 @@ class ThreadSceneConfig(_Strict):
 
     color: str | None = Field(None, pattern=HEX_COLOR_PATTERN)
     tangent_offset: bool = True
-    jitter: float = Field(0.03, ge=0, le=0.5)
+    jitter: float = Field(0.03, ge=0, le=0.5, description="per-line brightness variation (+-)")
+    opacity_jitter: float = Field(0.05, ge=0, le=0.5, description="per-line opacity variation (+-)")
     fresh_vibration: bool = True
+    seed: int = 0
     free_end_to_spool: bool = False
 
 

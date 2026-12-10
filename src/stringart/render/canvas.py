@@ -11,6 +11,14 @@ reproduces `export.render_preview` pixel for pixel:
 
 Lines are append-only: `commit_to(k)` strings lines up to k; brightness is updated incrementally in
 the same multiplication order as darkness.render_brightness (bitwise identical result).
+
+Realism (docs/04 §3.2, task 2.6), all optional; with them off the output equals the preview:
+- tangent contact: each end of a line touches the nail flank (offset r_pin perpendicular to the line,
+  away from the inside of the V formed with the neighbouring line), so threads form bundles at nails;
+- per-line jitter of darkness (brightness +-jitter, opacity +-opacity_jitter; fixed seed);
+- fresh-line vibration: a just-hooked line (only when it took >= 0.1 s, i.e. < 10 lines/s) wobbles
+  sideways with a decaying sine for 0.25 s, slightly darker, in the dynamic layer; it is committed to
+  the accumulated layer once settled (sequence order is preserved).
 """
 
 from __future__ import annotations
@@ -24,9 +32,17 @@ from numba import njit, prange
 from stringart.config import PinNumbering
 from stringart.generator.darkness import apply_coverage, hex_to_linear_rgb, linear_to_srgb, srgb_to_linear
 from stringart.generator.preprocess import PIN_MARGIN_PX
-from stringart.geometry.lines import chord, max_line_pixels, wu_line
+from stringart.geometry.lines import wu_line
 from stringart.geometry.pins import pin_positions_for_image
 from stringart.render.scene import StaticLayers
+
+VIB_DURATION_S = 0.25
+VIB_MIN_LINE_S = 0.1  # vibrate only lines that took at least this long (< 10 lines/s)
+VIB_FREQ_HZ = 14.0
+VIB_TAU_S = 0.07
+VIB_AMP_PX_PER_800 = 1.5  # amplitude at mid-line for an 800 px thread box (~1080p)
+VIB_DARKEN = 0.3  # extra opacity right after hooking, decays with the wobble
+VIB_SEGMENTS = 12
 
 LUT_BITS = 16
 _LUT_MAX = (1 << LUT_BITS) - 1
@@ -43,22 +59,57 @@ def encode_srgb_u8(linear: np.ndarray) -> np.ndarray:
 
 
 @njit(cache=True)
-def _apply_range(
-    brightness: np.ndarray,
-    pins_xy: np.ndarray,
-    seq: np.ndarray,
-    start: int,
-    end: int,
-    size: int,
-    alpha: float,
+def _apply_lines(
+    brightness: np.ndarray, ends: np.ndarray, alphas: np.ndarray, start: int, end: int, size: int
 ) -> None:
-    """Multiply chords seq[k] -> seq[k+1] for k in [start, end) into the flat brightness buffer."""
+    """Multiply straight lines ends[k] = (x0, y0, x1, y1), k in [start, end), into the brightness buffer."""
     m = 2 * (size + 2)  # == geometry.lines.max_line_pixels(size)
     idx = np.empty(m, dtype=np.int64)
     cov = np.empty(m, dtype=np.float32)
     for k in range(start, end):
-        n = chord(pins_xy, seq[k], seq[k + 1], size, idx, cov)
+        n = wu_line(ends[k, 0], ends[k, 1], ends[k, 2], ends[k, 3], size, size, idx, cov)
+        apply_coverage(brightness, idx, cov, n, alphas[k])
+
+
+@njit(cache=True)
+def _apply_polyline(brightness: np.ndarray, pts: np.ndarray, alpha: float, size: int) -> None:
+    """Multiply a polyline (M, 2) into the brightness buffer."""
+    m = 2 * (size + 2)
+    idx = np.empty(m, dtype=np.int64)
+    cov = np.empty(m, dtype=np.float32)
+    for i in range(pts.shape[0] - 1):
+        n = wu_line(pts[i, 0], pts[i, 1], pts[i + 1, 0], pts[i + 1, 1], size, size, idx, cov)
         apply_coverage(brightness, idx, cov, n, alpha)
+
+
+def _perp_towards(base: np.ndarray, other: np.ndarray) -> np.ndarray:
+    """Unit component of `other` perpendicular to unit vectors `base` (rows), 0 when parallel."""
+    v = other - np.sum(other * base, axis=1, keepdims=True) * base
+    n = np.linalg.norm(v, axis=1, keepdims=True)
+    return np.where(n > 1e-9, v / np.maximum(n, 1e-12), 0.0)
+
+
+def tangent_endpoints(points: np.ndarray, radius: float) -> np.ndarray:
+    """Path segment ends (K, 4) = (start x, y, end x, y) touching nail flanks of radius `radius`.
+
+    For A -> B -> C the arriving segment touches B offset by r away from the outgoing direction and the
+    leaving segment touches B offset by r away from the incoming direction (a taut thread wrapped
+    around the outside of the nail). The first start and the last end stay at the pin centres.
+    """
+    k = len(points) - 1
+    ends = np.empty((max(k, 0), 4))
+    if k <= 0:
+        return ends
+    ends[:, 0:2] = points[:-1]
+    ends[:, 2:4] = points[1:]
+    if radius <= 0 or k < 2:
+        return ends
+    d = np.diff(points, axis=0)
+    u = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+    u_in, u_out = u[:-1], u[1:]  # at interior vertices 1..k-1
+    ends[:-1, 2:4] -= radius * _perp_towards(u_in, u_out)  # arrival at the vertex
+    ends[1:, 0:2] -= radius * _perp_towards(u_out, -u_in)  # departure from the vertex
+    return ends
 
 
 @njit(cache=True, parallel=True)
@@ -91,7 +142,7 @@ def _compose_box(
 
 
 class ThreadCanvas:
-    """Layer 5 (accumulated threads) composited between the static `below` and `pins` layers."""
+    """Layer 5 (accumulated threads) and layer 7 (dynamic threads) between `below` and `pins`."""
 
     def __init__(
         self,
@@ -102,6 +153,11 @@ class ThreadCanvas:
         opacity: float,
         resolution: int,
         thread_color: str,
+        pin_radius_px: float = 0.0,
+        jitter: float = 0.0,
+        opacity_jitter: float = 0.0,
+        vibration: bool = False,
+        seed: int = 0,
     ) -> None:
         geo = layers.geometry
         if geo.thread_box is None or geo.resolution != resolution:
@@ -126,6 +182,21 @@ class ThreadCanvas:
         self.sequence = np.ascontiguousarray(np.asarray(sequence, dtype=np.int64))
         if self.sequence.size and (self.sequence.min() < 0 or self.sequence.max() >= num_pins):
             raise ValueError("sequence must hold 0-based pin indices < num_pins")
+        k = self.num_lines
+
+        # path-direction ends (for the pulled line); raster ends put the lower pin index first like chord()
+        self.path_ends = tangent_endpoints(self.pins_local[self.sequence], pin_radius_px)
+        raster = self.path_ends.copy()
+        if k:
+            swap = self.sequence[:-1] > self.sequence[1:]
+            raster[swap] = raster[swap][:, [2, 3, 0, 1]]
+        self._raster_ends = np.ascontiguousarray(raster)
+        rng = np.random.default_rng(seed)
+        factor = (1.0 + jitter * rng.uniform(-1, 1, k)) * (1.0 + opacity_jitter * rng.uniform(-1, 1, k))
+        self.alphas = np.ascontiguousarray(np.minimum(self.alpha * factor, 1.0))
+        self.vibration = vibration
+        self._vib_amp = VIB_AMP_PX_PER_800 * self.size / 800.0
+
         self.brightness = np.ones(self.size * self.size, dtype=np.float64)
         self.committed = 0
 
@@ -144,68 +215,96 @@ class ThreadCanvas:
         return max(len(self.sequence) - 1, 0)
 
     def commit_to(self, k: int) -> None:
-        """String lines [committed, k) (k is clamped to num_lines). Lines can only be added."""
+        """String lines [committed, k) into the accumulated layer (k clamped). Lines can only be added."""
         k = min(max(int(k), 0), self.num_lines)
         if k < self.committed:
             raise ValueError(f"cannot un-commit lines ({k} < {self.committed}); the layer is append-only")
         if k > self.committed:
-            _apply_range(
-                self.brightness, self.pins_local, self.sequence, self.committed, k, self.size, self.alpha
-            )
+            _apply_lines(self.brightness, self._raster_ends, self.alphas, self.committed, k, self.size)
             self.committed = k
 
     def thread_rgb(self) -> np.ndarray:
-        """Board face with threads inside the S x S box, uint8 (S, S, 3)."""
+        """Board face with the committed threads inside the S x S box, uint8 (S, S, 3)."""
         out = np.empty((self.size, self.size, 3), dtype=np.uint8)
         _compose_box(out, self.brightness, self._face_lin, self._face_u8, self._thread_lin, _SRGB_LUT)
         return out
 
-    def active_end(self, progress: float) -> tuple[float, float] | None:
-        """Frame coordinates of the moving thread end while line `committed` is being pulled."""
-        if self.committed >= self.num_lines or progress <= 0.0:
+    def active_end(self, progress: float, line: int | None = None) -> tuple[float, float] | None:
+        """Frame coordinates of the moving thread end while `line` (default: next uncommitted) is pulled."""
+        k = self.committed if line is None else line
+        if k >= self.num_lines or progress <= 0.0:
             return None
-        a = self.pins_local[self.sequence[self.committed]]
-        b = self.pins_local[self.sequence[self.committed + 1]]
-        x, y = a + min(progress, 1.0) * (b - a)
-        return float(x + self.x0), float(y + self.y0)
+        e = self.path_ends[k]
+        f = min(progress, 1.0)
+        return float(e[0] + f * (e[2] - e[0]) + self.x0), float(e[1] + f * (e[3] - e[1]) + self.y0)
 
-    def _draw_active(self, box: np.ndarray, progress: float) -> None:
-        """Layer 7 (docs/04 §2): the thread being pulled, from its start pin to `progress` along the chord.
+    def _vibrating_since(self, drawn: int, t: float, line_end: np.ndarray, line_dur: np.ndarray) -> int:
+        """Index of the oldest line among [committed, drawn) still vibrating at time t (drawn if none)."""
+        first = drawn
+        k = drawn - 1
+        while k >= self.committed and t - line_end[k] < VIB_DURATION_S:
+            if line_dur[k] >= VIB_MIN_LINE_S:
+                first = k
+            k -= 1
+        return first
 
-        Drawn with the same rasterizer and darkness model on top of the committed threads, but not
-        committed: when the line completes, `commit_to` adds the full chord.
+    def _wobble(self, k: int, age: float) -> tuple[np.ndarray, float]:
+        e = self._raster_ends[k]
+        a, b = e[:2], e[2:]
+        d = b - a
+        n = np.array([-d[1], d[0]]) / max(float(np.hypot(d[0], d[1])), 1e-9)
+        decay = float(np.exp(-age / VIB_TAU_S))
+        s = np.linspace(0.0, 1.0, VIB_SEGMENTS + 1)[:, None]
+        disp = self._vib_amp * decay * np.cos(2 * np.pi * VIB_FREQ_HZ * age) * np.sin(np.pi * s)
+        pts = np.ascontiguousarray(a + s * d + disp * n)
+        return pts, min(float(self.alphas[k]) * (1.0 + VIB_DARKEN * decay), 1.0)
+
+    def render_frame(
+        self,
+        out: np.ndarray | None = None,
+        drawn: int | None = None,
+        progress: float = 0.0,
+        t: float | None = None,
+        line_end: np.ndarray | None = None,
+        line_dur: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Full frame RGBA: below + threads + dynamic threads + pins.
+
+        `drawn` lines are visible (default: all committed so far); line `drawn` is being pulled by
+        `progress`. With vibration on and timing (t, line_end, line_dur) given, recently hooked slow
+        lines wobble in the dynamic layer and are committed only once settled.
         """
-        end = self.active_end(progress)
-        if end is None:
-            return
-        a = self.pins_local[self.sequence[self.committed]]
-        ex, ey = end[0] - self.x0, end[1] - self.y0
-        m = max_line_pixels(self.size)
-        idx = np.empty(m, dtype=np.int64)
-        cov = np.empty(m, dtype=np.float32)
-        n = wu_line(float(a[0]), float(a[1]), ex, ey, self.size, self.size, idx, cov)
-        if n == 0:
-            return
-        idx, cov = idx[:n], cov[:n]
-        b = (self.brightness[idx] * (1.0 - np.minimum(self.alpha * cov, 1.0))).astype(np.float32)[:, None]
-        ys, xs = np.divmod(idx, self.size)
-        lin = self._face_lin[ys, xs] * b + self._thread_lin * (1.0 - b)
-        box[ys, xs, :3] = encode_srgb_u8(lin)
+        drawn = self.committed if drawn is None else min(max(int(drawn), self.committed), self.num_lines)
+        timed = t is not None and line_end is not None and line_dur is not None
+        stable = self._vibrating_since(drawn, t, line_end, line_dur) if self.vibration and timed else drawn
+        self.commit_to(stable)
 
-    def compose(self, out: np.ndarray | None = None, progress: float = 0.0) -> np.ndarray:
-        """Full frame RGBA: below + threads (+ line being pulled) + pins. Reuses `out` if given.
+        pulling = progress > 0.0 and drawn < self.num_lines
+        b = self.brightness.copy() if (drawn > self.committed or pulling) else self.brightness
+        for k in range(self.committed, drawn):
+            age = t - float(line_end[k]) if timed else VIB_DURATION_S
+            if self.vibration and timed and age < VIB_DURATION_S and line_dur[k] >= VIB_MIN_LINE_S:
+                pts, a = self._wobble(k, max(age, 0.0))
+                _apply_polyline(b, pts, a, self.size)
+            else:
+                _apply_lines(b, self._raster_ends, self.alphas, k, k + 1, self.size)
+        if pulling:
+            e = self.path_ends[drawn]
+            f = min(progress, 1.0)
+            seg = np.array([[e[0], e[1]], [e[0] + f * (e[2] - e[0]), e[1] + f * (e[3] - e[1])]])
+            _apply_polyline(b, seg, float(self.alphas[drawn]), self.size)
 
-        `progress` in [0, 1): how far line `committed` has been pulled (timeline.progress); 0 = none.
-        """
         if out is None:
             out = self.layers.below.copy()
         else:
             out[...] = self.layers.below
-        box = out[self._box]
-        _compose_box(box, self.brightness, self._face_lin, self._face_u8, self._thread_lin, _SRGB_LUT)
-        self._draw_active(box, progress)
+        _compose_box(out[self._box], b, self._face_lin, self._face_u8, self._thread_lin, _SRGB_LUT)
         ys, xs = self._pin_px
         a = self._pin_src[:, 3:4] / 255.0
         dst = out[ys, xs, :3].astype(np.float32)
         out[ys, xs, :3] = np.clip(np.rint(self._pin_src[:, :3] + dst * (1.0 - a)), 0, 255).astype(np.uint8)
         return out
+
+    def compose(self, out: np.ndarray | None = None, progress: float = 0.0) -> np.ndarray:
+        """Frame with the committed lines and the next line pulled by `progress` (no vibration)."""
+        return self.render_frame(out, self.committed, progress)
