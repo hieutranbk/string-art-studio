@@ -1,0 +1,46 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Generate",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "stringart",
+      "args": ["generate", "tests/data/portrait1.jpg", "-c", "configs/generator/default.yaml", "-o", "outputs/p1"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Generate (debug, no JIT, 50 lines)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "stringart",
+      "args": ["generate", "tests/data/portrait1.jpg", "--max-lines", "50", "-o", "outputs/debug"],
+      "env": { "NUMBA_DISABLE_JIT": "1" },
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Render preview",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "stringart",
+      "args": ["render", "outputs/p1/portrait1.stringart.json", "-s", "configs/scene/topdown_wood_vertical.yaml", "--preview"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "UI (Gradio)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "stringart.ui.app",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Pytest current file",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${file}", "-q", "-m", ""],
+      "env": { "NUMBA_DISABLE_JIT": "1" },
+      "console": "integratedTerminal"
+    }
+  ]
+}

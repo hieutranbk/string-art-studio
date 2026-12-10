@@ -1,0 +1,128 @@
+# 06. Cài đặt môi trường trên Windows + VS Code
+
+## 1. Cài phần mềm nền
+1. **Python 3.12 (64-bit)** từ python.org. Khi cài, tick *Add python.exe to PATH*.
+   Kiểm tra: `py -3.12 --version`
+2. **Git for Windows**: `winget install Git.Git`
+3. **FFmpeg**: `winget install Gyan.FFmpeg` (mở lại terminal), kiểm tra `ffmpeg -version`.
+4. **VS Code** + extension: *Python*, *Pylance*, *Ruff*, *Jupyter* (để thử nghiệm), *Markdown Preview Mermaid Support* (tuỳ chọn).
+5. (Tuỳ chọn) **Microsoft C++ Build Tools**: chỉ cần nếu thư viện nào đó phải build từ source.
+
+## 2. Tạo dự án
+```powershell
+mkdir D:\Projects\stringart-studio; cd D:\Projects\stringart-studio
+git init
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+# Nếu PowerShell chặn script: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+python -m pip install --upgrade pip
+```
+
+## 3. `pyproject.toml` khởi đầu
+```toml
+[project]
+name = "stringart"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=1.26", "numba>=0.60", "opencv-python>=4.9", "Pillow>=10",
+  "scikit-image>=0.22", "skia-python>=87.6", "pydantic>=2.6", "PyYAML>=6",
+  "typer>=0.12", "imageio-ffmpeg>=0.5", "reportlab>=4", "tqdm>=4.66",
+]
+[project.optional-dependencies]
+ui  = ["gradio>=4"]
+dev = ["pytest>=8", "pytest-benchmark", "ruff", "mypy"]
+extra = ["rembg", "mediapipe", "scipy>=1.12"]
+
+[project.scripts]
+stringart = "stringart.cli:app"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 110
+```
+Cài: `pip install -e ".[dev,ui]"`
+
+> Nếu `numba` chưa có wheel cho bản Python mới nhất, dùng Python 3.12.
+
+## 4. Cấu hình VS Code (`.vscode/`)
+
+`settings.json`
+```json
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+  "python.testing.pytestEnabled": true,
+  "python.testing.pytestArgs": ["tests"],
+  "[python]": { "editor.defaultFormatter": "charliermarsh.ruff", "editor.formatOnSave": true },
+  "files.exclude": { "**/__pycache__": true, "cache": true }
+}
+```
+
+`launch.json`
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "Generate", "type": "debugpy", "request": "launch", "module": "stringart.cli",
+      "args": ["generate", "tests/data/portrait1.jpg", "-c", "configs/generator/default.yaml", "-o", "outputs/p1"],
+      "env": { "NUMBA_DISABLE_JIT": "0" } },
+    { "name": "Generate (debug, no JIT)", "type": "debugpy", "request": "launch", "module": "stringart.cli",
+      "args": ["generate", "tests/data/portrait1.jpg", "--max-lines", "50", "-o", "outputs/debug"],
+      "env": { "NUMBA_DISABLE_JIT": "1" } },
+    { "name": "Render preview", "type": "debugpy", "request": "launch", "module": "stringart.cli",
+      "args": ["render", "outputs/p1/portrait1.stringart.json", "-s", "configs/scene/topdown_wood_vertical.yaml", "--preview"] },
+    { "name": "UI", "type": "debugpy", "request": "launch", "module": "stringart.ui.app" }
+  ]
+}
+```
+Mẹo: đặt `NUMBA_DISABLE_JIT=1` để breakpoint được vào bên trong hàm numba (chạy chậm, chỉ dùng với ít dây).
+
+## 5. `.gitignore`
+```
+.venv/
+__pycache__/
+cache/
+outputs/
+*.mp4
+.ipynb_checkpoints/
+```
+
+## 6. Lệnh thường dùng (sau khi implement)
+```powershell
+stringart generate photo.jpg --pins 200 --max-lines 4000 --line-weight 46 -o outputs\photo
+stringart render outputs\photo\photo.stringart.json -s configs\scene\topdown_wood_vertical.yaml --duration 24
+stringart render outputs\photo\photo.stringart.json --lines-per-second 15 --preset minimal_bg
+python -m stringart.ui.app        # mở http://127.0.0.1:7860
+pytest -q
+```
+
+## 7. Lưu ý riêng cho Windows
+- Đường dẫn: luôn dùng `pathlib.Path`; không ghép chuỗi bằng `/`.
+- Pipe sang ffmpeg: mở `subprocess.Popen(..., stdin=PIPE)`, ghi `bytes` và đóng stdin rõ ràng; ưu tiên lấy đường dẫn ffmpeg từ `shutil.which("ffmpeg")`, fallback `imageio_ffmpeg.get_ffmpeg_exe()`.
+- Numba song song (`parallel=True`) dùng TBB/OpenMP có sẵn trong wheel; nếu lỗi thì đặt `NUMBA_THREADING_LAYER=workqueue`.
+- Font: đặt file `.ttf` trong `assets/fonts/` thay vì dựa vào font hệ thống.
+- Windows Defender có thể làm chậm lần chạy đầu (quét cache numba); có thể thêm thư mục dự án vào exclusion.
+
+## 8. Xử lý sự cố
+
+### `Program 'python.exe' failed to run: The specified executable is not a valid application for this OS platform`
+File `.venv\Scripts\python.exe` bị hỏng (thường là 0 byte do lần tạo venv trước bị lỗi hoặc ngắt giữa chừng), hoặc venv được tạo từ một Python không chạy được.
+1. Chẩn đoán:
+   ```powershell
+   Get-Item .\.venv\Scripts\python.exe | Select-Object Length   # 0 nghĩa là hỏng
+   py -0p                                                        # các Python đã cài
+   where.exe python
+   ```
+2. Sửa: chạy lại `.\scripts\setup.ps1 -Recreate` (script tự xoá và tạo lại `.venv`, tự tìm Python 3.11–3.13 64-bit chạy được).
+3. Nếu script báo không tìm thấy Python: cài Python 3.12 64-bit (`winget install Python.Python.3.12`), mở lại terminal, chạy lại. Có thể chỉ định trực tiếp: `.\scripts\setup.ps1 -Python "C:\...\python.exe"`.
+4. Tránh dùng bản Python của Microsoft Store (`...\WindowsApps\python.exe`). Nếu `where.exe python` trả về đường dẫn này, tắt nó trong *Settings → Apps → Advanced app settings → App execution aliases*.
+5. Không đặt dự án trong thư mục OneDrive đang đồng bộ, và không copy `.venv` từ máy khác.
+
+### `running scripts is disabled on this system`
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, sau đó mở lại terminal.

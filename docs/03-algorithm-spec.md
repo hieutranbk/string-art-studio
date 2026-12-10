@@ -1,0 +1,144 @@
+# 03. Đặc tả thuật toán (Generator)
+
+## 1. Bài toán
+
+Cho ảnh mục tiêu `T` (độ tối mong muốn ở mỗi pixel trong hình tròn) và `N` đinh đặt đều trên đường tròn, tìm **dãy đinh** `s = [p0, p1, …, pK]` (K ≤ `max_lines`) sao cho khi căng chỉ liên tục `p0→p1→…→pK`, ảnh thu được giống `T` nhất.
+
+Ràng buộc thực tế:
+- Một sợi chỉ liên tục, mỗi bước đi từ đinh hiện tại sang đinh khác.
+- `|p_{i+1} − p_i|` (khoảng cách vòng) ≥ `min_distance`.
+- Không lặp lại cùng một cặp đinh quá nhiều lần (mặc định tối đa 1 lần cho mỗi cặp không thứ tự).
+
+## 2. Tiền xử lý (`preprocess.py`)
+
+1. Đọc ảnh, sửa hướng EXIF, chuyển RGB.
+2. **Crop vuông** (người dùng chọn vùng; mặc định crop giữa hoặc theo khuôn mặt nếu phát hiện được).
+3. Resize về `resolution × resolution` (mặc định 600; cho phép 400/600/800/1000).
+4. Grayscale theo độ sáng cảm nhận (`0.299R + 0.587G + 0.114B`), sau đó **chuyển sang tuyến tính** (gỡ gamma sRGB) để mô hình chồng chỉ đúng vật lý.
+5. Tăng tương phản: CLAHE (clipLimit 2.0, tile 8×8), sau đó `gamma` tuỳ chỉnh.
+6. Tuỳ chọn xoá nền (rembg hoặc mask người dùng vẽ): nền thành trắng giúp chân dung "sạch".
+7. Độ tối mục tiêu: `d(x) = 1 − brightness(x)` ∈ [0,1] (đảo lại nếu chế độ chỉ trắng nền đen).
+8. **Mask tròn:** ngoài vòng tròn thì `d = 0` và importance = 0.
+9. **Importance map** `w(x)` (mặc định 1):
+   - Vùng mặt (OpenCV Haar/DNN hoặc MediaPipe): `w += s · gaussian(face_box)`, `s = importance_strength`.
+   - Tuỳ chọn cạnh (Canny + dilate): `w += s_edge`.
+   - Tuỳ chọn ảnh trọng số do người dùng vẽ hoặc upload (đen = quan trọng).
+
+## 3. Mô hình tối màu dùng chung (quan trọng)
+
+Mỗi sợi chỉ phủ lên pixel `x` một lượng `a(x) = α · c_L(x)`, trong đó:
+- `α` = `thread_opacity` (0..1), độ che phủ của một sợi tại pixel nó đi qua hoàn toàn.
+- `c_L(x)` ∈ [0,1] = trọng số antialias của đường L tại x (Xiaolin Wu).
+
+Độ sáng canvas sau khi có các dây `L1…Lk`: `B(x) = Π_i (1 − α · c_Li(x))`, độ tối `D(x) = 1 − B(x)`.
+
+→ Chồng chỉ **bão hoà tự nhiên** (không bao giờ quá đen), giống ảnh thật và giống **chính xác** cách renderer (04) vẽ: alpha-blend màu chỉ lên nền với opacity α.
+
+**Liên hệ với tham số UI:**
+- `line_weight` (0–255) = `round(α · 255)`; mặc định 46 (α ≈ 0.18).
+- Gợi ý α theo vật lý: `α ≈ thread_width_mm / board_diameter_mm × resolution`. Ví dụ chỉ 0,15 mm, khung 500 mm, R = 600 cho α ≈ 0,18. Cho phép người dùng chỉnh tay (thị giác ở khoảng cách xa khác với tính toán).
+
+## 4. Thuật toán v1: Greedy cải tiến (`greedy.py`)
+
+### 4.1 Hình học
+- Đinh i (0-based): `θ_i = start_angle + dir · 2π·i/N`, toạ độ `(cx + r·cosθ, cy − r·sinθ)` với `r = R/2 − margin` (margin ≈ 1px).
+- Rasterize đường `i→j` bằng **Xiaolin Wu** cho ra danh sách `(pixel_index, coverage)`.
+- Hai chế độ:
+  - **On-the-fly** (mặc định, numba): mỗi bước tính lại pixel của ≤ N ứng viên. Đơn giản, không tốn RAM.
+  - **Cache CSR** (tối ưu): precompute mọi cặp `i<j`, lưu `cache/lines_N{N}_R{R}.npz` gồm `offsets(int64)`, `idx(uint32)`, `cov(uint8)`. N=300, R=600 khoảng 45k dây × ~380 px ≈ 17M phần tử ≈ 85 MB. Bật cho N ≤ 300.
+
+### 4.2 Hàm điểm
+Gọi `r(x) = d(x) − D(x)` là phần tối còn thiếu. Thêm dây L làm tối thêm `Δ(x) = B(x) · α · c_L(x)`.
+Độ giảm sai số có trọng số:
+
+```
+gain(L) = Σ_{x∈L} w(x) · [ r(x)² − (r(x) − Δ(x))² ]
+        = Σ_{x∈L} w(x) · Δ(x) · (2·r(x) − Δ(x))
+```
+
+- Dây qua vùng đã đủ tối (`r < Δ/2`) cho đóng góp âm, nên bị phạt tự nhiên.
+- Tuỳ chọn `score_mode`:
+  - `sum` (mặc định): như trên, ưu tiên dây dài đi qua nhiều vùng tối.
+  - `mean`: chia cho độ dài dây, ưu tiên chi tiết nhỏ (dùng ở giai đoạn cuối, xem 4.4).
+- Chế độ "classic" để so sánh với các repo khác: `gain = Σ max(err(x),0)`, sau đó `err -= weight` dọc dây.
+
+### 4.3 Vòng lặp
+```
+current = start_pin (mặc định 0)
+history = deque(maxlen=recent_pins_window)
+used_pairs = set()
+for step in range(max_lines):
+    candidates = [j for j in range(N)
+                  if ring_dist(current, j) >= min_distance
+                  and j not in history
+                  and pair(current, j) not in used_pairs]
+    if random_sample > 0: candidates = rng.choice(candidates, random_sample)
+    best_j, best_gain = argmax_j gain(line(current, j))       # numba, song song hoá bằng prange
+    if best_gain <= 0:
+        no_gain += 1
+        if stop_when_no_gain and no_gain >= patience: break
+        # thoát kẹt: nhảy sang dây có gain ít âm nhất (vẫn phải nối liên tục)
+    apply(line(current, best_j))          # cập nhật B(x) và r(x) dọc dây
+    sequence.append(best_j); history.append(current); used_pairs.add(pair)
+    current = best_j
+```
+
+### 4.4 Cải tiến (bật/tắt bằng cấu hình, đo bằng metrics)
+1. **Lịch sử đinh tự co lại** khi N nhỏ (giống String Studio): `window = min(recent_pins_window, N // 10)`.
+2. **Hai pha:** 80% đầu dùng `sum` (dựng khối), 20% cuối dùng `mean` (chi tiết mắt, môi).
+3. **Supersampling khi đánh giá:** tối ưu trên ảnh R, nhưng đánh giá chất lượng bằng cách render 2–3×R rồi downsample (ý tưởng Birsak 2018).
+4. **Lookahead 2 bước** (tuỳ chọn, chậm hơn ~N lần, chỉ xét top-k=8 ứng viên).
+5. **Pin sides (v2):** mô hình mỗi đinh có 2 "móc" trái/phải (2N điểm) để đúng hình học quấn chỉ. Kết quả xuất vẫn là số đinh nhưng thêm hướng quấn `cw/ccw`.
+
+### 4.5 Điều kiện dừng
+- Đạt `max_lines`, hoặc
+- `patience` (mặc định 50) bước liên tiếp gain ≤ 0, hoặc
+- (tuỳ chọn) độ dài chỉ vượt `max_thread_length_m`.
+
+### 4.6 Mục tiêu hiệu năng
+| Cấu hình | Mục tiêu (laptop 4–8 core) |
+|---|---|
+| N=200, 4000 dây, R=600 | ≤ 10 s |
+| N=300, 5000 dây, R=800 | ≤ 30 s |
+| N=400, 6000 dây, R=1000 | ≤ 90 s |
+
+Lần chạy đầu tiên chậm hơn vài giây do numba compile (dùng `cache=True`).
+
+## 5. Thuật toán v2: Tối ưu tuyến tính (`linear.py`), giai đoạn nghiên cứu
+
+Theo ý tưởng của Roy Hachnochi (tự cài đặt lại, **không copy code AGPL-3.0**):
+
+1. Xây ma trận thưa `A` (pixels × tất cả dây), cột j = coverage của dây j × α (mô hình cộng, đủ tốt khi độ phân giải thấp; hoặc tuyến tính hoá trong miền `−log(1−D)`, khi đó tích thành tổng: `−log B = Σ −log(1−α c)`; **đây là cách biến mô hình nhân thành tuyến tính chính xác**).
+2. Giải `min ‖W^{1/2}(A x − b)‖²` với `0 ≤ x ≤ 1` (`scipy.optimize.lsq_linear`, hoặc projected gradient trên GPU nếu có).
+3. Nhị phân hoá: chọn top-K theo x, sau đó **local search** (thử bỏ/thêm dây, nhận nếu giảm lỗi).
+4. **Nối thành đường liên tục:** các dây được chọn tạo đa đồ thị trên N đỉnh. Ghép các đỉnh bậc lẻ bằng các dây "cầu nối" rẻ nhất (gain ít âm nhất), sau đó tìm **Eulerian path** (Hierholzer). Ghi số dây cầu nối thêm vào `stats`.
+5. So sánh với greedy theo MSE/SSIM và đánh giá bằng mắt (benchmark ở roadmap giai đoạn 4).
+
+## 6. Đánh giá chất lượng (`metrics.py`)
+
+- Render kết quả ở độ phân giải R (mô hình §3), **blur Gaussian σ≈1–1,5px** cho cả kết quả và target (mô phỏng mắt nhìn từ xa).
+- `MSE` có trọng số importance, `SSIM` (scikit-image), lưu vào `stats`.
+- Tạo ảnh so sánh `compare.png`: gốc | target sau tiền xử lý | kết quả | bản đồ sai số.
+
+## 7. Xuất kết quả (`export.py`)
+
+| File | Nội dung |
+|---|---|
+| `name.stringart.json` | Đặc tả ở 02 §4 |
+| `name.sequence.txt` | Mỗi dòng một số đinh (1-based) |
+| `name.preview.png` | Render 2048px, chỉ trên nền |
+| `name.compare.png` | Ảnh so sánh 4 ô |
+| `name.guide.pdf` | Tờ hướng dẫn in A4: header (số đinh, số bước, chiều dài chỉ), bảng chia block 10 bước/hàng, 30 hàng/trang, ô đánh dấu đã làm; giống tờ giấy trong video mẫu |
+
+Chiều dài chỉ = Σ độ dài dây cung (mm) theo `diameter_mm` + phần quấn đinh (≈ π·d_pin/2 mỗi bước).
+
+## 8. Kiểm thử thuật toán
+
+- `test_pins`: N đinh cách đều, đinh 1 ở đáy, chiều ngược kim đồng hồ đúng quy ước.
+- `test_lines`: tổng coverage của một dây ≈ độ dài dây (sai số < 2%); dây đối xứng.
+- `test_greedy`:
+  - Ảnh test "một đường chéo đen" thì dây đầu tiên phải trùng đường chéo đó.
+  - Ảnh trắng thì dừng sớm, gần như 0 dây.
+  - Mọi bước tuân thủ `min_distance`, không lặp cặp.
+  - Deterministic với cùng seed.
+- Bộ ảnh benchmark: 5 chân dung + 1 thú cưng + 1 logo, lưu MSE/SSIM và thời gian để phát hiện hồi quy.

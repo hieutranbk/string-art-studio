@@ -1,0 +1,19 @@
+# Minimal scene: no hands, no sheet — background video for presentations (16:9)
+# See docs/04-simulation-video-spec.md
+output: { width: 1920, height: 1080, fps: 30, crf: 19 }
+background: { type: solid, color: "#ebe7df" }
+board: { diameter_px: 940, center: [960, 540], face_color: "#f7f5ef", rim_color: "#efe3c2", rim_width_px: 30, shadow: true }
+pins: { style: brass_nail, radius_px: 3.0, labels_every: 0 }
+thread: { color: "#1d2433", tangent_offset: true, jitter: 0.03, fresh_vibration: true }
+sheet: { enabled: false }
+hands: { enabled: false }
+overlay: { counter: false, progress_bar: false }
+camera: { intro_zoom: 1.0, handheld_noise_px: 0, outro_push_in: 1.04 }
+timing:
+  intro_s: 1.0
+  outro_s: 3.0
+  mode: target_duration
+  target_duration_s: 60
+  speed_profile: ramp
+  ramp: { slow_lines: 8, slow_seconds_per_line: 0.6, accel_portion: 0.15, end_slow_lines: 3 }
+  holds: []

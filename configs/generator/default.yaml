@@ -1,0 +1,32 @@
+# Generator config — see docs/03-algorithm-spec.md
+num_pins: 200
+max_lines: 4000
+line_weight: 46          # 0..255 on UI  <=>  thread_opacity = line_weight / 255 ≈ 0.18
+min_distance: 15         # skip target pins closer than this (ring distance)
+resolution: 600          # working image side (px) during optimization
+recent_pins_window: 20   # do not revisit pins used in the last N steps
+random_sample: 0         # 0 = evaluate all target pins; >0 = random subset size
+stop_when_no_gain: true
+patience: 50
+score_mode: sum          # sum | mean | two_phase
+algorithm: greedy        # greedy | linear
+start_pin: 0             # 0-based
+
+board:
+  diameter_mm: 500
+  pin_numbering: { start_angle_deg: 270, direction: ccw, first_index: 1 }
+
+thread:
+  color: "#1d2433"
+  width_mm: 0.15
+  background: "#f7f5ef"
+
+preprocess:
+  gamma: 1.0
+  clahe: true
+  invert: false          # true for white thread on dark board
+  remove_background: false
+  face_importance: true
+  importance_strength: 2.0
+
+seed: 42

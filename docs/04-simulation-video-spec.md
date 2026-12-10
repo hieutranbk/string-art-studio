@@ -1,0 +1,173 @@
+# 04. Đặc tả mô phỏng và xuất video (Simulator)
+
+## 1. Mục tiêu
+
+- Input: `*.stringart.json` + scene config + Draw Speed. Output: MP4 chân thực, sinh động, đủ hấp dẫn để đăng mạng xã hội hoặc làm video nền.
+- **Khung hình cuối phải khớp `preview.png`** của Generator (cùng mô hình tối màu).
+- Ba mức thực hiện, làm lần lượt:
+  1. **Level 1, chỉ dây:** các dây xuất hiện dần trên khung (không tay). Đủ cho video nền tối giản.
+  2. **Level 2, tay 2D sprite:** tay cầm chỉ di chuyển giữa các đinh, tay thứ hai dò tờ giấy, bóng đổ, camera.
+  3. **Level 3, hoàn thiện:** tay render từ mô hình 3D (Blender), âm thanh, color grading, nhiều preset cảnh.
+
+## 2. Các lớp cảnh (z-order, từ dưới lên)
+
+| # | Lớp | Tĩnh/động | Mô tả |
+|---|---|---|---|
+| 1 | Nền bàn | tĩnh | Texture gỗ sáng (như video mẫu) hoặc vải, bê tông, nền tối; vài đốm/vết tự nhiên |
+| 2 | Bóng khung | tĩnh | Bóng mềm dưới khung (blur 25px, offset 6–10px, opacity 0.3) |
+| 3 | Mặt khung | tĩnh | Đĩa tròn trắng ngà `#f7f5ef`, noise nhẹ để giống ván MDF sơn |
+| 4 | Vành số | tĩnh | Vành màu kem, số mỗi 5 đinh, xoay theo tiếp tuyến; số 1/200 đỏ, 50 và 150 xanh, 100 đỏ (cấu hình được) |
+| 5 | **Lớp chỉ tích luỹ** | động (chỉ thêm) | Surface giữ nguyên qua các frame, mỗi frame vẽ thêm các dây mới |
+| 6 | Đinh | tĩnh | Đầu đinh đồng/bạc: gradient tròn + điểm sáng + bóng nhỏ; vẽ **trên** lớp chỉ |
+| 7 | Dây đang căng | động | Đoạn từ đinh cuối cùng tới đầu ngón tay (+ đoạn mờ ra ngoài khung tới cuộn chỉ) |
+| 8 | Tờ hướng dẫn | gần tĩnh | Giấy A4 in bảng số đinh, đặt lệch góc trên trái; ô bước hiện tại được tô/gạch |
+| 9 | Bóng tay | động | Alpha của sprite tay chuyển đen, blur 10–14px, offset (8,12), opacity 0.3–0.4 |
+| 10 | Tay | động | Tay cầm chỉ + tay dò giấy |
+| 11 | Overlay | động | Bộ đếm bước, thanh tiến độ, tiêu đề, watermark (bật/tắt) |
+| 12 | Hậu kỳ | toàn frame | Camera transform, vignette, grain, LUT màu ấm nhẹ |
+
+Lớp 1–4 và 6 render **một lần** (cache); lớp 8 render lại chỉ khi đổi hàng.
+
+## 3. Vẽ sợi chỉ
+
+### 3.1 Độ mờ khớp với thuật toán
+Thuật toán dùng opacity `α` ở độ phân giải `R_alg`. Khung trong video có đường kính `P` px. Để cùng độ tối trên một đơn vị diện tích:
+
+```
+α_render = α · P / R_alg
+nếu α_render > 1:  width_px = α_render, alpha = 1     (dây dày hơn 1px)
+ngược lại:         width_px = 1.0,      alpha = α_render
+```
+Vẽ bằng skia với antialias, blend `SrcOver` màu chỉ (đúng mô hình nhân ở 03 §3).
+**Test bắt buộc:** frame cuối (bỏ tay và overlay) so với preview cùng kích thước có MSE < 1e-3.
+
+### 3.2 Chi tiết tạo cảm giác thật
+- **Điểm tiếp xúc đinh:** đầu dây không nằm ở tâm đinh mà ở **mép tiếp tuyến** (lệch ±bán kính đinh tuỳ chiều quấn), nên các dây quanh đinh tạo "bó" tự nhiên thay vì hội tụ một điểm.
+- **Biến thiên nhẹ:** mỗi dây random độ sáng ±3% và opacity ±5% (seed cố định).
+- **Hiệu ứng dây mới:** dây vừa móc xong rung tắt dần trong 0,2–0,3 s (lệch ngang theo sin giảm dần biên độ 1–2px tại giữa dây), hơi sáng/đậm hơn rồi "lắng" về giá trị chuẩn. Chỉ áp dụng khi tốc độ < ~10 dây/s. Kỹ thuật: dây "đang rung" vẽ ở lớp động 7; khi ổn định mới commit vào lớp 5.
+- **Đoạn chỉ tự do:** từ đầu ngón tay ra mép frame (hướng cuộn chỉ), vẽ đường cong Bezier hơi chùng, opacity thấp hơn.
+
+## 4. Đinh và vành số
+
+- Toạ độ đinh lấy từ `geometry/pins.py` (cùng quy ước với Generator).
+- Đầu đinh: bán kính 2,5–3,5 px (ở 1080p), gradient `#c9a45c → #7a5a22`, chấm sáng lệch trên trái, bóng lệch dưới phải 1–2px.
+- Số: font sans condensed, cỡ ~14px, xoay theo góc đinh; số đặc biệt tô màu.
+
+## 5. Bàn tay
+
+### 5.1 Asset
+| Phương án | Chân thực | Công sức | Ghi chú |
+|---|---|---|---|
+| A. **Tự chụp tay thật** nhìn từ trên xuống trên phông xanh/trắng, 6–10 tư thế (kẹp chỉ, móc chỉ, duỗi, nghỉ trên giấy, chỉ ngón trỏ), tách nền bằng `rembg` | Cao | Trung bình | **Khuyên dùng cho Level 2.** Chụp cả cẳng tay để tay "đi vào" từ mép frame như video mẫu |
+| B. Vẽ vector (Inkscape/Figma), tô gradient | Thấp–vừa | Trung bình | Hợp phong cách hoạt hình/minimal |
+| C. **Mô hình 3D tay (Blender, rig sẵn)** render camera orthographic từ trên xuống: sprite sheet nhiều góc xoay × nhiều tư thế, có alpha + pass bóng | Rất cao, đồng nhất | Cao | **Level 3.** Có thể render 36 góc × 6 tư thế |
+| D. Ảnh AI tạo | Vừa | Thấp | Chú ý license, sự đồng nhất giữa các tư thế |
+
+Mỗi sprite có file meta JSON:
+```json
+{ "pose": "pinch", "file": "pinch_01.png", "fingertip": [412, 88], "wrist": [300, 520],
+  "arm_direction_deg": 245, "scale_ref_px": 180 }
+```
+`fingertip` = điểm kẹp chỉ (gắn vào vị trí đinh), `arm_direction` = hướng cẳng tay trong ảnh gốc.
+
+### 5.2 Đặt tay trong frame
+- **Neo vai** ngoài khung: trái-dưới và phải-dưới (video mẫu tay vào từ trái và phải). Chọn tay theo vị trí đinh đích (nửa trái thì tay trái, có vùng trễ hysteresis để không đổi tay liên tục), hoặc cố định một tay.
+- Xoay sprite quanh `fingertip` sao cho hướng cẳng tay trỏ về neo vai.
+- Scale 0,95–1,08 theo khoảng cách tới vai (tay vươn xa trông "duỗi" hơn), tuỳ chọn đổi sang sprite "duỗi" khi xa.
+
+### 5.3 Chuyển động (mỗi dây `p_i → p_{i+1}`)
+1. **Kéo chỉ:** đầu ngón tay đi từ đinh `p_i` tới `p_{i+1}` theo Bezier bậc 2, điểm điều khiển lệch vuông góc 4–8% độ dài (quỹ đạo cong tự nhiên), easing `easeInOutCubic`.
+2. **Móc đinh:** vòng tròn nhỏ quanh đinh (bán kính ~6px, 0,12–0,2 s), đổi sprite `pinch` sang `hook` rồi về `pinch`.
+3. Trong lúc kéo, dây đang căng = đoạn `p_i → fingertip`. Khi móc xong thì commit dây `p_i → p_{i+1}`.
+4. **Nhiễu sống động:** Perlin noise 1–2px vị trí, ±1,5° góc; "thở" scale ±0,5%.
+
+### 5.4 Khi Draw Speed cao (nhiều dây/giây)
+Mắt người không theo kịp từng đinh, nên:
+- Mốc thời gian của các dây vẫn theo timeline (dây vẫn xuất hiện đúng tốc độ).
+- Vị trí tay = **lò xo giảm chấn tới hạn** (critically damped spring) đuổi theo đinh đích hiện tại, thời gian đáp ứng τ = 0,08–0,15 s, nên tay "lướt" quanh vành giống tua nhanh.
+- **Motion blur:** render tay ở 4–6 vị trí sub-frame rồi trung bình (hoặc directional blur theo vận tốc).
+- Dây đang căng nối từ đinh vừa commit tới đầu ngón tay (vẫn hợp lý trong mắt người xem).
+- Trên ngưỡng ~60 dây/s: tuỳ chọn ẩn tay dần (fade) hoặc giữ tay quét.
+
+### 5.5 Tay thứ hai (dò tờ giấy)
+- Nằm trên tờ hướng dẫn, ngón trỏ chỉ vào hàng hiện tại; khi hết hàng thì trượt xuống hàng sau (0,4 s, easing).
+- Thỉnh thoảng (mỗi 15–30 s video) lật trang: đổi trang giấy với hiệu ứng trượt nhẹ.
+
+## 6. Camera
+
+| Pha | Hành vi |
+|---|---|
+| Intro (1,5–3 s) | Bắt đầu zoom 2,2–2,8× vào một đoạn vành đinh, pan chậm dọc vành, rồi zoom ra toàn cảnh (easeInOut). Tuỳ chọn chèn clip quay thật làm intro (ffmpeg concat) |
+| Đan | Toàn cảnh, trôi nhẹ kiểu cầm tay (noise 2–4px, xoay ±0,2°); tuỳ chọn zoom 1,3× bám vùng đang đan ở tốc độ chậm |
+| Outro (2–4 s) | Tay rút ra khỏi khung, push-in chậm 1,0 → 1,06; tuỳ chọn: chuyển sang so sánh với ảnh gốc (wipe/crossfade), hoặc "nheo mắt" (blur nhẹ) để thấy rõ chân dung |
+
+Để zoom không vỡ nét: render cảnh ở 1,5× độ phân giải đích rồi crop/scale (hoặc render vector trực tiếp với transform của skia, cách này tốt hơn).
+
+## 7. Timeline và Draw Speed (`timeline.py`)
+
+### 7.1 Tham số
+```yaml
+timing:
+  fps: 30
+  intro_s: 2.0
+  outro_s: 3.0
+  mode: target_duration       # target_duration | lines_per_second | realtime
+  target_duration_s: 24       # tổng thời lượng (mode target_duration)
+  lines_per_second: 150       # mode lines_per_second
+  speed_profile: ramp         # constant | ramp | custom
+  ramp:
+    slow_lines: 12            # vài dây đầu chiếu chậm cho người xem hiểu cách làm
+    slow_seconds_per_line: 1.0
+    accel_portion: 0.15       # 15% dây tiếp theo tăng tốc theo hàm mũ
+    end_slow_lines: 5         # vài dây cuối chậm lại, có "khoảnh khắc hoàn thành"
+  holds: [ { at_progress: 0.5, seconds: 1.0 } ]   # tạm dừng ở các mốc (hợp với video kể chuyện)
+```
+
+### 7.2 Cách tính
+- Định nghĩa vận tốc `v(t)` (dây/giây) theo profile, tích phân thành số dây tích luỹ `L(t)`; scale sao cho `L(T_draw) = K`.
+- Frame `f` ở thời điểm `t_f`: commit các dây `⌊L(t_{f−1})⌋ … ⌊L(t_f)⌋−1`; phần lẻ `L(t_f) − ⌊L(t_f)⌋` = tiến độ dây đang kéo (vị trí tay trên quỹ đạo).
+- Xuất thêm `markers.json` (thời điểm 25/50/75/100%) để người dựng video kể chuyện căn lời thoại.
+
+### 7.3 Bảng tham khảo
+| Số dây | Thời lượng đan | Tốc độ trung bình |
+|---|---|---|
+| 4000 | 20 s (giống mẫu) | ~200 dây/s |
+| 4000 | 60 s | ~67 dây/s |
+| 4000 | 5 phút (video nền) | ~13 dây/s, thấy rõ từng dây |
+| 4000 | realtime (~1,5 s/dây) | ~1,7 giờ (dùng cho livestream/ASMR) |
+
+## 8. Overlay và âm thanh (tuỳ chọn)
+- Overlay: `Bước 1.234 / 4.000 · Đinh 87 → 143`, thanh tiến độ mảnh dưới đáy, tiêu đề đầu video, watermark góc. Tất cả bật/tắt, đổi font/màu.
+- Âm thanh: tiếng "tách" nhẹ mỗi lần móc đinh (random pitch ±10%); khi tốc độ cao gộp thành tiếng sột soạt liên tục; nhạc nền từ file người dùng; ghép bằng ffmpeg.
+
+## 9. Pipeline render và hiệu năng
+
+```
+init: load JSON → pins → timeline → cache static layers → mở ffmpeg pipe
+for f in frames:
+    t = f / fps
+    commit các dây mới vào thread_surface            (skia, incremental)
+    canvas = static_bg.copy()
+    draw thread_surface, pins_layer, active_thread, sheet, hand_shadow, hands, overlay
+    apply camera transform + post fx
+    ffmpeg.stdin.write(canvas.tobytes())             (RGBA → yuv420p bởi ffmpeg)
+close pipe → mux audio (nếu có)
+```
+- ffmpeg: `-f rawvideo -pix_fmt rgba -s 1080x1920 -r 30 -i - -c:v libx264 -preset veryfast -crf 19 -pix_fmt yuv420p -movflags +faststart`.
+- **Mục tiêu:** ≥ 15 frame/s render ở 1080×1920 (video 24 s ≤ 1 phút).
+- Chế độ `--preview`: 1/2 độ phân giải, 15 fps, không motion blur.
+- Đầu ra thêm: `--alpha` xuất ProRes 4444 / PNG sequence trong suốt chỉ gồm khung + chỉ (để chồng vào video khác); `--frames-only` PNG sequence; thumbnail = frame cuối.
+
+## 10. Preset cảnh
+| Preset | Mô tả |
+|---|---|
+| `topdown_wood_vertical` | Giống video mẫu: 9:16, bàn gỗ sáng, khung trắng vành kem, chỉ xanh đen, tờ giấy, hai tay |
+| `dark_studio` | Nền đen nhám, khung đen, chỉ trắng, đèn spot vignette mạnh |
+| `minimal_bg` | Không tay, không giấy, nền phẳng, chỉ dây hiện dần, cho video nền thuyết trình (16:9) |
+| `horizontal_wood` | 16:9, khung lệch phải, chừa chỗ chữ bên trái |
+
+## 11. Tiêu chí "hấp dẫn" để tự đánh giá
+- Trong 3 giây đầu người xem hiểu "đây là tranh làm từ chỉ" (dây đầu chậm + zoom vào đinh).
+- Khuôn mặt bắt đầu nhận ra được ở khoảng 30–40% thời lượng (đây là "hook"; có thể chỉnh profile tốc độ để đạt).
+- Không có frame nào tay "nhảy cóc" hoặc xoay lật bất thường.
+- Khung cuối sắc nét, giữ ≥ 2 s.

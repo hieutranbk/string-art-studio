@@ -1,0 +1,159 @@
+# 02. Kiến trúc hệ thống
+
+## 1. Tech stack
+
+| Mục | Lựa chọn | Ghi chú |
+|---|---|---|
+| Ngôn ngữ | Python 3.12 (64-bit) | Có wheel sẵn trên Windows cho mọi thư viện dưới đây |
+| Tính toán | `numpy`, `numba` | numba JIT cho vòng lặp greedy (nhanh 20–100 lần so với Python thuần) |
+| Xử lý ảnh | `opencv-python`, `Pillow`, `scikit-image` | Resize, CLAHE, phát hiện khuôn mặt (importance map), SSIM |
+| Vẽ chống răng cưa | `skia-python` | Vẽ line/arc/text/ảnh với AA, alpha blending, blur nhanh; fallback: `pycairo` |
+| Xuất video | `ffmpeg` (binary) qua pipe stdin, hoặc `imageio-ffmpeg` | Encode H.264 `yuv420p`, CRF 18–20, preset `veryfast` |
+| Cấu hình | `pydantic` v2 + `PyYAML` | Validate cấu hình, có default |
+| CLI | `typer` | `stringart generate …`, `stringart render …` |
+| UI (giai đoạn 3) | `gradio` | Upload ảnh, chỉnh tham số, xem preview, bấm Render |
+| PDF tờ hướng dẫn | `reportlab` | Bảng số thứ tự đinh như tờ giấy trong video mẫu |
+| Test | `pytest`, `pytest-benchmark` | |
+| Chất lượng code | `ruff`, `mypy` (tuỳ chọn) | |
+
+> Phương án thay thế (không chọn cho v1): web app TypeScript + Canvas/WebGL + WebCodecs. Ưu điểm là chạy hoàn toàn trên trình duyệt; nhược điểm là xuất video dài, chất lượng cao khó hơn và thuật toán chậm hơn. Có thể port sau khi thuật toán đã ổn định.
+
+## 2. Cấu trúc thư mục
+
+```
+stringart-studio/
+├─ pyproject.toml
+├─ README.md
+├─ docs/                      ← đặt bộ tài liệu kế hoạch này vào đây
+├─ configs/
+│  ├─ generator/
+│  │  ├─ default.yaml
+│  │  ├─ portrait_200.yaml
+│  │  └─ portrait_300.yaml
+│  └─ scene/
+│     ├─ topdown_wood_vertical.yaml     ← giống video mẫu (9:16)
+│     └─ topdown_dark_horizontal.yaml
+├─ assets/
+│  ├─ textures/      (wood_table.jpg, paper.jpg, board_rim.png …)
+│  ├─ hands/         (sprite tay theo tư thế + file JSON điểm neo)
+│  ├─ fonts/         (font số trên vành đinh)
+│  └─ audio/         (nhạc nền / tiếng "tách" khi móc chỉ, tuỳ chọn)
+├─ src/stringart/
+│  ├─ __init__.py
+│  ├─ cli.py
+│  ├─ config.py                 ← pydantic models (GeneratorConfig, SceneConfig, RenderConfig)
+│  ├─ geometry/
+│  │  ├─ pins.py                ← toạ độ đinh, quy ước đánh số
+│  │  └─ lines.py               ← rasterize dây cung (Xiaolin Wu), cache .npz
+│  ├─ generator/
+│  │  ├─ darkness.py            ← mô hình tối màu dùng chung (generator + renderer)
+│  │  ├─ preprocess.py          ← crop, grayscale, gamma, CLAHE, mask tròn, importance map
+│  │  ├─ greedy.py              ← thuật toán v1 (numba)
+│  │  ├─ linear.py              ← thuật toán v2 (LS / binary linear)
+│  │  ├─ metrics.py             ← MSE, SSIM trên ảnh blur
+│  │  └─ export.py              ← JSON, TXT, PNG preview, PDF
+│  ├─ render/
+│  │  ├─ canvas.py              ← lớp chỉ tích lũy (thread layer)
+│  │  ├─ scene.py               ← dựng cảnh: bàn, khung, đinh, số, giấy
+│  │  ├─ hand.py                ← hoạt ảnh bàn tay
+│  │  ├─ camera.py              ← zoom/pan/shake
+│  │  ├─ timeline.py            ← lập lịch: line nào ở frame nào, Draw Speed
+│  │  ├─ compositor.py          ← ghép các lớp thành frame
+│  │  └─ encoder.py             ← pipe frame sang ffmpeg
+│  └─ ui/
+│     └─ app.py                 ← Gradio
+├─ cache/                       ← precomputed lines (gitignore)
+├─ outputs/                     ← kết quả (gitignore)
+└─ tests/
+   ├─ test_pins.py
+   ├─ test_lines.py
+   ├─ test_greedy.py
+   ├─ test_timeline.py
+   └─ data/ (ảnh test nhỏ)
+```
+
+## 3. Luồng dữ liệu
+
+```
+ ảnh gốc ──► preprocess ──► target (float32, HxW, 0..1, mask tròn) + importance map
+                                   │
+ GeneratorConfig ──► pins + line cache ──► greedy / linear ──► sequence [p0, p1, …, pK]
+                                                                   │
+                                             export: .stringart.json, preview.png, guide.pdf
+                                                                   │
+ SceneConfig + RenderConfig(Draw Speed) ──► timeline ──► frame loop ──► ffmpeg ──► video.mp4
+                                                ▲
+                                 scene layers, hand animator, camera
+```
+
+## 4. Định dạng file kết quả: `*.stringart.json`
+
+```json
+{
+  "format": "stringart-sequence",
+  "version": 1,
+  "created_at": "2026-12-10T10:00:00+07:00",
+  "source_image": { "file": "portrait.jpg", "sha1": "…", "crop": [x, y, size] },
+  "board": {
+    "shape": "circle",
+    "diameter_mm": 500,
+    "num_pins": 200,
+    "pin_numbering": { "start_angle_deg": 270, "direction": "ccw", "first_index": 1 }
+  },
+  "thread": { "color": "#1d2433", "width_mm": 0.15, "opacity": 0.18, "background": "#f4f1ea" },
+  "algorithm": {
+    "name": "greedy", "version": "1.0",
+    "params": { "max_lines": 4000, "line_weight": 46, "min_distance": 15, "resolution": 600, "random_sample": 0, "seed": 42 }
+  },
+  "stats": { "num_lines": 3712, "thread_length_m": 1580.4, "mse": 0.031, "ssim": 0.41, "elapsed_s": 18.2 },
+  "sequence": [1, 87, 12, 143, 56]
+}
+```
+
+**Quy ước:**
+- `sequence` là danh sách đinh theo thứ tự đi chỉ; số đường = `len(sequence) - 1`.
+- Đánh số đinh mặc định: **bắt đầu từ 1 ở đáy khung, tăng ngược chiều kim đồng hồ** (khớp vành số trong video mẫu: 200/1 ở đáy, 50 bên phải, 100 ở đỉnh, 150 bên trái). Có thể cấu hình (`start_angle_deg`, `direction`, `first_index`) để khớp khung thật đang có.
+- Bên trong code luôn dùng index 0-based; chỉ chuyển 1-based khi export và hiển thị.
+- Xuất kèm `*.txt` (mỗi dòng một số) để tương thích với tool khác.
+
+## 5. File cấu hình mẫu
+
+### `configs/generator/default.yaml`
+```yaml
+num_pins: 200
+max_lines: 4000
+line_weight: 46          # 0..255 trên UI ⇔ thread_opacity = line_weight/255 ≈ 0.18
+min_distance: 15         # bỏ qua đinh cách đinh hiện tại < 15 vị trí
+resolution: 600          # cạnh ảnh làm việc (px) khi tối ưu
+recent_pins_window: 20   # không quay lại các đinh trong 20 bước gần nhất
+random_sample: 0         # 0 = xét tất cả đinh đích; >0 = lấy mẫu ngẫu nhiên
+stop_when_no_gain: true
+algorithm: greedy        # greedy | linear
+preprocess:
+  gamma: 1.0
+  clahe: true
+  invert: false          # true nếu chỉ trắng trên nền đen
+  face_importance: true  # tăng trọng số vùng mặt
+  importance_strength: 2.0
+seed: 42
+```
+
+### `configs/scene/topdown_wood_vertical.yaml` (rút gọn, xem đầy đủ ở 04)
+```yaml
+output: { width: 1080, height: 1920, fps: 30, crf: 19 }
+background: { type: texture, file: assets/textures/wood_table.jpg }
+board: { diameter_px: 900, center: [540, 1060], face_color: "#f7f5ef", rim_color: "#efe3c2", rim_width_px: 34 }
+pins: { style: brass_nail, radius_px: 3.2, labels_every: 5, highlight: { 1: red, 50: blue, 100: red, 150: blue } }
+thread: { color: "#1d2433", width_px: 0.9, opacity: 0.18 }
+sheet: { enabled: true, position: [30, 40], rotation_deg: -6, highlight_current_step: true }
+hands: { enabled: true, skin_tone: medium, second_hand_on_sheet: true }
+timing: { intro_s: 2.0, outro_s: 3.0, draw_speed: auto, target_duration_s: 24 }
+```
+
+## 6. Nguyên tắc thiết kế
+
+1. **Deterministic:** cùng ảnh + cấu hình + seed thì cùng kết quả (để test hồi quy).
+2. **Cache mọi thứ tốn kém:** line pixels theo `(num_pins, resolution)`; lớp nền tĩnh của cảnh.
+3. **Tách lớp render:** nền tĩnh, lớp chỉ tích lũy, đinh (vẽ đè lên chỉ), dây đang căng, tay và bóng, overlay. Chỉ lớp động mới vẽ lại mỗi frame.
+4. **Đơn vị vật lý trong cấu hình** (mm cho khung/chỉ), chuyển sang px ở một chỗ duy nhất.
+5. **CLI trước, UI sau:** mọi tính năng chạy được bằng CLI rồi mới gắn UI.

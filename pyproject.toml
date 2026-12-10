@@ -1,0 +1,47 @@
+[project]
+name = "stringart"
+version = "0.1.0"
+description = "Circular string art generator and making-of video simulator"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "numpy>=1.26",
+  "numba>=0.60",
+  "opencv-python>=4.9",
+  "Pillow>=10",
+  "scikit-image>=0.22",
+  "skia-python>=87.6",
+  "pydantic>=2.6",
+  "PyYAML>=6",
+  "typer>=0.12",
+  "imageio-ffmpeg>=0.5",
+  "reportlab>=4",
+  "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+ui = ["gradio>=4"]
+dev = ["pytest>=8", "pytest-benchmark>=4", "ruff>=0.6", "mypy>=1.10"]
+extra = ["rembg", "mediapipe", "scipy>=1.12"]
+
+[project.scripts]
+stringart = "stringart.cli:app"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "NPY"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: tests that render video or run long optimizations"]
