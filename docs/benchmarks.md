@@ -15,6 +15,7 @@ Máy: Intel Core i7/i9 thế hệ 13–14 (Raptor Lake, family 6 model 183), 20 
 
 | Ngày | Commit | Hạng mục | Kết quả | Ghi chú |
 |---|---|---|---|---|
+| 2026-12-10 | (task 2.3) | `ThreadCanvas` Tesla 300 đinh / 5500 dây, R=600 | frame cuối vs preview cùng kích thước: **MSE 1,9e-5** (yêu cầu < 1e-3); video 6 s: 109 fps (1080×1920), 89 fps (1920×1080); commit 0,6 ms/frame, ghép 5–7 ms/frame | ghép numpy ban đầu 76 ms/frame (12 fps) → kernel numba song song |
 | 2026-12-10 | (task 2.2+) | `procedural_wood` 6 kiểu, 1080×1920 | 95–130 ms mỗi kiểu | rustic_barn chậm nhất (thêm nhiễu hạt) |
 | 2026-12-10 | (task 2.2) | `render_static_layers` (nền + bóng + khung + vành số + đinh) | topdown_wood_vertical 1080×1920, 300 đinh: 290 ms (vân gỗ thủ tục); minimal_bg 1920×1080: 200 ms; lấy từ cache ~0,1 ms | render một lần mỗi video |
 | 2026-12-10 | (task 2.1) | `VideoEncoder` 1080×1920, libx264 veryfast CRF 19, BT.709 | màu đơn 3 s: 0,65 s (138 fps), 9 KB; dây vẽ dần 90 frame: 0,64 s (140 fps), 4 MB | ffmpeg 9.0.2 (imageio-ffmpeg); mục tiêu cả pipeline ≥ 15 fps |

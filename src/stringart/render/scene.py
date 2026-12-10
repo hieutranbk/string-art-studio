@@ -23,7 +23,8 @@ import skia
 from PIL import Image
 
 from stringart.config import PinNumbering, SceneConfig
-from stringart.geometry.pins import pin_angles, pin_positions
+from stringart.generator.preprocess import PIN_MARGIN_PX
+from stringart.geometry.pins import pin_angles, pin_positions, pin_positions_for_image
 
 LABEL_FONT_FAMILIES = ("Bahnschrift", "Roboto Condensed", "Arial Narrow", "Arial", "DejaVu Sans")
 NAIL_COLORS = {
@@ -93,6 +94,8 @@ class SceneGeometry:
     pin_circle_radius: float
     pins_xy: np.ndarray  # (N, 2) float64, 0-based pin order
     angles: np.ndarray  # (N,) radians, math convention
+    thread_box: tuple[int, int, int] | None = None  # (x0, y0, S): square thread layer, preview-aligned
+    resolution: int | None = None  # generator R the box is aligned to
 
     @property
     def thread_diameter_px(self) -> float:
@@ -100,15 +103,38 @@ class SceneGeometry:
         return 2.0 * self.pin_circle_radius
 
 
-def scene_geometry(cfg: SceneConfig, num_pins: int, numbering: PinNumbering) -> SceneGeometry:
-    """Board radii and pin coordinates for a scene."""
+def preview_box_size(pin_radius: float, resolution: int) -> int:
+    """Side S of a generator preview whose pin circle (radius S/2 - S/R) is closest to `pin_radius`."""
+    return max(4, int(round(2.0 * pin_radius / (1.0 - 2.0 * PIN_MARGIN_PX / resolution))))
+
+
+def scene_geometry(
+    cfg: SceneConfig, num_pins: int, numbering: PinNumbering, resolution: int | None = None
+) -> SceneGeometry:
+    """Board radii and pin coordinates for a scene.
+
+    With `resolution` (the generator's R), the thread area is an integer-aligned S x S box and the pins
+    are exactly where `export.render_preview(size=S)` puts them (shifted by the box origin), so the video
+    thread layer reproduces the preview pixel for pixel (docs/04 §3.1). The board is centered on the box
+    (shift < 0.5 px from `board.center`).
+    """
     outer = cfg.board.diameter_px / 2.0
     rim_inner = outer - cfg.board.rim_width_px
-    r_pins = rim_inner - cfg.pins.inset_px
-    center = (float(cfg.board.center[0]), float(cfg.board.center[1]))
-    xy = pin_positions(num_pins, center, r_pins, numbering.start_angle_deg, numbering.direction)
+    r_target = rim_inner - cfg.pins.inset_px
     ang = pin_angles(num_pins, numbering.start_angle_deg, numbering.direction)
-    return SceneGeometry(center, outer, rim_inner, r_pins, xy, ang)
+    cx, cy = float(cfg.board.center[0]), float(cfg.board.center[1])
+    if resolution is None:
+        xy = pin_positions(num_pins, (cx, cy), r_target, numbering.start_angle_deg, numbering.direction)
+        return SceneGeometry((cx, cy), outer, rim_inner, r_target, xy, ang)
+    size = preview_box_size(r_target, resolution)
+    x0 = int(round(cx - (size - 1) / 2.0))
+    y0 = int(round(cy - (size - 1) / 2.0))
+    margin = PIN_MARGIN_PX * (size / resolution)  # same expression as export.render_preview
+    local = pin_positions_for_image(num_pins, size, numbering, margin=margin)
+    xy = local + np.array([x0, y0], dtype=np.float64)
+    center = (x0 + (size - 1) / 2.0, y0 + (size - 1) / 2.0)
+    r_pins = size / 2.0 - margin
+    return SceneGeometry(center, outer, rim_inner, r_pins, xy, ang, (x0, y0, size), int(resolution))
 
 
 # ---------------------------------------------------------------- layer 1: table
@@ -403,10 +429,12 @@ class StaticLayers:
         return alpha_over(out, self.pins)
 
 
-def render_static_layers(cfg: SceneConfig, num_pins: int, numbering: PinNumbering) -> StaticLayers:
-    """Render layers 1-4 and 6 (uncached)."""
+def render_static_layers(
+    cfg: SceneConfig, num_pins: int, numbering: PinNumbering, resolution: int | None = None
+) -> StaticLayers:
+    """Render layers 1-4 and 6 (uncached). Pass the generator R to align pins with its preview."""
     w, h = cfg.output.width, cfg.output.height
-    geo = scene_geometry(cfg, num_pins, numbering)
+    geo = scene_geometry(cfg, num_pins, numbering, resolution)
 
     surf = _surface(w, h)
     canvas = surf.getCanvas()
@@ -428,12 +456,22 @@ def render_static_layers(cfg: SceneConfig, num_pins: int, numbering: PinNumberin
 
 
 @lru_cache(maxsize=4)
-def _cached(cfg_json: str, num_pins: int, numbering_json: str) -> StaticLayers:
+def _cached(cfg_json: str, num_pins: int, numbering_json: str, resolution: int | None) -> StaticLayers:
     return render_static_layers(
-        SceneConfig.model_validate_json(cfg_json), num_pins, PinNumbering.model_validate_json(numbering_json)
+        SceneConfig.model_validate_json(cfg_json),
+        num_pins,
+        PinNumbering.model_validate_json(numbering_json),
+        resolution,
     )
 
 
-def build_static_layers(cfg: SceneConfig, num_pins: int, numbering: PinNumbering) -> StaticLayers:
-    """Static layers, cached in memory per (scene config, pin count, numbering). Arrays are read-only."""
-    return _cached(cfg.model_dump_json(), int(num_pins), numbering.model_dump_json())
+def build_static_layers(
+    cfg: SceneConfig, num_pins: int, numbering: PinNumbering, resolution: int | None = None
+) -> StaticLayers:
+    """Static layers, cached in memory per (scene config, pins, numbering, R). Arrays are read-only."""
+    return _cached(
+        cfg.model_dump_json(),
+        int(num_pins),
+        numbering.model_dump_json(),
+        None if resolution is None else int(resolution),
+    )

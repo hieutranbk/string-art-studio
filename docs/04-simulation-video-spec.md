@@ -42,7 +42,12 @@ Thuật toán dùng opacity `α` ở độ phân giải `R_alg`. Khung trong vid
 nếu α_render > 1:  width_px = α_render, alpha = 1     (dây dày hơn 1px)
 ngược lại:         width_px = 1.0,      alpha = α_render
 ```
-Vẽ bằng skia với antialias, blend `SrcOver` màu chỉ (đúng mô hình nhân ở 03 §3).
+~~Vẽ bằng skia với antialias, blend `SrcOver`~~ **Cài đặt (task 2.3, `render/canvas.py`): lớp chỉ dùng chính bộ rasterize và mô hình tối màu của Generator** (`geometry.lines.chord` + `darkness.apply_coverage`, numba) thay vì nét vẽ skia. Lý do: skia khử răng cưa khác Xiaolin Wu và blend trong miền sRGB, không thể khớp preview tới MSE < 1e-3; CLAUDE.md cũng yêu cầu một mô hình tối màu duy nhất.
+- Vùng chỉ là ô vuông S×S đặt tại toạ độ nguyên; `scene_geometry(..., resolution=R)` đặt đinh **đúng vị trí `render_preview(size=S)`** (vòng đinh bán kính `S/2 − S/R` ≈ `rim_inner − inset`), tâm khung lệch < 0,5 px so với `board.center`. Vì vậy `P = S − 2S/R` và `α_render = α · S / R` (tương đương công thức trên).
+- Thêm dây tăng dần (`commit_to(k)`, chỉ thêm, không bớt), cùng thứ tự phép nhân với `render_brightness` nên **trùng bit**. Màu: `lin = face_lin·B + thread_lin·(1 − B)` với `face_lin` là pixel mặt khung của cảnh (có noise), mã hoá sRGB bằng LUT 16-bit (sai ≤ 1 mức); pixel không có chỉ giữ nguyên.
+- `α_render > 1` (chỉ dày hơn 1 px) chưa hỗ trợ: cảnh báo và kẹp coverage.
+- Các chi tiết §3.2 (điểm tiếp tuyến, biến thiên, dây rung, task 2.6) sẽ làm frame khác preview; test khớp preview chạy với các tuỳ chọn đó tắt.
+- Đo được: frame cuối vs preview MSE ≈ 1,9e-5; ghép frame 5–7 ms, cả pipeline ~90–110 fps ở 1080p.
 **Test bắt buộc:** frame cuối (bỏ tay và overlay) so với preview cùng kích thước có MSE < 1e-3.
 
 ### 3.2 Chi tiết tạo cảm giác thật
