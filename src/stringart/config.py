@@ -223,7 +223,7 @@ class BoardSceneConfig(_Strict):
     rim_width_px: float = Field(34.0, ge=0)
     shadow: bool = True
     shadow_blur_px: float = Field(25.0, ge=0)
-    shadow_offset_px: tuple[float, float] = (0.0, 8.0)
+    shadow_offset_px: tuple[float, float] = (5.0, 8.0)  # light from the upper left (pins, hand)
     shadow_opacity: float = Field(0.3, ge=0, le=1)
 
 

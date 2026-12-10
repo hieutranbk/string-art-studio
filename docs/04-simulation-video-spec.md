@@ -21,7 +21,7 @@
 | 6 | Đinh | tĩnh | Đầu đinh đồng/bạc: gradient tròn + điểm sáng + bóng nhỏ; vẽ **trên** lớp chỉ |
 | 7 | Dây đang căng | động | Đoạn từ điểm tiếp xúc đinh vừa móc tới đầu ngón tay (§5.6) |
 | 8 | *(bỏ)* | | Trước đây là tờ hướng dẫn; đã bỏ (§5). Giữ số thứ tự để không đổi số các lớp sau |
-| 9 | Bóng tay | động | Alpha của sprite tay chuyển đen, blur 10–14px (tăng theo độ cao tay), offset theo hướng sáng, opacity 0.3–0.4 |
+| 9 | Bóng tay | động | Alpha của sprite tay chuyển đen, blur 10–14px (tăng theo độ cao tay), offset theo hướng sáng, opacity 0.3–0.4; vẽ sau camera (§5.7) |
 | 10 | Tay người thợ | động | Đoạn chỉ tự do ra cuộn (dưới) + tay đi chỉ (+ tay giữ chỉ, tuỳ chọn) |
 | 11 | Overlay | động | Bộ đếm bước, thanh tiến độ, tiêu đề, watermark (bật/tắt) |
 | 12 | Hậu kỳ | toàn frame | Camera transform, vignette, grain, LUT màu ấm nhẹ |
@@ -260,12 +260,30 @@ Cài đặt (task 3.4):
 - **`render_video`** khi `hands.enabled`:
   - `ThreadCanvas.render_frame` không vẽ dây đang kéo dọc dây cung nữa (vẫn rung dây mới).
   - Thứ tự vẽ mỗi frame (`draw_hand_layers`): chỉ tự do → dây căng → tay. Sau đó mới tới camera và hậu kỳ. Tạm thời tay vẽ trong không gian 1×, trước camera.
-  - Ảnh tĩnh độ phân giải cao cho intro bị tắt khi có tay, vì ảnh đó không chứa tay; intro tạm thời mềm hơn. Task 3.6 sẽ chuyển tay ra sau camera và bật lại.
+  - *(Đến task 3.6)* ảnh tĩnh độ phân giải cao cho intro bị tắt khi có tay. Từ task 3.6, tay vẽ sau camera nên ảnh nét được bật lại.
   - Đo được: Tesla 5500 dây, preset `topdown_wood_vertical`, 720 frame trong 19,6 s (37 fps, gồm camera và hậu kỳ).
 
 ### 5.7 Bóng tay và vẽ trong không gian output
 - **Bóng (lớp 9):** alpha của sprite chuyển thành màu đen, blur 10–14 px (tăng theo `h`), offset cùng hướng sáng với bóng khung (§2 lớp 2), opacity 0,3–0,4. Bóng đổ lên cả mặt khung lẫn bàn.
 - Tay, bóng và chỉ tự do được vẽ **sau camera warp**, trực tiếp trong không gian output, bằng ma trận camera ghép với transform của sprite. Nhờ vậy tay vẫn nét khi intro zoom 2,5× (sprite gốc có độ phân giải cao hơn nhiều so với kích thước hiển thị). Hậu kỳ (lớp 12) áp sau cùng.
+
+Cài đặt (task 3.6):
+- **Thứ tự mỗi frame trong `render_video`:**
+  1. Lớp tĩnh + lớp chỉ (1×).
+  2. `camera.apply`. Ảnh tĩnh độ phân giải cao cho intro được bật lại cả khi có tay.
+  3. `draw_hand_layers(shown, …, camera)` trên ảnh output: chỉ tự do → dây căng → bóng tay → tay.
+  4. Hậu kỳ.
+- **Dây trong không gian output:** điểm nhân ma trận camera `C = CameraRig.matrix(view(t))`; độ đậm × zoom (tối đa 1), vì sợi chỉ phóng to thì dày hơn một pixel.
+- **Sprite hai mức chi tiết:** mức 0 = cỡ khung (1×); mức 1 = `intro_zoom` × khung (`HandAnimator(detail=…)`). Mức 1 dùng khi zoom ≥ 1,25 (`HIRES_MIN_ZOOM`, cùng ngưỡng với ảnh tĩnh). Vị trí đặt tay luôn tính theo pixel mức 0, rồi đổi sang mức 1 bằng phép co giãn quanh tâm pixel.
+  - Một bộ sprite lớn duy nhất thì khi thu nhỏ ở zoom 1 sẽ răng cưa, nên cần hai mức.
+  - Đo được: phương sai Laplacian của vùng tay khi zoom 2,5× cao hơn > 1,3× so với phóng mức 0.
+  - Sprite gốc rộng ~240 px; mức 1 ở 1080p cần ~340 px, nên phóng nhẹ ~1,4×.
+- **Bóng (`HandRig.draw(..., shadow=ShadowSpec)`):**
+  - Lấy alpha của tay đã warp và trộn (gồm crossfade và các mẫu motion blur), thu ½ (`INTER_AREA`), Gaussian σ/2, rồi phóng lại và dịch trong cùng một warp.
+  - Làm tối `RGB × (1 − opacity·mask)` bằng kernel numba, trước khi ghép tay. Vùng xử lý được nới thêm `|offset| + 3σ`.
+  - `HandAnimator.shadow_spec(h, C, zoom)`: offset = `shadow.offset × (0,5 + h)` qua phần tuyến tính của `C`; σ = `blur_px × (1 + 0,5h) × zoom / 2`; opacity = `shadow.opacity ×` độ mờ của tay (fade).
+- **Hướng sáng:** `board.shadow_offset_px` mặc định đổi từ (0, 8) thành (5, 8), cùng hướng sáng trên-trái với đinh, sprite tay và bóng tay (8, 12). Test kiểm tra bóng tay và bóng khung trong các preset lệch nhau < 10°.
+- **Đo được:** Tesla 5500 dây, `topdown_wood_vertical`: 720 frame trong 16,9 s (43 fps, trước khi có bóng là 52 fps).
 
 ### 5.8 Cấu hình (`hands:` trong scene)
 ```yaml

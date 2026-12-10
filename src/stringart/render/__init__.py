@@ -95,20 +95,40 @@ def unsupported_features(cfg: SceneConfig) -> list[str]:
     return notes
 
 
-def draw_hand_layers(frame, canvas, hands, scene: SceneConfig, t: float) -> None:  # noqa: ANN001
-    """Layers 7 and 10 with the hand (docs/04 §5.6): free thread to the spool, taut thread from the
-    last hooked pin to the fingertip, then the (motion-blurred) hand on top, in place on RGBA."""
+def draw_hand_layers(  # noqa: PLR0913
+    frame,  # noqa: ANN001
+    canvas,  # noqa: ANN001
+    hands,  # noqa: ANN001
+    scene: SceneConfig,
+    t: float,
+    camera=None,  # noqa: ANN001
+) -> None:
+    """Layers 7, 9, 10 with the hand (docs/04 §5.6-5.7), drawn on the camera's output frame (in place):
+    free thread to the spool, taut thread from the last hooked pin to the fingertip, the hand's soft
+    shadow, then the (motion-blurred) hand. Threads and sprites go through the camera matrix, so they
+    stay sharp while the camera zooms (the hand uses its high-detail sprites)."""
+    import numpy as np
+
     from stringart.render.hand import FREE_OPACITY, free_thread_points
 
     samples = hands.samples(t, 1.0 / scene.output.fps)
     st, pl = samples[-1]
+    cam, zoom = None, 1.0
+    if camera is not None and camera.enabled:
+        view = camera.view(t)
+        cam, zoom = camera.matrix(view, camera.frame_center), float(view.zoom)
+
+    def out(pts):  # noqa: ANN001, ANN202
+        pts = np.asarray(pts, dtype=np.float64)
+        return pts if cam is None else pts @ cam[:, :2].T + cam[:, 2]
+
     if scene.thread.free_end_to_spool:
         slack = 1.0 - hands.rig.reach(pl.side, pl.thread_exit)
         free = free_thread_points(pl.thread_exit, scene.hands.spool_anchor, slack)
-        canvas.draw_strand(frame, free, canvas.alpha * FREE_OPACITY)
+        canvas.draw_strand(frame, out(free), min(canvas.alpha * FREE_OPACITY * zoom, 1.0))
     taut = canvas.taut_path(st.line, st.xy, wrapping=st.phase == "wrap")
-    canvas.draw_strand(frame, taut, canvas.line_alpha(st.line))
-    hands.render_samples(frame, samples)
+    canvas.draw_strand(frame, out(taut), min(canvas.line_alpha(st.line) * zoom, 1.0))
+    hands.render_samples(frame, samples, cam, zoom)
 
 
 def render_video(
@@ -171,11 +191,10 @@ def render_video(
             seq,
             timeline.line_start,
             timeline.line_end,
+            detail=scene.camera.intro_zoom if camera.enabled else 1.0,
         )
     zoom = scene.camera.intro_zoom
-    # the hi-res intro source is a still without the hand: only usable without hands until the hand is
-    # drawn after the camera warp (task 3.6)
-    if camera.enabled and zoom > 1 and timeline.intro_s > 0 and hands is None:
+    if camera.enabled and zoom > 1 and timeline.intro_s > 0:
         # sharp close-up: the static scene (no thread yet during the intro) rendered at zoom x
         hires = build_static_layers(scale_scene(scene, zoom), n_pins, numbering, resolution)
         camera.set_hires_source(hires.compose(), zoom)
@@ -198,9 +217,9 @@ def render_video(
                 timeline.line_end,
                 timeline.line_durations,
             )
-            if hands is not None:
-                draw_hand_layers(frame, canvas, hands, scene, t)
             shown = camera.apply(frame, t, shown_buf) if camera.enabled else frame
+            if hands is not None:  # after the camera: sharp hand and threads at any zoom
+                draw_hand_layers(shown, canvas, hands, scene, t, camera)
             post.apply(shown, f)
             enc.write(shown)
             if progress is not None:

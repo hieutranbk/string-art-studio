@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from stringart.config import HandsConfig, HandStyleConfig
 from stringart.generator.darkness import hex_to_linear_rgb, linear_to_srgb, srgb_to_linear
+from stringart.render.camera import HIRES_MIN_ZOOM
 from stringart.render.scene import SceneGeometry
 
 REQUIRED_POSES = ("pinch", "pinch_reach", "wrap_a", "wrap_b", "tug", "rest")
@@ -425,6 +426,36 @@ def _over_into(dst: np.ndarray, src: np.ndarray, opacity: float) -> None:
                 dst[y, x, c] = np.uint8(v + 0.5)
 
 
+@njit(cache=True, parallel=True)
+def _shadow_into(dst: np.ndarray, shadow: np.ndarray, strength: float) -> None:
+    """dst RGB *= 1 - strength * shadow / 255 (soft drop shadow, in place)."""
+    h, w = dst.shape[0], dst.shape[1]
+    for y in prange(h):
+        for x in range(w):
+            s = shadow[y, x]
+            if s == 0:
+                continue
+            f = 1.0 - strength * s / 255.0
+            for c in range(3):
+                dst[y, x, c] = np.uint8(dst[y, x, c] * f + 0.5)
+
+
+@dataclass(frozen=True)
+class ShadowSpec:
+    """Drop shadow of the hand in output pixels (docs/04 §5.7)."""
+
+    offset: tuple[float, float]
+    sigma: float
+    opacity: float
+
+
+def compose_affine(outer: np.ndarray, inner: np.ndarray) -> np.ndarray:
+    """2x3 affine outer o inner (apply inner first)."""
+    o = np.vstack([outer, [0.0, 0.0, 1.0]])
+    i = np.vstack([inner, [0.0, 0.0, 1.0]])
+    return (o @ i)[:2]
+
+
 class HandRig:
     """Places the craftsman hand: shoulder anchor, rotation about the fingertip, size (docs/04 §5.3)."""
 
@@ -436,10 +467,11 @@ class HandRig:
         sprites: HandSpriteSet | None = None,
         detail: float = 1.0,
     ) -> None:
+        """`detail` > 1 adds a second, sharper sprite level used while the camera zooms in (>= 1.25x)."""
         self.cfg = cfg
         self.geometry = geometry
         self.w, self.h = frame_size
-        self.detail = float(detail)
+        self.detail = max(float(detail), 1.0)
         self.sprites = sprites if sprites is not None else load_hand_set(cfg.sprites_dir / cfg.model)
         sides = {"left", "right"} if cfg.switch_hands else {cfg.handedness}
         missing = sorted(s for s in sides if s not in cfg.shoulder_anchors)
@@ -452,7 +484,7 @@ class HandRig:
         self._reaching = {"left": False, "right": False}
         self._sets: dict[str, HandSpriteSet] = {"right": self.sprites}
         self._styled: dict[str, dict[str, np.ndarray]] = {}
-        self._prepared: dict[tuple[str, str], PreparedSprite] = {}
+        self._prepared: dict[tuple[str, str, int], PreparedSprite] = {}
         pins = np.asarray(geometry.pins_xy, float)
         self._reach_range: dict[str, tuple[float, float]] = {}
         for side, (sx, sy) in cfg.shoulder_anchors.items():
@@ -461,9 +493,10 @@ class HandRig:
 
     # ------------------------------------------------------------ sprites
 
-    def sprite(self, side: str, pose: str) -> PreparedSprite:
-        """Styled pose for a hand, pre-scaled to the frame (x detail), cached."""
-        key = (side, pose)
+    def sprite(self, side: str, pose: str, level: int = 0) -> PreparedSprite:
+        """Styled pose pre-scaled to the frame (level 0) or to `detail` x the frame (level 1), cached.
+        Placements are always expressed in level-0 sprite pixels."""
+        key = (side, pose, level)
         if key not in self._prepared:
             if side not in self._sets:
                 self._sets[side] = self.sprites.left() if side == "left" else self.sprites
@@ -471,7 +504,7 @@ class HandRig:
                 self._styled[side] = self._sets[side].styled(self.cfg.style)
             src = self._styled[side][pose]
             meta = self._sets[side].poses[pose]
-            k = self.base_scale * self.detail
+            k = self.base_scale * (self.detail if level else 1.0)
             nw, nh = max(1, int(round(src.shape[1] * k))), max(1, int(round(src.shape[0] * k)))
             interp = cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR
             img = cv2.resize(src, (nw, nh), interpolation=interp)
@@ -489,7 +522,7 @@ class HandRig:
                 wrist=sc(meta.wrist),
                 arm_exit=ex,
                 arm_direction_deg=float(np.degrees(np.arctan2(ex[1] - tip[1], ex[0] - tip[0]))),
-                scale=1.0 / self.detail,
+                scale=1.0,
             )
         return self._prepared[key]
 
@@ -593,6 +626,22 @@ class HandRig:
 
     # ------------------------------------------------------------ drawing
 
+    def _level_matrix(
+        self, placement: HandPlacement, level: int, camera: np.ndarray | None
+    ) -> tuple[np.ndarray, PreparedSprite]:
+        """Affine level-`level` sprite px -> output px (camera o placement o level rescale)."""
+        spr = self.sprite(placement.side, placement.pose, level)
+        m = placement.matrix
+        if level:
+            base = self.sprite(placement.side, placement.pose, 0)
+            rx = base.image.shape[1] / spr.image.shape[1]
+            ry = base.image.shape[0] / spr.image.shape[0]
+            down = np.array([[rx, 0.0, 0.5 * rx - 0.5], [0.0, ry, 0.5 * ry - 0.5]])
+            m = compose_affine(m, down)
+        if camera is not None:
+            m = compose_affine(camera, m)
+        return m, spr
+
     def _roi(self, m: np.ndarray, spr: PreparedSprite) -> tuple[int, int, int, int] | None:
         h, w = spr.image.shape[:2]
         corners = [apply_affine(m, p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
@@ -604,53 +653,80 @@ class HandRig:
         x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, self.w), min(y1, self.h)
         return None if x0 >= x1 or y0 >= y1 else (x0, y0, x1, y1)
 
-    def render_blend(
-        self, frame: np.ndarray, layers: list[tuple[HandPlacement, float]], opacity: float = 1.0
+    def draw(
+        self,
+        frame: np.ndarray,
+        layers: list[tuple[HandPlacement, float]],
+        opacity: float = 1.0,
+        camera: np.ndarray | None = None,
+        zoom: float = 1.0,
+        shadow: ShadowSpec | None = None,
     ) -> None:
-        """Cross-fade several placements (weights sum to 1): blend the warped sprites, composite once."""
+        """Draw the hand over `frame` (opaque uint8 RGBA, in place).
+
+        `layers` are placements cross-faded / motion-blurred with weights summing to 1 (the warped
+        sprites are averaged, then composited once). `camera` (2x3, world -> output) draws in output
+        space after the camera warp, with the sharper sprite level while `zoom` >= 1.25. The arm is
+        extended past the sprite's bottom edge by repeating its last row, so it reaches the frame
+        border. `shadow`: soft drop shadow from the blended alpha, under the hand."""
         layers = [(p, w) for p, w in layers if w > 1e-4]
-        if len(layers) == 1:
-            self.render(frame, layers[0][0], opacity)
+        if not layers or opacity <= 0:
             return
-        rois = [self._roi(p.matrix, self.sprite(p.side, p.pose)) for p, _ in layers]
-        rois = [r for r in rois if r is not None]
+        level = 1 if (self.detail > 1.0 and zoom >= HIRES_MIN_ZOOM) else 0
+        warps = [(*self._level_matrix(p, level, camera), w) for p, w in layers]
+        rois = [r for r in (self._roi(m, spr) for m, spr, _ in warps) if r is not None]
         if not rois:
             return
         x0, y0 = min(r[0] for r in rois), min(r[1] for r in rois)
         x1, y1 = max(r[2] for r in rois), max(r[3] for r in rois)
+        if shadow is not None:  # room for the shifted, blurred shadow
+            pad = int(np.ceil(np.hypot(*shadow.offset) + 3 * shadow.sigma)) + 2
+            x0, y0 = max(x0 - pad, 0), max(y0 - pad, 0)
+            x1, y1 = min(x1 + pad, self.w), min(y1 + pad, self.h)
         acc: np.ndarray | None = None
         total = 0.0
-        for p, w in layers:
-            m = p.matrix.copy()
-            m[:, 2] -= (x0, y0)
-            img = self.sprite(p.side, p.pose).image
+        for m, spr, w in warps:
+            mm = m.copy()
+            mm[:, 2] -= (x0, y0)
             warped = cv2.warpAffine(
-                img, m, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+                spr.image, mm, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
             )
             if acc is None:
                 acc, total = warped, w
             else:  # running weighted mean, uint8 SIMD
                 acc = cv2.addWeighted(acc, total / (total + w), warped, w / (total + w), 0.0)
                 total += w
-        if acc is not None and opacity > 0:
-            _over_into(frame[y0:y1, x0:x1], acc, float(min(opacity, 1.0)))
+        if acc is None:
+            return
+        roi = frame[y0:y1, x0:x1]
+        if shadow is not None and shadow.opacity > 0:
+            _shadow_into(roi, self._shadow_mask(acc[..., 3], shadow), float(min(shadow.opacity, 1.0)))
+        _over_into(roi, acc, float(min(opacity, 1.0)))
+
+    @staticmethod
+    def _shadow_mask(alpha: np.ndarray, shadow: ShadowSpec) -> np.ndarray:
+        """Blurred, shifted alpha (uint8): blur at 1/SHADOW_BLUR_DOWNSCALE resolution, then upsample and
+        shift in one warp."""
+        h, w = alpha.shape
+        f = SHADOW_BLUR_DOWNSCALE
+        small = cv2.resize(alpha, (max(1, w // f), max(1, h // f)), interpolation=cv2.INTER_AREA)
+        if shadow.sigma > 0.3:
+            small = cv2.GaussianBlur(small, (0, 0), shadow.sigma / f)
+        sx, sy = w / small.shape[1], h / small.shape[0]
+        m = np.array(
+            [[sx, 0.0, 0.5 * sx - 0.5 + shadow.offset[0]], [0.0, sy, 0.5 * sy - 0.5 + shadow.offset[1]]]
+        )
+        return cv2.warpAffine(small, m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+    def render_blend(
+        self, frame: np.ndarray, layers: list[tuple[HandPlacement, float]], opacity: float = 1.0
+    ) -> None:
+        """Cross-fade several placements (no camera, no shadow)."""
+        self.draw(frame, layers, opacity)
 
     def render(self, frame: np.ndarray, placement: HandPlacement, opacity: float = 1.0) -> None:
-        """Draw the hand over `frame` (opaque uint8 RGBA, in place).
-
-        The arm is extended past the sprite's bottom edge by repeating its last row, so it always
-        reaches the frame border."""
-        spr = self.sprite(placement.side, placement.pose)
-        roi = self._roi(placement.matrix, spr)
-        if roi is None or opacity <= 0:
-            return
-        x0, y0, x1, y1 = roi
-        m = placement.matrix.copy()
-        m[:, 2] -= (x0, y0)
-        warped = cv2.warpAffine(
-            spr.image, m, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
-        )
-        _over_into(frame[y0:y1, x0:x1], warped, float(min(opacity, 1.0)))
+        """Draw one placement over `frame` (no camera, no shadow)."""
+        self.draw(frame, [(placement, 1.0)], opacity)
 
 
 # ============================================================================ gesture (task 3.3)
@@ -686,6 +762,9 @@ FAST_HEIGHT = 0.3
 SHUTTER = 0.5  # motion blur: fraction of the frame interval
 BLUR_STEP_PX = 4.0  # one sub-frame sample per this much fingertip travel
 FADE_LPS = (60.0, 100.0)  # fast_mode: fade -> opacity 1 .. 0 between these lines per second
+SHADOW_BASE = 0.5  # shadow offset factor at height 0 (x shadow.offset), + height
+SHADOW_BLUR_LIFT = 0.5  # blur grows by this fraction at height 1
+SHADOW_BLUR_DOWNSCALE = 2  # the shadow is blurred at 1/2 resolution (speed)
 
 
 def _hermite(p0: float, v0: float, p1: float, v1: float, dur: float, t: float) -> tuple[float, float]:
@@ -991,9 +1070,10 @@ class HandAnimator:
         line_start: np.ndarray,
         line_end: np.ndarray,
         sprites: HandSpriteSet | None = None,
+        detail: float = 1.0,
     ) -> None:
         self.cfg = cfg
-        self.rig = HandRig(cfg, geometry, frame_size, sprites=sprites)
+        self.rig = HandRig(cfg, geometry, frame_size, sprites=sprites, detail=detail)
 
         def carry_pose(xy: tuple[float, float]) -> str:
             reach = self.rig.reach(self.rig.selector.side, xy)
@@ -1132,21 +1212,56 @@ class HandAnimator:
 
     # ------------------------------------------------------------ drawing
 
-    def render(self, frame: np.ndarray, st: HandState, pl: HandPlacement) -> None:
-        """Draw a placed hand (with its pose cross-fade) over `frame` (opaque uint8 RGBA, in place)."""
-        if st.prev_pose is not None and st.blend < 1.0:
-            prev = self.rig.with_pose(pl, st.prev_pose)
-            self.rig.render_blend(frame, [(prev, 1.0 - st.blend), (pl, st.blend)], self._opacity)
-        else:
-            self.rig.render(frame, pl, self._opacity)
+    def shadow_spec(
+        self, height: float, camera: np.ndarray | None = None, zoom: float = 1.0
+    ) -> ShadowSpec | None:
+        """Drop shadow for a hand at `height` (docs/04 §5.7): offset (0.5 + h) x shadow.offset in the
+        light direction, blur (1 + 0.5 h) x shadow.blur_px, both carried through the camera."""
+        sh = self.cfg.shadow
+        if sh.opacity <= 0:
+            return None
+        h = float(np.clip(height, 0.0, 1.0))
+        off = np.asarray(sh.offset, float) * (SHADOW_BASE + h)
+        if camera is not None:
+            off = camera[:, :2] @ off
+        sigma = sh.blur_px * (1.0 + SHADOW_BLUR_LIFT * h) * zoom / 2.0
+        return ShadowSpec((float(off[0]), float(off[1])), float(sigma), sh.opacity * self._opacity)
 
-    def render_samples(self, frame: np.ndarray, samples: list[tuple[HandState, HandPlacement]]) -> None:
+    def render(
+        self,
+        frame: np.ndarray,
+        st: HandState,
+        pl: HandPlacement,
+        camera: np.ndarray | None = None,
+        zoom: float = 1.0,
+    ) -> None:
+        """Draw a placed hand (pose cross-fade, shadow) over `frame` (opaque uint8 RGBA, in place)."""
+        layers = [(pl, 1.0)]
+        if st.prev_pose is not None and st.blend < 1.0:
+            layers = [(self.rig.with_pose(pl, st.prev_pose), 1.0 - st.blend), (pl, st.blend)]
+        self.rig.draw(frame, layers, self._opacity, camera, zoom, self.shadow_spec(st.height, camera, zoom))
+
+    def render_samples(
+        self,
+        frame: np.ndarray,
+        samples: list[tuple[HandState, HandPlacement]],
+        camera: np.ndarray | None = None,
+        zoom: float = 1.0,
+    ) -> None:
         """Draw the motion-blurred hand: the sub-frame sprites averaged (one sample = plain render)."""
         if len(samples) == 1:
-            self.render(frame, *samples[0])
+            self.render(frame, *samples[0], camera=camera, zoom=zoom)
             return
         w = 1.0 / len(samples)
-        self.rig.render_blend(frame, [(pl, w) for _, pl in samples], self._opacity)
+        st = samples[-1][0]
+        self.rig.draw(
+            frame,
+            [(pl, w) for _, pl in samples],
+            self._opacity,
+            camera,
+            zoom,
+            self.shadow_spec(st.height, camera, zoom),
+        )
 
     def draw(self, frame: np.ndarray, t: float) -> tuple[HandState, HandPlacement]:
         """Place and draw the hand at time t over `frame` (opaque uint8 RGBA, in place)."""

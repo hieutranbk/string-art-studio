@@ -110,3 +110,13 @@ Render bằng CLI, chuỗi Tesla 5500 dây:
 | `outputs/hands/tesla_200lps.mp4` (`--lines-per-second 200`) | 1169 | 20,7 s (57 fps) |
 | `outputs/hands/tesla_hands.mp4` (preset ramp, 24 s) | 720 | 14,0 s (52 fps) |
 
+## Task 3.6: bóng tay, vẽ tay sau camera (2026-12-10)
+
+| Chỉ số | Giá trị |
+|---|---|
+| Render preset `topdown_wood_vertical`, Tesla 5500 dây, 720 frame | 16,9 s (**43 fps**; 52 fps trước khi có bóng) |
+| Độ nét vùng tay khi zoom 2,5× (phương sai Laplacian, sprite mức 1 so với mức 0) | > 1,3× (test) |
+| Độ dịch tâm bóng so với offset yêu cầu (mask tổng hợp) | < 1 px (test) |
+
+Ảnh: `outputs/hands/intro_zoom_hand.png` (intro zoom 2,5×), `outputs/hands/shadow_closeup.png`.
+
