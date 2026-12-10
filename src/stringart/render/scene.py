@@ -103,6 +103,34 @@ class SceneGeometry:
         return 2.0 * self.pin_circle_radius
 
 
+PIN_GAP_SHARE = 0.38  # dense boards: nail head radius <= this x the pin spacing (heads never merge)
+LABEL_MIN_ARC = 2.2  # rim labels at least this x label_size_px apart along the pin circle
+LABEL_STEPS = (5, 10, 20, 25, 50, 100, 200, 250, 500, 1000)
+
+
+def pin_spacing(geo: SceneGeometry) -> float:
+    """Distance between neighbouring pins along the pin circle (output px)."""
+    return 2.0 * np.pi * geo.pin_circle_radius / max(len(geo.angles), 1)
+
+
+def pin_radius(cfg: SceneConfig, geo: SceneGeometry) -> float:
+    """Nail head radius drawn: `pins.radius_px`, shrunk on dense boards (600-2000 pins) so neighbouring
+    heads stay apart (docs/04 §4)."""
+    return float(min(cfg.pins.radius_px, PIN_GAP_SHARE * pin_spacing(geo)))
+
+
+def label_every(cfg: SceneConfig, geo: SceneGeometry) -> int:
+    """Rim label step: `pins.labels_every`, raised to the next round step (10, 20, 25, 50, ...) when
+    the labels would overlap on a dense board (0 = no labels)."""
+    every = cfg.pins.labels_every
+    if every <= 0:
+        return 0
+    need = LABEL_MIN_ARC * cfg.pins.label_size_px / max(pin_spacing(geo), 1e-9)
+    if every >= need:
+        return every
+    return next((s for s in LABEL_STEPS if s >= need and s >= every), int(np.ceil(need)))
+
+
 def preview_box_size(pin_radius: float, resolution: int) -> int:
     """Side S of a generator preview whose pin circle (radius S/2 - S/R) is closest to `pin_radius`."""
     return max(4, int(round(2.0 * pin_radius / (1.0 - 2.0 * PIN_MARGIN_PX / resolution))))
@@ -288,17 +316,20 @@ def _label_typeface(font: Path | None) -> skia.Typeface:
     return skia.Typeface("", style)
 
 
-def _visible_labels(cfg: SceneConfig, num_pins: int, first_index: int) -> list[tuple[int, int, str]]:
-    """(0-based index, label, color) for every label drawn on the rim."""
-    every = cfg.pins.labels_every
-    if every <= 0:
+def _visible_labels(
+    cfg: SceneConfig, num_pins: int, first_index: int, every: int | None = None
+) -> list[tuple[int, int, str]]:
+    """(0-based index, label, color) for every label drawn on the rim (every `every` labels; default
+    `pins.labels_every`) plus the highlighted ones."""
+    every = cfg.pins.labels_every if every is None else every
+    if every <= 0 and not cfg.pins.highlight:
         return []
     out = []
     for i in range(num_pins):
         label = i + first_index
         if label in cfg.pins.highlight:
             out.append((i, label, cfg.pins.highlight[label]))
-        elif label % every == 0:
+        elif every > 0 and label % every == 0:
             out.append((i, label, cfg.pins.label_color))
     return out
 
@@ -324,7 +355,7 @@ def _draw_board(canvas: skia.Canvas, cfg: SceneConfig, geo: SceneGeometry, first
         canvas.drawCircle(cx, cy, geo.outer_radius - 0.5, edge)
         canvas.drawCircle(cx, cy, geo.rim_inner_radius, edge)
 
-    labels = _visible_labels(cfg, len(geo.angles), first_index)
+    labels = _visible_labels(cfg, len(geo.angles), first_index, label_every(cfg, geo))
     if not labels:
         return
     font = skia.Font(_label_typeface(cfg.pins.label_font), cfg.pins.label_size_px)
@@ -379,7 +410,7 @@ def _add_face_noise(rgba: np.ndarray, cfg: SceneConfig, geo: SceneGeometry) -> N
 
 
 def _draw_pins(canvas: skia.Canvas, cfg: SceneConfig, geo: SceneGeometry) -> None:
-    r = cfg.pins.radius_px
+    r = pin_radius(cfg, geo)
     light, mid, dark = NAIL_COLORS[cfg.pins.style]
     shadow = skia.Paint(AntiAlias=True, Color=skia.ColorSetARGB(90, 0, 0, 0))
     shadow.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, max(0.6, r * 0.3)))

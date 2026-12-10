@@ -22,6 +22,7 @@ from stringart.geometry.pins import pin_positions_for_image
 
 StopReason = Literal["max_lines", "no_gain", "no_candidates"]
 ProgressFn = Callable[[int, int], None]
+SnapshotFn = Callable[[list[int]], None]
 
 
 @dataclass(frozen=True)
@@ -117,8 +118,13 @@ def solve_greedy(
     cfg: GeneratorConfig,
     progress: ProgressFn | None = None,
     progress_every: int = 100,
+    snapshot: SnapshotFn | None = None,
+    snapshot_every: int = 250,
 ) -> GreedyResult:
     """Greedy pin sequence for `target` (docs/03 §4.3).
+
+    `snapshot(sequence)` receives a copy of the partial 0-based sequence every `snapshot_every` lines
+    (live preview in the UI, task 4.1).
 
     When stopping on `patience`, the trailing non-improving lines are dropped (they all
     increased the error), so the returned sequence always ends on an improving line.
@@ -209,6 +215,8 @@ def solve_greedy(
         current = best_j
         if progress is not None and (step + 1) % progress_every == 0:
             progress(step + 1, cfg.max_lines)
+        if snapshot is not None and (step + 1) % snapshot_every == 0:
+            snapshot(list(sequence))
 
     if stop == "no_gain" and last_good < len(gains):
         # drop trailing non-improving lines and rebuild the canvas from the kept prefix

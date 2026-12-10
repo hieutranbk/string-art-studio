@@ -10,9 +10,11 @@ Modes (docs/04 §7.1):
 - lines_per_second: cruise speed = `lines_per_second` (the profile still applies around it).
 - realtime: every line takes `realtime_seconds_per_line` (profile ignored).
 
-Profiles: constant; ramp (slow first lines, then speed growing exponentially IN TIME for
-`accel_portion` of the drawing time, cruise, symmetric deceleration over the last `end_slow_lines`);
-custom (relative speed curve over progress, linearly interpolated).
+Profiles: segments (consecutive shares of the lines at fixed seconds per line; absolute in the
+lines_per_second / realtime modes, scaled to fit in target_duration); constant; ramp (slow first
+lines, then speed growing exponentially IN TIME for `accel_portion` of the drawing time, cruise,
+symmetric deceleration over the last `end_slow_lines`); custom (relative speed curve over progress,
+linearly interpolated).
 Fatigue (`timing.fatigue`, docs/04 §7.1): the per-line durations are multiplied by a human pace
 factor (slow drift + per-line jitter + gradual tiring + occasional rests) and renormalised, so the
 total is unchanged. `line_pace` (mean ~1, rests included) also sets the hand's real-time line length
@@ -150,6 +152,20 @@ def _relative_speed(k: int, cfg: TimingConfig) -> np.ndarray:
     return np.interp((np.arange(k) + 0.5) / k, xs, ys)
 
 
+def segment_durations(k: int, cfg: TimingConfig) -> np.ndarray:
+    """speed_profile 'segments': seconds per line, segment by segment. Boundaries are rounded to whole
+    lines; the last segment (or one without `portion`) runs to the last line."""
+    d = np.empty(max(k, 0))
+    start, acc = 0, 0.0
+    for i, seg in enumerate(cfg.segments):
+        last = i == len(cfg.segments) - 1
+        acc += seg.portion or 0.0
+        end = k if (last or seg.portion is None) else min(int(round(acc * k)), k)
+        d[start:end] = seg.seconds_per_line
+        start = max(start, end)
+    return d
+
+
 def line_durations(k: int, cfg: TimingConfig, v: float, t_draw: float | None = None) -> np.ndarray:
     """Seconds per line for cruise speed v (lines/s) under cfg.speed_profile (mode realtime ignores v).
 
@@ -157,6 +173,8 @@ def line_durations(k: int, cfg: TimingConfig, v: float, t_draw: float | None = N
     """
     if k <= 0:
         return np.empty(0)
+    if cfg.speed_profile == "segments":  # absolute speeds (target_duration scales them, see build)
+        return segment_durations(k, cfg)
     if cfg.mode == "realtime":
         return np.full(k, cfg.realtime_seconds_per_line)
     if cfg.speed_profile == "constant":
@@ -249,7 +267,12 @@ def build_timeline(num_lines: int, cfg: TimingConfig, fps: float) -> Timeline:
                 f"target_duration_s={cfg.target_duration_s} leaves no time to draw "
                 f"(intro {cfg.intro_s}s + outro {cfg.outro_s}s + holds {hold_total}s)"
             )
-        v, d = _solve_cruise(k, cfg, t_draw) if k > 0 else (0.0, np.empty(0))
+        if k > 0 and cfg.speed_profile == "segments":  # relative speeds fitted into the duration
+            d = segment_durations(k, cfg)
+            d = d * (t_draw / d.sum())
+            v = k / t_draw
+        else:
+            v, d = _solve_cruise(k, cfg, t_draw) if k > 0 else (0.0, np.empty(0))
     else:
         v = cfg.lines_per_second if cfg.mode == "lines_per_second" else 1.0 / cfg.realtime_seconds_per_line
         d = line_durations(k, cfg, v)

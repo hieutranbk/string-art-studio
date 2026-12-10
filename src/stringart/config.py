@@ -173,6 +173,48 @@ def load_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
+# Recommended line weight by pin count at resolution 600 (presets portrait_200..400, then measured on
+# Tesla / Einstein / Taylor Swift at 600-1000 pins, docs/benchmarks.md "pins 600-1000").
+_WEIGHT_BY_PINS = ((100, 44), (200, 40), (400, 32), (600, 28), (800, 26), (1000, 24), (2000, 20))
+MIN_DISTANCE_SHARE = 0.075  # min_distance ~ 7.5% of the pins (presets: 15 / 200 ... 30 / 400)
+
+
+def recommended_generator_params(num_pins: int) -> dict[str, int]:
+    """max_lines, line_weight, min_distance that suit `num_pins` (resolution 600).
+
+    Derived from the tuned portrait presets: ~10 more lines per extra pin (4500 at 200, 6500 at 400),
+    lighter threads as the pins get denser, min_distance = 7.5% of the pins."""
+    n = int(num_pins)
+    xs, ys = zip(*_WEIGHT_BY_PINS, strict=True)
+    weight = int(round(float(_interp(n, xs, ys))))
+    lines = int(round(max(4500 + 10 * (n - 200), 1500), -2))
+    dist = int(min(max(round(MIN_DISTANCE_SHARE * n), 1), max(n // 2, 1)))
+    return {"max_lines": lines, "line_weight": weight, "min_distance": dist}
+
+
+def pin_gap_mm(num_pins: int, diameter_mm: float, pin_diameter_mm: float) -> float:
+    """Free gap between neighbouring pins on the physical board (mm; < 0 = the pins overlap)."""
+    import math
+
+    return math.pi * diameter_mm / max(int(num_pins), 1) - pin_diameter_mm
+
+
+def min_board_diameter_mm(num_pins: int, pin_diameter_mm: float, gap_share: float = 1.0) -> float:
+    """Smallest board diameter leaving a gap of `gap_share` x the pin diameter between pins."""
+    import math
+
+    return int(num_pins) * pin_diameter_mm * (1.0 + gap_share) / math.pi
+
+
+def _interp(x: float, xs: tuple[float, ...], ys: tuple[float, ...]) -> float:
+    if x <= xs[0]:
+        return ys[0]
+    for (x0, y0), (x1, y1) in zip(zip(xs, ys, strict=True), zip(xs[1:], ys[1:], strict=True), strict=True):
+        if x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return ys[-1]
+
+
 def load_generator_config(path: Path, overrides: Mapping[str, Any] | None = None) -> GeneratorConfig:
     """Load and validate a generator YAML config; overrides use dotted keys (e.g. 'board.diameter_mm')."""
     path = Path(path)
@@ -432,6 +474,13 @@ class HoldConfig(_Strict):
     seconds: float = Field(gt=0)
 
 
+class SpeedSegment(_Strict):
+    """speed_profile 'segments': a share of the lines drawn at a fixed seconds-per-line (docs/04 §7.1)."""
+
+    portion: float | None = Field(None, gt=0, le=1, description="share of the lines (0..1); None = the rest")
+    seconds_per_line: float = Field(gt=0)
+
+
 class FatigueConfig(_Strict):
     """Human pace (docs/04 §7.1, timelapse): per-line speed variation of a tiring craftsman.
 
@@ -459,7 +508,7 @@ class TimingConfig(_Strict):
     mode: Literal["target_duration", "lines_per_second", "realtime"] = "target_duration"
     target_duration_s: float = Field(24.0, gt=0)
     lines_per_second: float = Field(150.0, gt=0)
-    speed_profile: Literal["constant", "ramp", "custom"] = "ramp"
+    speed_profile: Literal["constant", "ramp", "custom", "segments"] = "ramp"
     ramp: RampConfig = Field(default_factory=RampConfig)
     custom_curve: list[tuple[float, float]] = Field(
         default_factory=list,
@@ -468,9 +517,22 @@ class TimingConfig(_Strict):
     realtime_seconds_per_line: float = Field(1.5, gt=0, description="mode realtime: constant time per line")
     holds: list[HoldConfig] = Field(default_factory=list)
     fatigue: FatigueConfig = Field(default_factory=FatigueConfig)
+    segments: list[SpeedSegment] = Field(
+        default_factory=list,
+        description="speed_profile segments: consecutive shares of the lines with their seconds per line",
+    )
 
     @model_validator(mode="after")
     def _check_custom(self) -> TimingConfig:
+        if self.speed_profile == "segments":
+            segs = self.segments
+            if not segs:
+                raise ValueError("speed_profile 'segments' needs at least one entry in timing.segments")
+            if any(s.portion is None for s in segs[:-1]):
+                raise ValueError("timing.segments: only the last segment may omit 'portion' (= the rest)")
+            fixed = sum(s.portion or 0.0 for s in segs)
+            if fixed > 1.0 + 1e-6:
+                raise ValueError(f"timing.segments portions add up to {fixed:.3f} > 1")
         if self.speed_profile == "custom":
             pts = self.custom_curve
             if len(pts) < 2:

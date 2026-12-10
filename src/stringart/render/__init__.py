@@ -128,6 +128,7 @@ def draw_hand_layers(
     import numpy as np
 
     from stringart.render.hand import FREE_OPACITY, free_thread_points, knot_ring
+    from stringart.render.scene import pin_radius
 
     samples = hands.samples(t, 1.0 / scene.output.fps)
     st, pl = samples[-1]
@@ -141,7 +142,7 @@ def draw_hand_layers(
         return pts if cam is None else pts @ cam[:, :2].T + cam[:, 2]
 
     for pin in hands.knot_pins(t):  # a few turns of thread left on the first / last pin
-        ring = knot_ring(pin, scene.pins.radius_px, hands.motion.px_unit)
+        ring = knot_ring(pin, pin_radius(scene, hands.rig.geometry), hands.motion.px_unit)
         canvas.draw_strand(frame, out(ring), min(3.0 * canvas.alpha * zoom, 1.0))
     holding = st.phase not in ("withdraw", "gone")  # the thread is cut before the hand leaves
     fade = hands.opacity  # fast_mode: fade also fades the threads held by the hand
@@ -174,7 +175,7 @@ def render_video(
     from stringart.render.canvas import ThreadCanvas
     from stringart.render.compositor import Overlay, PostFx
     from stringart.render.encoder import VideoEncoder
-    from stringart.render.scene import build_static_layers
+    from stringart.render.scene import build_static_layers, pin_radius
     from stringart.render.timeline import build_timeline, write_markers
 
     t0 = time.perf_counter()
@@ -194,7 +195,7 @@ def render_video(
         doc.thread.opacity,
         resolution,
         thread_color,
-        pin_radius_px=scene.pins.radius_px if th.tangent_offset else 0.0,
+        pin_radius_px=pin_radius(scene, layers.geometry) if th.tangent_offset else 0.0,
         jitter=th.jitter,
         opacity_jitter=th.opacity_jitter,
         vibration=th.fresh_vibration,

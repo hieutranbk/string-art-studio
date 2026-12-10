@@ -1,4 +1,4 @@
-"""Command line interface. Spec: docs/06 §6. Roadmap tasks 1.7, 2.5."""
+"""Command line interface. Spec: docs/06 §6. Roadmap tasks 1.7, 2.5, 4.1 (ui)."""
 
 from pathlib import Path
 
@@ -33,6 +33,7 @@ def generate(
     pins: int | None = typer.Option(None, "--pins", help="Override num_pins"),
     max_lines: int | None = typer.Option(None, "--max-lines", help="Override max_lines"),
     line_weight: int | None = typer.Option(None, "--line-weight", help="Override line_weight (0..255)"),
+    min_distance: int | None = typer.Option(None, "--min-distance", help="Override min_distance (pins)"),
     seed: int | None = typer.Option(None, "--seed", help="Override seed"),
     crop: str | None = typer.Option(None, "--crop", help="Square crop 'x,y,size' (default: centered)"),
     name: str | None = typer.Option(None, "--name", help="Output base name (default: image stem)"),
@@ -41,17 +42,44 @@ def generate(
     """Generate a pin sequence (*.stringart.json) from an image."""
     from tqdm import tqdm
 
-    from stringart.config import ConfigError, load_generator_config
+    from stringart.config import (
+        ConfigError,
+        load_generator_config,
+        pin_gap_mm,
+        recommended_generator_params,
+    )
     from stringart.generator import generate_from_image
 
     crop_box = _parse_crop(crop)
-    overrides = {"num_pins": pins, "max_lines": max_lines, "line_weight": line_weight, "seed": seed}
+    overrides = {
+        "num_pins": pins,
+        "max_lines": max_lines,
+        "line_weight": line_weight,
+        "min_distance": min_distance,
+        "seed": seed,
+    }
     try:
+        if pins is not None and pins != load_generator_config(config).num_pins:
+            # another pin count: lines / weight / spacing not given follow the recommendation
+            rec = recommended_generator_params(pins)
+            auto = {k: v for k, v in rec.items() if overrides.get(k) is None}
+            overrides |= auto
+            if auto and not quiet:
+                typer.echo(
+                    "Note: --pins " + str(pins) + ": " + ", ".join(f"{k}={v}" for k, v in auto.items())
+                )
         cfg = load_generator_config(config, overrides)
     except ConfigError as err:
         typer.echo(f"Error: {err}", err=True)
         raise typer.Exit(2) from err
 
+    gap = pin_gap_mm(cfg.num_pins, cfg.board.diameter_mm, cfg.board.pin_diameter_mm)
+    if gap < cfg.board.pin_diameter_mm and not quiet:
+        typer.echo(
+            f"Warning: {cfg.num_pins} pins on a {cfg.board.diameter_mm:g} mm board leave {gap:.2f} mm "
+            "between pins (too dense to nail); use a larger board.diameter_mm or fewer pins",
+            err=True,
+        )
     bar = None if quiet else tqdm(total=cfg.max_lines, unit="line", desc="greedy", leave=False)
 
     def progress(done: int, total: int) -> None:
@@ -165,6 +193,21 @@ def render(
     )
     for p in (res.video, res.thumbnail, res.markers):
         typer.echo(f"  {p}")
+
+
+@app.command()
+def ui(
+    port: int | None = typer.Option(None, "--port", help="Server port (default: Gradio's 7860)"),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not open the browser"),
+    share: bool = typer.Option(False, "--share", help="Public gradio.live link (off by default)"),
+) -> None:
+    """Open the web UI (Gradio): upload, crop, generate, render, download."""
+    try:
+        from stringart.ui.app import launch
+    except ImportError as err:
+        typer.echo(f'Error: {err}. Install the UI extra: python -m pip install -e ".[ui]"', err=True)
+        raise typer.Exit(2) from err
+    launch(port=port, open_browser=not no_browser, share=share)
 
 
 if __name__ == "__main__":

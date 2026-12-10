@@ -33,8 +33,12 @@ def generate_from_image(
     name: str | None = None,
     crop: CropBox | None = None,
     progress: Callable[[int, int], None] | None = None,
+    snapshot: Callable[[list[int]], None] | None = None,
+    snapshot_every: int = 250,
 ) -> GenerateOutput:
-    """Preprocess `image`, solve, and write name.{stringart.json,sequence.txt,preview,compare,target}.png."""
+    """Preprocess `image`, solve, and write name.{stringart.json,sequence.txt,preview,compare,target}.png.
+
+    `snapshot` receives the partial sequence every `snapshot_every` lines (live preview)."""
     from stringart.generator.export import export_all, load_sequence_file
     from stringart.generator.greedy import solve_greedy
     from stringart.generator.preprocess import load_image, preprocess, save_target_png
@@ -46,7 +50,7 @@ def generate_from_image(
     name = name or image.stem
     rgb = load_image(image)
     target = preprocess(rgb, cfg, crop)
-    result = solve_greedy(target, cfg, progress=progress)
+    result = solve_greedy(target, cfg, progress=progress, snapshot=snapshot, snapshot_every=snapshot_every)
     paths = export_all(out_dir, name, cfg, target, result, image, rgb)
     target_png = save_target_png(target, out_dir / f"{name}.target.png")
     return GenerateOutput(paths=paths, target_png=target_png, document=load_sequence_file(paths.json))

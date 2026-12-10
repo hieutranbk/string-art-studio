@@ -42,7 +42,7 @@ target-version = "py311"
 select = ["E", "F", "I", "B", "UP", "NPY"]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["typer.Argument", "typer.Option"]
+extend-immutable-calls = ["typer.Argument", "typer.Option", "gradio.Progress"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
