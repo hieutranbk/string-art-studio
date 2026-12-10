@@ -36,5 +36,5 @@ timing:
   mode: target_duration
   target_duration_s: 30
   speed_profile: ramp
-  ramp: { slow_lines: 12, slow_seconds_per_line: 0.25, accel_portion: 0.15, end_slow_lines: 5 }   # accel_portion = share of drawing time
+  ramp: { slow_lines: 12, slow_seconds_per_line: 0.25, accel_portion: 0.10, end_slow_lines: 5, cruise_slowdown: 0.3 }   # accel_portion = share of drawing time; cruise eases to 0.3x (face at ~35-40%)
   holds: []

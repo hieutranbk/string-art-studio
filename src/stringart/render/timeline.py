@@ -111,7 +111,8 @@ def write_markers(timeline: Timeline, path: Path) -> Path:
 
 
 def _ramp_durations(k: int, cfg: TimingConfig, v: float, t_acc: float) -> np.ndarray:
-    """slow lines -> exponential (in time) acceleration lasting t_acc -> cruise -> symmetric slow end."""
+    """slow lines -> exponential (in time) acceleration lasting t_acc -> cruise (optionally easing down to
+    cruise_slowdown x the speed) -> symmetric slow end."""
     d_cruise = 1.0 / v
     r = cfg.ramp
     d_slow = max(r.slow_seconds_per_line, d_cruise)  # the "slow" part is never faster than cruise
@@ -129,9 +130,13 @@ def _ramp_durations(k: int, cfg: TimingConfig, v: float, t_acc: float) -> np.nda
             ends = np.log1p(lam * np.arange(1, n_acc + 1) / v0) / lam
             acc = np.diff(np.concatenate([[0.0], ends]))
     n_cruise = free - len(acc)
-    ratio = d_cruise / d_slow
-    tail = d_cruise * (1.0 / ratio) ** (np.arange(1, n_end + 1) / n_end) if n_end else np.empty(0)
-    return np.concatenate([np.full(n_slow, d_slow), acc, np.full(n_cruise, d_cruise), tail])
+    # cruise: speed eases from v down to cruise_slowdown * v (exponential in the line index), so the
+    # structure-giving early lines go by faster than the late darkening lines (earlier "hook")
+    cruise = d_cruise / r.cruise_slowdown ** (np.arange(n_cruise) / max(n_cruise - 1, 1))
+    d_last = float(cruise[-1]) if n_cruise else d_cruise
+    ratio = min(d_last / d_slow, 1.0)
+    tail = d_last * (1.0 / ratio) ** (np.arange(1, n_end + 1) / n_end) if n_end else np.empty(0)
+    return np.concatenate([np.full(n_slow, d_slow), acc, cruise, tail])
 
 
 def _relative_speed(k: int, cfg: TimingConfig) -> np.ndarray:

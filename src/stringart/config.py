@@ -413,6 +413,9 @@ class RampConfig(_Strict):
     slow_seconds_per_line: float = Field(0.25, ge=0)
     accel_portion: float = Field(0.15, ge=0, le=1, description="fraction of the drawing TIME")
     end_slow_lines: int = Field(5, ge=0)
+    cruise_slowdown: float = Field(
+        1.0, gt=0, le=1, description="cruise speed at its end / at its start (< 1: front-loads the lines)"
+    )
 
 
 class HoldConfig(_Strict):

@@ -142,3 +142,26 @@ Preset `topdown_wood_vertical`, Tesla 5500 dây, 24 s:
 
 Video: `outputs/hands/tesla_overlay.mp4`. Ảnh: `outputs/hands/overlay_frames.png`.
 
+## Task 3.9: preset có tay, nhịp và "hook" (2026-12-10)
+
+Chuỗi: Albert_Einstein, `portrait_200` (200 đinh, 4500 dây). Mốc "nhận ra được" (docs/04 §11) là khi tương quan Pearson giữa ảnh đang đan và ảnh hoàn chỉnh (sRGB, blur σ = 3) đạt 0,5 / 0,7 / 0,9.
+
+| Nhịp `ramp` | Tương quan 0,5 | 0,7 | 0,9 |
+|---|---|---|---|
+| cũ (`accel_portion` 0,15, cruise đều), 24 s | 11,0 s (46%) | 13,4 s (56%) | 16,5 s (69%) |
+| `cruise_slowdown` 0,5 | 10,1 s (42%) | 12,2 s (51%) | 15,5 s (64%) |
+| `cruise_slowdown` 0,35 | 9,7 s (40%) | 11,7 s (49%) | 14,9 s (62%) |
+| **preset: `accel_portion` 0,10 + `cruise_slowdown` 0,3**, 24 s | **8,9 s (37%)** | 10,9 s (46%) | 14,4 s (60%) |
+| như trên, `horizontal_wood` 30 s | 10,3 s (34%) | 13,1 s (44%) | 17,9 s (60%) |
+| như trên, Tesla 300 đinh, 24 s | 7,7 s (32%) | 10,0 s (42%) | 14,1 s (59%) |
+
+Render (Einstein, 4500 dây):
+
+| Preset | Frame | Thời gian | fps |
+|---|---|---|---|
+| `topdown_wood_vertical` | 720 | 20,4 s | 35 |
+| `topdown_wood_landscape` | 720 | 16,9 s | 43 |
+| `horizontal_wood` | 900 | 18,4 s | 49 |
+
+Video: `outputs/presets/einstein_<preset>.mp4`. Bảng frame: `outputs/presets/sheet_<preset>.png`.
+

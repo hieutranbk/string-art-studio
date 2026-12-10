@@ -53,9 +53,9 @@ Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫ
 | [x] 3.6 | Bóng tay theo độ cao; vẽ tay/bóng/chỉ tự do trong không gian output sau camera (04 §5.7) | Bóng mềm cùng hướng sáng với bóng khung; tay vẫn nét khi intro zoom |
 | [x] 3.7 | Mở đầu và kết thúc (04 §5.1): thắt nút đinh đầu trong intro (camera nhắm đinh đầu), quấn chốt + rút tay ở outro; tuỳ chọn tay thứ hai giữ chỉ (`support_hand`) | Intro thấy tay buộc chỉ; frame cuối sạch tay ≥ 2 s |
 | [x] 3.8 | Overlay bộ đếm/tiến độ (04 §8) | Bật/tắt được |
-| 3.9 | Preset `topdown_wood_vertical`, `topdown_wood_landscape`, `horizontal_wood` với tay người thợ | Video 24 s: bố cục và nhịp tham khảo video mẫu, tay đi chỉ tự nhiên |
+| [x] 3.9 | Preset `topdown_wood_vertical`, `topdown_wood_landscape`, `horizontal_wood` với tay người thợ | Video 24 s: bố cục và nhịp tham khảo video mẫu, tay đi chỉ tự nhiên |
 
-**Mốc M3:** video có tay người thợ đi chỉ qua từng đinh một cách tự nhiên; bố cục và nhịp tham khảo video mẫu (không tái hiện tờ hướng dẫn).
+**Mốc M3 (đạt 2026-12-10):** video có tay người thợ đi chỉ qua từng đinh một cách tự nhiên; bố cục và nhịp tham khảo video mẫu (không tái hiện tờ hướng dẫn). Video: `outputs/presets/einstein_*.mp4`.
 
 ## Giai đoạn 4: UI và hoàn thiện (3–5 ngày)
 - [ ] 4.1 Gradio app: upload, crop vuông, chọn preset số đinh, slider (max lines, line weight, min distance, contrast), nút Generate (progress bar, preview cập nhật dần), chọn scene preset, Draw Speed/thời lượng, nút Render (preview nhanh / final), tải JSON/TXT/PDF/MP4.

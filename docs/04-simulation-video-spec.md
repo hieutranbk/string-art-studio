@@ -375,12 +375,13 @@ timing:
     slow_seconds_per_line: 0.25   # 12 dây ~ 3 s (video mẫu: ~4 s mới vài chục dây)
     accel_portion: 0.15       # 15% THỜI GIAN vẽ tăng tốc theo hàm mũ (theo thời gian)
     end_slow_lines: 5         # vài dây cuối chậm lại, có "khoảnh khắc hoàn thành"
+    cruise_slowdown: 1.0      # < 1: tốc độ cruise giảm dần tới tỉ lệ này (dồn dây lên sớm, "hook" sớm hơn)
   holds: [ { at_progress: 0.5, seconds: 1.0 } ]   # tạm dừng ở các mốc (hợp với video kể chuyện)
 ```
 
 ### 7.2 Cách tính
 Cài đặt (task 2.4, `render/timeline.py`): lịch tính **theo từng dây** `d[k]` giây (tương đương tích phân `v(t)` nhưng đếm chính xác).
-- `ramp`: `slow_lines` dây × `slow_seconds_per_line` → tăng tốc **theo hàm mũ của thời gian** `v(t) = v₀·e^{λt}` trong `accel_portion × T_draw` giây (thời điểm kết thúc dây thứ i: `ln(1 + λ(i+1)/v₀)/λ`) → chạy đều `v_cruise` → `end_slow_lines` dây cuối giảm tốc đối xứng về tốc độ chậm. **Lưu ý:** spec cũ ghi `accel_portion` = 15% *số dây*; với 4000 dây, tăng tốc mũ từ 1 lên ~200 dây/s trên 600 dây tự nó mất ≥ 16 s nên video 24 s không khả thi, vì vậy đổi thành tỉ lệ *thời gian*. Mặc định `slow_seconds_per_line` đổi 1,0 → 0,25 (1,0 làm 12 dây đầu chiếm nửa video 24 s).
+- `ramp`: `slow_lines` dây × `slow_seconds_per_line` → tăng tốc **theo hàm mũ của thời gian** `v(t) = v₀·e^{λt}` trong `accel_portion × T_draw` giây (thời điểm kết thúc dây thứ i: `ln(1 + λ(i+1)/v₀)/λ`) → chạy `v_cruise` (với `cruise_slowdown` < 1, tốc độ giảm theo hàm mũ của chỉ số dây từ `v_cruise` xuống `cruise_slowdown·v_cruise`: các dây đầu, vốn dựng nên hình khối khuôn mặt, đi nhanh hơn các dây làm đậm về sau; task 3.9) → `end_slow_lines` dây cuối giảm tốc đối xứng về tốc độ chậm. **Lưu ý:** spec cũ ghi `accel_portion` = 15% *số dây*; với 4000 dây, tăng tốc mũ từ 1 lên ~200 dây/s trên 600 dây tự nó mất ≥ 16 s nên video 24 s không khả thi, vì vậy đổi thành tỉ lệ *thời gian*. Mặc định `slow_seconds_per_line` đổi 1,0 → 0,25 (1,0 làm 12 dây đầu chiếm nửa video 24 s).
 - `target_duration`: số frame = `round(target · fps)`; phần vẽ kết thúc tại `(n_frames − 1)/fps − outro` (frame cuối luôn đủ K dây); `v_cruise` giải bằng chia đôi; nếu riêng phần chậm đã dài hơn thời gian vẽ thì co tỉ lệ và cảnh báo. `lines_per_second`: `v_cruise = lines_per_second`, thời lượng suy ra. `realtime`: mỗi dây `realtime_seconds_per_line`, bỏ qua profile.
 - `holds`: dừng sau `floor(at_progress · K)` dây (gộp nếu trùng), tính vào tổng thời lượng.
 - Frame `f` hiển thị tại `t_f = f/fps`, gồm mọi dây đã kết thúc trước `t_f`; `progress[f]` = phần lẻ của dây đang kéo; `phase[f]` ∈ intro/draw/hold/outro.
@@ -443,15 +444,26 @@ close pipe → mux audio (nếu có)
 ## 10. Preset cảnh
 | Preset | Mô tả |
 |---|---|
-| `topdown_wood_vertical` | Bố cục như video mẫu: 9:16 (1080×1920), bàn gỗ sáng, khung trắng vành kem, chỉ xanh đen, tay người thợ đi chỉ từ dưới phải (không tờ giấy) |
-| `topdown_wood_landscape` | Bản ngang 16:9 (1920×1080): khung giữa, gỗ sồi vân ngang, tay người thợ từ dưới lên (không tờ giấy) |
+| `topdown_wood_vertical` | Bố cục như video mẫu: 9:16 (1080×1920), bàn gỗ sáng, khung trắng vành kem, chỉ xanh đen, tay người thợ đi chỉ từ dưới phải (không tờ giấy), nail nude + lắc bạc + nhẫn, 24 s |
+| `topdown_wood_landscape` | Bản ngang 16:9 (1920×1080): khung giữa, gỗ sồi vân ngang, tay người thợ từ dưới phải lên (không tờ giấy), nail French + vòng ngọc trai, 24 s |
 | `dark_studio` | Nền đen nhám, khung đen, chỉ trắng, đèn spot vignette mạnh |
 | `minimal_bg` | Không tay, không giấy, nền phẳng, chỉ dây hiện dần, cho video nền thuyết trình (16:9) |
-| `horizontal_wood` | 16:9 (1920×1080), khung lệch phải, chừa chỗ chữ bên trái (không tờ giấy), gỗ walnut vân ngang, video 30 s |
+| `horizontal_wood` | 16:9 (1920×1080), khung lệch phải, chừa chỗ chữ bên trái (không tờ giấy), gỗ walnut vân ngang, tay vào từ cạnh phải, nail đỏ + kiềng vàng + nhẫn, video 30 s |
+
+Ba preset có tay (task 3.9) dùng chung nhịp:
+- `intro_s` 2 s: zoom 2,5× vào đinh đầu, tay thắt nút.
+- `ramp`: 12 dây × 0,25 s → tăng tốc trong 10% thời gian vẽ → cruise giảm dần tới 0,3× (`cruise_slowdown`) → 5 dây cuối chậm lại.
+- `outro_s` 3 s: quấn chốt, rút tay, ≥ 2 s khung sạch, push-in 1,06.
+- Rung tay 3 px / 0,2°, vignette 0,25, grain 0,03, warmth 0,05; overlay tắt.
+
+Test `tests/test_presets.py` kiểm tra: khung nằm trọn trong frame; neo vai, cuộn chỉ và điểm ngoài khung nằm ngoài frame; tay với tới mọi đinh; outro ≥ 2,3 s; 3 kiểu trang trí khác nhau; render `--preview` được.
 
 ## 11. Tiêu chí "hấp dẫn" để tự đánh giá
 - Trong 3 giây đầu người xem hiểu "đây là tranh làm từ chỉ" (dây đầu chậm + zoom vào đinh).
 - Khuôn mặt bắt đầu nhận ra được ở khoảng 30–40% thời lượng (đây là "hook"; có thể chỉnh profile tốc độ để đạt).
+  - Cách đo (task 3.9): hệ số tương quan Pearson, trong vòng tròn, giữa hình đang đan dở và hình hoàn chỉnh, cả hai ở dạng sRGB blur σ = 3 px tại R ("nheo mắt"). Mốc "nhận ra được" là khi hệ số ≥ 0,5.
+  - SSIM không dùng được làm thước đo: khung trống đã cho SSIM > 0,7 so với hình hoàn chỉnh.
+  - Kết quả với các preset: 34–37% thời lượng (Einstein 200 đinh), 32% (Tesla 300 đinh); xem `docs/benchmarks.md`.
 - Ở các dây đầu (chậm), người xem thấy rõ tay kéo chỉ và vòng qua đinh, dây hiện ra đúng lúc chỉ ôm đinh.
 - Không có frame nào tay "nhảy cóc" hoặc xoay lật bất thường; dây căng luôn dính đầu ngón tay.
 - Khung cuối sắc nét, giữ ≥ 2 s.

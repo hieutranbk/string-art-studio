@@ -26,5 +26,5 @@
 ## Kết luận cho thiết kế
 1. Video mẫu chỉ là tham khảo. Preset mặc định `topdown_wood_vertical` lấy bố cục, khung, bàn, chỉ, camera và nhịp từ video mẫu (04 §10), nhưng phần tay là **tay người thợ đi chỉ qua từng đinh** (04 §5), không có tờ hướng dẫn và tay dò hàng.
 2. Generator preset mặc định: **200 đinh**, ~3.000–4.000 dây, chỉ navy `#1d2433` trên nền `#f7f5ef`.
-3. Draw Speed mặc định: `target_duration_s = 24`, profile `ramp` (chậm 10–15 dây đầu, rồi tua nhanh).
+3. Draw Speed mặc định: `target_duration_s = 24`, profile `ramp` (chậm 10–15 dây đầu, rồi tua nhanh). Ở các preset có tay, `cruise_slowdown: 0.3` làm khuôn mặt nhận ra được ở ~35% thời lượng, giống video mẫu (task 3.9, docs/04 §11).
 4. Có tuỳ chọn chèn intro quay thật (ffmpeg concat, tự scale/crop về 1080×1920).
