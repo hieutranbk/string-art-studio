@@ -79,11 +79,6 @@ def unsupported_features(cfg: SceneConfig) -> list[str]:
         notes.append("hands (phase 3)")
     if cfg.sheet.enabled:
         notes.append("instruction sheet (phase 3)")
-    cam = cfg.camera
-    if cam.intro_zoom > 1 or cam.outro_push_in > 1 or cam.handheld_noise_px > 0 or cam.intro_pan:
-        notes.append("camera moves (task 2.7)")
-    if cfg.post.vignette > 0 or cfg.post.grain > 0 or cfg.post.warmth != 0:
-        notes.append("post effects (task 2.7)")
     if cfg.overlay.counter or cfg.overlay.progress_bar or cfg.overlay.title or cfg.overlay.watermark:
         notes.append("overlay")
     return notes
@@ -103,7 +98,9 @@ def render_video(
     from PIL import Image
 
     from stringart.generator.export import load_sequence_file
+    from stringart.render.camera import CameraRig
     from stringart.render.canvas import ThreadCanvas
+    from stringart.render.compositor import PostFx
     from stringart.render.encoder import VideoEncoder
     from stringart.render.scene import build_static_layers
     from stringart.render.timeline import build_timeline, write_markers
@@ -133,24 +130,39 @@ def render_video(
     )
     timeline = build_timeline(canvas.num_lines, scene.timing, scene.output.fps)
 
+    camera = CameraRig(
+        scene, layers.geometry, timeline.intro_s, timeline.draw_end_s, timeline.duration_s, seed=th.seed
+    )
+    zoom = scene.camera.intro_zoom
+    if camera.enabled and zoom > 1 and timeline.intro_s > 0:
+        # sharp close-up: the static scene (no thread yet during the intro) rendered at zoom x
+        hires = build_static_layers(scale_scene(scene, zoom), n_pins, numbering, resolution)
+        camera.set_hires_source(hires.compose(), zoom)
+    post = PostFx(scene.post, scene.output.width, scene.output.height, seed=th.seed)
+
     output = Path(output)
     stem = output.with_suffix("")
     w, h = scene.output.width, scene.output.height
     frame = np.empty_like(layers.below)
+    shown_buf = np.empty_like(layers.below)
+    shown = frame
     with VideoEncoder(output, w, h, fps=scene.output.fps, crf=scene.output.crf) as enc:
         for f in range(timeline.n_frames):
+            t = timeline.frame_time(f)
             canvas.render_frame(
                 frame,
                 int(timeline.committed[f]),
                 float(timeline.progress[f]),
-                timeline.frame_time(f),
+                t,
                 timeline.line_end,
                 timeline.line_durations,
             )
-            enc.write(frame)
+            shown = camera.apply(frame, t, shown_buf) if camera.enabled else frame
+            post.apply(shown, f)
+            enc.write(shown)
             if progress is not None:
                 progress(f + 1, timeline.n_frames)
     thumb = stem.with_name(stem.name + ".thumb.png")
-    Image.fromarray(frame[..., :3]).save(thumb)
+    Image.fromarray(shown[..., :3]).save(thumb)
     markers = write_markers(timeline, stem.with_name(stem.name + ".markers.json"))
     return RenderOutput(output, thumb, markers, timeline, w, h, time.perf_counter() - t0)

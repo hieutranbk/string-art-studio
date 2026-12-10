@@ -120,6 +120,12 @@ Mắt người không theo kịp từng đinh, nên:
 
 Để zoom không vỡ nét: render cảnh ở 1,5× độ phân giải đích rồi crop/scale (hoặc render vector trực tiếp với transform của skia, cách này tốt hơn).
 
+Cài đặt (task 2.7, `render/camera.py`, `render/compositor.py`):
+- Mỗi frame có `View(tâm, zoom, xoay)`; frame 1× được biến đổi bằng `cv2.warpAffine` (bilinear, biên reflect).
+- **Intro:** trong `intro_hold_portion` (0,5) đầu của intro, zoom `intro_zoom` vào điểm giữa dải vành tại góc `intro_focus_deg` (mặc định 255°, gần đáy) và pan `intro_pan_deg` (30°, ngược chiều kim đồng hồ) nếu `intro_pan`; sau đó zoom ra (zoom giảm theo cấp số nhân, tâm về giữa khung, easeInOut). Trong intro chưa có dây nên dùng **ảnh tĩnh render sẵn ở ×`intro_zoom`** làm nguồn khi zoom ≥ 1,25 → nét (đo: phương sai Laplacian > 1,5× so với phóng frame 1×).
+- **Đan + outro:** rung tay = tổng 3 sin chậm (0,13/0,29/0,47 Hz), biên độ tối đa `handheld_noise_px` và `handheld_rot_deg`, tăng dần 0,6 s sau intro; overscan nhẹ (~1%) và kẹp tâm theo khung nhìn đã xoay để **không bao giờ lộ mép**. Outro: zoom 1 → `outro_push_in` hướng về tâm khung tròn, easeInOut. Chưa làm: zoom 1,3× bám vùng đang đan, wipe/crossfade so sánh ảnh gốc, "nheo mắt".
+- **Hậu kỳ (lớp 12):** vignette (tối dần từ 35% bán kính, góc còn `1 − vignette`), warmth (gain R/G/B = 1 + w·(0,6; 0,15; −0,6)), grain (6 tile noise blur nhẹ, std ≈ `grain`·0,35·255·1,6, chọn tile + dịch theo chỉ số frame → deterministic). Một kernel numba song song, áp trên sRGB. Thumbnail = frame cuối của video (có camera + hậu kỳ).
+
 ## 7. Timeline và Draw Speed (`timeline.py`)
 
 ### 7.1 Tham số

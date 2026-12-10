@@ -34,7 +34,7 @@
 | [x] 2.4 | `timeline.py`: các mode + speed profile `ramp`, `holds`, `markers.json` | Test: tổng số dây commit = K; thời lượng đúng ±1 frame |
 | [x] 2.5 | CLI `stringart render x.stringart.json -s configs/scene/minimal_bg.yaml --duration 24` | Video chạy mượt, đúng thời lượng |
 | [x] 2.6 | Chi tiết thật: điểm tiếp tuyến đinh, biến thiên dây, dây rung | Đánh giá bằng mắt, so với video mẫu |
-| 2.7 | Camera intro/outro, vignette, grain | Intro zoom vành đinh; outro push-in |
+| [x] 2.7 | Camera intro/outro, vignette, grain | Intro zoom vành đinh; outro push-in |
 
 **Mốc M2:** video "minimal" dùng được ngay làm video nền.
 

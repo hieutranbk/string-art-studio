@@ -306,8 +306,13 @@ class OverlayConfig(_Strict):
 class CameraConfig(_Strict):
     """docs/04 §6 (task 2.7)."""
 
-    intro_zoom: float = Field(1.0, ge=1.0)
+    intro_zoom: float = Field(1.0, ge=1.0, le=4.0)
     intro_pan: bool = False
+    intro_focus_deg: float = Field(
+        255.0, description="rim point the intro starts on (math angle, 270 = bottom)"
+    )
+    intro_pan_deg: float = Field(30.0, description="pan along the rim during the zoomed part (+ = ccw)")
+    intro_hold_portion: float = Field(0.5, ge=0, le=1, description="share of the intro spent zoomed in")
     handheld_noise_px: float = Field(0.0, ge=0)
     handheld_rot_deg: float = Field(0.0, ge=0)
     outro_push_in: float = Field(1.0, ge=1.0)

@@ -15,6 +15,7 @@ Máy: Intel Core i7/i9 thế hệ 13–14 (Raptor Lake, family 6 model 183), 20 
 
 | Ngày | Commit | Hạng mục | Kết quả | Ghi chú |
 |---|---|---|---|---|
+| 2026-12-10 | (task 2.7) | `stringart render` + camera (intro 2,5×, rung tay, push-in) + vignette/grain/warmth | topdown dọc 24 s: 19,7 s (37 fps); horizontal 30 s: 25,9 s (35 fps) | warpAffine + hậu kỳ ~16 ms/frame; ảnh tĩnh ×2,5 cho intro dựng 1 lần |
 | 2026-12-10 | (task 2.6) | `stringart render` topdown dọc 24 s, bật tiếp tuyến + jitter + rung | 720 frame trong 8,2 s (88 fps; tắt: 91 fps) | frame cuối vs preview: MSE pixel 1,4e-2, MSE sau blur σ=3: 3,3e-4 |
 | 2026-12-10 | (task 2.5) | `stringart render` Tesla 300 đinh / 5500 dây | minimal_bg 1920×1080 24 s: 7,4–7,8 s (93–97 fps); topdown dọc 24 s: 7,9 s; horizontal 30 s: 9,9 s; `--preview` 540×960@15: 1,2 s; minimal 60 dây/s (111 s video): 36 s | thời lượng file đúng 24,00 s / 720 frame; 0 frame đứng hình trong pha vẽ |
 | 2026-12-10 | (task 2.4) | `build_timeline` 5500 dây, 24 s, ramp | 3,3 ms; video 720 frame (24,00 s) render + encode 7,5 s (96 fps) | cruise 412 dây/s; 25/50/75/100% dây lúc 10,5/13,9/17,2/21,0 s; mặt nhận ra ~40% thời lượng |
