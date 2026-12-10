@@ -57,49 +57,46 @@ ARM_BONES = ("upperarm02.R", "lowerarm01.R", "lowerarm02.R", "wrist.R")
 PX_PER_UNIT = 3600.0  # render scale: knuckle span ~0.07 -> ~250 px hand
 
 # ----------------------------------------------------------------------------- poses
-# arm/hand directions are world vectors (x right, y up in the image, z towards the camera);
+# the hand direction is a world vector (x right, y up in the image, z towards the camera);
 # finger curls are local X rotations in degrees per joint (positive = towards the palm);
 # thumb: "ik" target ("index_tip" | "index_mid" | None) or explicit curls.
 
 POSES: dict[str, dict] = {
     "pinch": {  # thumb and index hold the thread, other fingers trail loosely; nails visible
-        "forearm": (-0.35, 1.0, -0.15),
         "hand": (-0.30, 1.0, -0.04),
         "fingers": {2: (16, 18, 8), 3: (20, 14, 6), 4: (24, 14, 6), 5: (28, 14, 6)},
         "thumb": "index_tip",
     },
     "pinch_reach": {  # straighter elbow, reaching a far pin
-        "forearm": (-0.15, 1.0, -0.08),
         "hand": (-0.12, 1.0, -0.10),
         "fingers": {2: (12, 16, 8), 3: (16, 12, 6), 4: (20, 12, 6), 5: (24, 12, 6)},
         "thumb": "index_tip",
     },
     "wrap_a": {  # wrist bent towards the thumb, index stretched guiding the thread around the pin
-        "forearm": (-0.35, 1.0, -0.15),
         "hand": (-0.62, 1.0, -0.20),
         "fingers": {2: (4, 8, 6), 3: (24, 18, 8), 4: (28, 18, 8), 5: (32, 18, 8)},
         "thumb": "index_mid",
     },
     "wrap_b": {  # wrist bent towards the little finger, index hooking the thread
-        "forearm": (-0.30, 1.0, -0.15),
         "hand": (-0.08, 1.0, -0.16),
         "fingers": {2: (30, 34, 14), 3: (22, 16, 6), 4: (26, 16, 6), 5: (30, 16, 6)},
         "thumb": "index_tip",
     },
     "tug": {  # wrist cocked back, pulling the thread tight
-        "forearm": (-0.25, 1.0, -0.05),
         "hand": (-0.15, 1.0, 0.08),
         "fingers": {2: (18, 20, 8), 3: (24, 16, 6), 4: (28, 16, 6), 5: (32, 16, 6)},
         "thumb": "index_tip",
     },
     "rest": {  # relaxed, resting on the rim
-        "forearm": (-0.30, 1.0, -0.12),
         "hand": (-0.28, 1.0, -0.14),
         "fingers": {2: (8, 10, 4), 3: (10, 10, 4), 4: (12, 12, 4), 5: (14, 12, 4)},
         "thumb": "index_side",
     },
 }
 UPPER_ARM_DIR = (0.0, 1.0, -0.22)
+# one shared forearm for every pose: the arm part of all sprites coincides, only the hand differs, so
+# the renderer can anchor sprites on the arm and cross-fade poses without a double arm (task 3.3)
+FOREARM_DIR = (-0.30, 1.0, -0.12)
 SPREAD = {2: 4.0, 3: 0.0, 4: -5.0, 5: -10.0}  # local Z on the proximal phalanx, degrees
 
 # ----------------------------------------------------------------------------- accessories
@@ -300,8 +297,8 @@ class HandModel:
         self.reset_pose()
         self.aim("upperarm01.R", UPPER_ARM_DIR)
         self.aim("upperarm02.R", UPPER_ARM_DIR)
-        self.aim("lowerarm01.R", spec["forearm"])
-        self.aim("lowerarm02.R", spec["forearm"])
+        self.aim("lowerarm01.R", FOREARM_DIR)
+        self.aim("lowerarm02.R", FOREARM_DIR)
         self._palm_down()
         hand = Vector(spec["hand"]).normalized()
         f = (self.world("metacarpal2.R", True) - self.world("wrist.R")).normalized()

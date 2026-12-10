@@ -101,7 +101,7 @@ Mỗi dây `p_i → p_{i+1}` (thời lượng `d` lấy từ timeline) gồm ba 
 **Bộ tay hiện có: `assets/hands/young_female/`**, bàn tay phải của một cô gái trẻ (~22 tuổi, tay thon, da sáng).
 - **Nguồn:** MakeHuman/MPFB2, license CC0, dùng thương mại được. Không dùng MANO vì license cấm dùng thương mại.
 - **Cách sinh ra** (hướng dẫn cài ở docs/06 §9):
-  1. `scripts/hands/blender_hand.py` chạy trong Blender: tạo người, chỉ giữ cánh tay phải, gắn rig `default` (có xương từng đốt ngón), úp bàn tay và uốn ngón theo từng tư thế. Ngón cái dùng IK để chạm đầu ngón trỏ. Render nhìn từ trên xuống, ánh sáng từ trên-trái, nền trong suốt.
+  1. `scripts/hands/blender_hand.py` chạy trong Blender: tạo người, chỉ giữ cánh tay phải, gắn rig `default` (có xương từng đốt ngón), úp bàn tay và uốn ngón theo từng tư thế. **Mọi tư thế dùng chung một cẳng tay** (`FOREARM_DIR`), chỉ cổ tay và ngón thay đổi, để renderer neo sprite theo cánh tay (§5.3). Ngón cái dùng IK để chạm đầu ngón trỏ. Render nhìn từ trên xuống, ánh sáng từ trên-trái, nền trong suốt.
   2. `scripts/hands/pack_hand_sprites.py` chạy trong venv: cắt ngang bắp tay ở mép dưới, cắt gọn ảnh và ghi `hands.json`.
 
 Tư thế (6 sprite, cùng một bàn tay, cùng ánh sáng):
@@ -166,9 +166,10 @@ Muốn thêm kiểu tay hoặc phụ kiện thì sửa `MACRO`, `HAND_TARGETS`, 
 
 Cài đặt (task 3.2, `render/hand.py`):
 - **`HandRig`** chuẩn bị sprite. Mỗi tư thế được áp kiểu trang trí (`hands.style`) rồi thu nhỏ một lần về cỡ khung hình. Hệ số thu nhỏ chung cho mọi tư thế, lấy theo bề ngang tay của tư thế `rest`: `hands.scale × đường kính khung / hand_width_px`. Tham số `detail` để dành cho việc render nét khi camera zoom (task 3.6). Tay trái là bản lật gương.
-- **`place(xy, t, pose, height, side)`:**
-  - Ma trận affine giữ `fingertip` đúng tại `xy`; sai số chỉ là sai số dấu phẩy động.
-  - Góc đích = hướng `xy → vai` − `arm_direction_deg` của sprite. Góc này đi qua `AngleFilter`: làm mượt bậc 1 (τ = 0,05 s), giới hạn `max_turn_deg_s` và luôn xoay theo đường ngắn nhất. Vì vậy góc không bao giờ lật, kể cả khi đầu ngón nhảy ngang khung.
+- **`place(xy, t, pose, height, side, blend_from, blend)`:**
+  - Hướng `xy → vai` đi qua `AngleFilter`: làm mượt bậc 1 (τ = 0,05 s), giới hạn `max_turn_deg_s` và luôn xoay theo đường ngắn nhất. Vì vậy góc không bao giờ lật, kể cả khi đầu ngón nhảy ngang khung.
+  - **Neo theo cánh tay** (sửa ở task 3.3): mọi tư thế dùng chung một cẳng tay khi render Blender (`FOREARM_DIR`), nên chung một góc xoay = hướng đã lọc − hướng `cổ tay → arm_exit` của tư thế `rest`. Vị trí `arm_exit` được tính sao cho đầu ngón tay, trộn theo trọng số crossfade giữa hai tư thế, nằm đúng tại `xy`; khi không crossfade, đầu ngón trùng `xy` tới sai số dấu phẩy động. Nhờ vậy đổi tư thế chỉ làm bàn tay thay đổi, cánh tay không xoay và không hiện hai lần.
+  - `with_pose(placement, pose)`: cùng neo, cùng góc, vẽ bằng tư thế khác. `render_blend` trộn các sprite đã warp (uint8, `cv2.addWeighted`) rồi ghép một lần.
   - Scale = (0,95 → 1,05 theo mức vươn: 0 ở đinh gần vai nhất, 1 ở đinh xa nhất) × (1 + 0,04·h).
 - **`carry_pose`:** trả về `pinch_reach` khi mức vươn > 0,70 và về lại `pinch` khi < 0,60 (có vùng trễ).
 - **`HandSelector`:** dùng tay thuận cố định. Khi bật `switch_hands`, tay đổi khi đinh đích qua khỏi trục dọc giữa khung một đoạn `R·sin(switch_hysteresis_deg)`, và chỉ đổi khi được phép (`allow_switch`; task 3.3 cho phép lúc vòng đinh). Nếu `shoulder_anchors` thiếu neo cho tay đang dùng thì báo lỗi.
@@ -184,6 +185,24 @@ Cài đặt (task 3.2, `render/hand.py`):
 - **Vòng:** cung tròn tâm `p_{i+1}`, bán kính `wrap_radius_px`, tốc độ góc easing. Khi đầu ngón tay đi qua đinh, dây căng gấp tại đinh (§5.6).
 - **Giật căng:** dịch 6–10 px theo hướng dây kế tiếp rồi trở lại (spring ngắn).
 - Ghép các pha bằng vận tốc liên tục (không có góc gãy vận tốc giữa các pha).
+
+Cài đặt (task 3.3, `render/hand.py`):
+- **`LineGesture`:** một dây `a → b` (đinh kế tiếp `c`) trong khung `[line_start, line_end]` của timeline, gồm ba pha.
+  - **Giật căng:** `start + tug_dir · 8 px · sin²(π·q')` với `q' = 1 − (1 − q)^1,6`. Kéo nhanh (đỉnh ở ~35% pha) rồi nhả chậm; vận tốc bằng 0 ở hai đầu pha. `tug_dir` là hướng đầu đường kéo. Các kích thước px quy theo khung 900 px.
+  - **Kéo:** Bezier bậc 3 từ điểm xuất phát tới điểm đầu cung vòng. Tay cầm đầu đường dài 33% dây cung, phình ngang 4–8% (dấu ngẫu nhiên). Tay cầm cuối trùng tiếp tuyến cung, nên hướng không gãy khi vào pha vòng. Quãng đường theo thời gian là Hermite bậc 3: từ vận tốc 0 tới vận tốc vào cung (1,3 × tốc độ trung bình của cung, giới hạn ≤ 2,5 × quãng/thời gian để đường đi không quay lui). Bảng độ dài cung Bezier có 65 mẫu. Độ cao tay `h = sin(πq)^0,7`.
+  - **Vòng:** cung tròn bán kính `wrap_radius_px` (±15%) quanh `b`. Cung đi từ hướng `u_in` (đi tiếp qua đinh) tới hướng `u_out` (về phía `c`) theo phía **không** chứa phân giác trong của chữ V, quét > 90°. Góc theo Hermite: vào với vận tốc khớp pha kéo, ra với vận tốc 0. Dây đến chạm một sườn đinh, vòng qua mặt ngoài và rời từ sườn kia, khớp `tangent_endpoints`. Đầu ngón tay dẫn chỉ nên đi về phía sườn rời. Pha vòng kết thúc **đúng `line_end`**, lúc dây commit. Dây cuối vòng về phía tâm khung.
+- **`HandMotion.state(t)`:** hàm thuần của thời gian.
+  - Trước dây đầu: tư thế `rest`, cạnh đinh đầu tiên.
+  - Sau dây cuối: tư thế `rest` tại điểm kết thúc cung vòng cuối (thắt nút và rút tay ở task 3.7).
+  - Tư thế theo pha: `tug` → `pinch`/`pinch_reach` (mức vươn của đinh đích > 0,65) → `wrap_a` (nửa đầu cung) → `wrap_b`. Crossfade 0,05 s; dài hơn thì thấy hai bàn tay chồng nhau.
+  - Biến thiên (seed `hands.seed`): tỉ lệ pha ±10% (chuẩn hoá lại để tổng bằng 1), phình đường kéo, bán kính vòng. Rung tay là tổng 3 sin 0,7/1,3/2,1 Hz: vị trí ±1,5 px, xoay ±1,5°, scale ±0,5%; còn 40% trong pha vòng.
+  - Gesture được cache theo thứ tự dây, giữ tối đa 64 dây trong bộ nhớ.
+- **`HandAnimator(cfg, geometry, frame_size, sequence, line_start, line_end)`:** gom `HandMotion` và `HandRig`. `place(t)` trả về trạng thái và vị trí đặt tay; `draw(frame, t)` vẽ, có crossfade. Chỉ cho đổi tay trong pha vòng.
+- **Chưa làm:**
+  - rút thêm chỉ (`feed_every_lines`);
+  - dừng ngắn ngẫu nhiên;
+  - dây dưới 0,3 s dùng tạm cùng cử chỉ, nén lại (task 3.5);
+  - chưa gắn vào `stringart render` (cần dây căng theo ngón tay, task 3.4).
 
 ### 5.5 Khi Draw Speed cao
 Mắt người không theo kịp từng đinh, nên cử chỉ rút gọn dần theo thời lượng dây `d`:

@@ -15,27 +15,27 @@
   "pinch": {
    "file": "pinch.png",
    "size": [
-    587,
-    1419
+    557,
+    1431
    ],
    "fingertip": [
-    43.22,
-    79.45
+    42.54,
+    79.43
    ],
    "thread_exit": [
-    75.22,
-    288.15
+    75.35,
+    287.8
    ],
    "wrist": [
-    200.25,
-    456.43
+    200.51,
+    456.02
    ],
    "arm_exit": [
-    450.5,
-    1418.0
+    420.5,
+    1430.0
    ],
    "arm_exit_width": 262,
-   "arm_direction_deg": 73.08,
+   "arm_direction_deg": 74.37,
    "hand_width_px": 250.23,
    "nails": {
     "file": "pinch.nails.png",
@@ -48,36 +48,36 @@
     "gold_bangle": {
      "file": "pinch.gold_bangle.png",
      "offset": [
-      141,
-      503
+      137,
+      508
      ]
     },
     "pearl_beads": {
      "file": "pinch.pearl_beads.png",
      "offset": [
-      134,
-      452
+      131,
+      455
      ]
     },
     "red_string": {
      "file": "pinch.red_string.png",
      "offset": [
-      150,
-      452
+      149,
+      454
      ]
     },
     "ring": {
      "file": "pinch.ring.png",
      "offset": [
       137,
-      126
+      125
      ]
     },
     "silver_chain": {
      "file": "pinch.silver_chain.png",
      "offset": [
-      149,
-      471
+      146,
+      475
      ]
     }
    }
@@ -85,32 +85,32 @@
   "pinch_reach": {
    "file": "pinch_reach.png",
    "size": [
-    398,
-    1473
+    495,
+    1449
    ],
    "fingertip": [
-    45.99,
-    73.96
+    48.74,
+    74.05
    ],
    "thread_exit": [
-    46.73,
-    287.64
+    44.92,
+    288.41
    ],
    "wrist": [
-    140.85,
-    473.19
+    138.27,
+    474.06
    ],
    "arm_exit": [
-    261.0,
-    1472.0
+    358.5,
+    1448.0
    ],
-   "arm_exit_width": 263,
-   "arm_direction_deg": 81.26,
-   "hand_width_px": 250.14,
+   "arm_exit_width": 262,
+   "arm_direction_deg": 77.29,
+   "hand_width_px": 249.91,
    "nails": {
     "file": "pinch_reach.nails.png",
     "offset": [
-     27,
+     30,
      4
     ]
    },
@@ -118,36 +118,36 @@
     "gold_bangle": {
      "file": "pinch_reach.gold_bangle.png",
      "offset": [
-      62,
-      540
+      73,
+      526
      ]
     },
     "pearl_beads": {
      "file": "pinch_reach.pearl_beads.png",
      "offset": [
-      66,
-      483
+      70,
+      474
      ]
     },
     "red_string": {
      "file": "pinch_reach.red_string.png",
      "offset": [
-      85,
-      480
+      87,
+      472
      ]
     },
     "ring": {
      "file": "pinch_reach.ring.png",
      "offset": [
       130,
-      143
+      144
      ]
     },
     "silver_chain": {
      "file": "pinch_reach.silver_chain.png",
      "offset": [
-      79,
-      502
+      84,
+      493
      ]
     }
    }
@@ -155,28 +155,28 @@
   "wrap_a": {
    "file": "wrap_a.png",
    "size": [
-    721,
-    1348
+    691,
+    1361
    ],
    "fingertip": [
     39.76,
-    59.02
+    59.0
    ],
    "thread_exit": [
-    171.46,
-    258.96
+    171.58,
+    259.01
    ],
    "wrist": [
-    334.31,
-    385.59
+    334.4,
+    385.87
    ],
    "arm_exit": [
-    584.5,
-    1347.0
+    554.5,
+    1360.0
    ],
    "arm_exit_width": 262,
-   "arm_direction_deg": 67.07,
-   "hand_width_px": 250.2,
+   "arm_direction_deg": 68.41,
+   "hand_width_px": 250.26,
    "nails": {
     "file": "wrap_a.nails.png",
     "offset": [
@@ -188,36 +188,36 @@
     "gold_bangle": {
      "file": "wrap_a.gold_bangle.png",
      "offset": [
-      274,
-      432
+      270,
+      438
      ]
     },
     "pearl_beads": {
      "file": "wrap_a.pearl_beads.png",
      "offset": [
-      268,
-      381
+      266,
+      385
      ]
     },
     "red_string": {
      "file": "wrap_a.red_string.png",
      "offset": [
-      283,
-      381
+      282,
+      384
      ]
     },
     "ring": {
      "file": "wrap_a.ring.png",
      "offset": [
-      200,
-      82
+      201,
+      83
      ]
     },
     "silver_chain": {
      "file": "wrap_a.silver_chain.png",
      "offset": [
-      283,
-      401
+      280,
+      405
      ]
     }
    }
@@ -225,28 +225,28 @@
   "wrap_b": {
    "file": "wrap_b.png",
    "size": [
-    477,
-    1390
+    478,
+    1393
    ],
    "fingertip": [
-    100.72,
-    134.4
+    101.05,
+    134.49
    ],
    "thread_exit": [
-    35.73,
-    230.9
+    35.78,
+    230.99
    ],
    "wrist": [
-    121.01,
-    417.61
+    121.1,
+    417.7
    ],
    "arm_exit": [
-    340.5,
-    1389.0
+    341.5,
+    1392.0
    ],
    "arm_exit_width": 262,
    "arm_direction_deg": 79.18,
-   "hand_width_px": 249.28,
+   "hand_width_px": 249.32,
    "nails": {
     "file": "wrap_b.nails.png",
     "offset": [
@@ -259,21 +259,21 @@
      "file": "wrap_b.gold_bangle.png",
      "offset": [
       55,
-      468
+      469
      ]
     },
     "pearl_beads": {
      "file": "wrap_b.pearl_beads.png",
      "offset": [
       53,
-      416
+      417
      ]
     },
     "red_string": {
      "file": "wrap_b.red_string.png",
      "offset": [
       71,
-      415
+      416
      ]
     },
     "ring": {
@@ -287,7 +287,7 @@
      "file": "wrap_b.silver_chain.png",
      "offset": [
       67,
-      436
+      437
      ]
     }
    }
@@ -295,28 +295,28 @@
   "tug": {
    "file": "tug.png",
    "size": [
-    475,
-    1458
+    506,
+    1445
    ],
    "fingertip": [
-    49.15,
-    59.73
+    49.01,
+    59.63
    ],
    "thread_exit": [
-    49.74,
-    284.83
+    49.78,
+    284.89
    ],
    "wrist": [
-    149.62,
-    470.12
+    149.38,
+    470.23
    ],
    "arm_exit": [
-    338.5,
-    1457.0
+    369.5,
+    1444.0
    ],
    "arm_exit_width": 262,
-   "arm_direction_deg": 78.3,
-   "hand_width_px": 250.14,
+   "arm_direction_deg": 76.97,
+   "hand_width_px": 250.03,
    "nails": {
     "file": "tug.nails.png",
     "offset": [
@@ -328,22 +328,22 @@
     "gold_bangle": {
      "file": "tug.gold_bangle.png",
      "offset": [
-      81,
-      529
+      85,
+      522
      ]
     },
     "pearl_beads": {
      "file": "tug.pearl_beads.png",
      "offset": [
-      79,
-      474
+      81,
+      470
      ]
     },
     "red_string": {
      "file": "tug.red_string.png",
      "offset": [
-      98,
-      472
+      100,
+      469
      ]
     },
     "ring": {
@@ -356,8 +356,8 @@
     "silver_chain": {
      "file": "tug.silver_chain.png",
      "offset": [
-      92,
-      493
+      95,
+      489
      ]
     }
    }

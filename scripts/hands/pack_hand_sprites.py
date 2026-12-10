@@ -115,7 +115,7 @@ def main() -> None:
         "accessories": accessories,
         "poses": poses,
     }
-    (out / "hands.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+    (out / "hands.json").write_bytes((json.dumps(info, indent=1) + "\n").encode("utf-8"))
     total = sum(p.stat().st_size for p in out.glob("*.png"))
     print(f"{len(poses)} poses, {len(list(out.glob('*.png')))} png, {total / 1e6:.1f} MB -> {out}")
 

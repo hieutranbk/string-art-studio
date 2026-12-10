@@ -77,3 +77,13 @@ Demo `outputs/hands/placement_demo.mp4`, preset `topdown_wood_vertical` (1080×1
 | Lệch hướng cánh tay so với hướng vai | trung vị 2,1°, p95 14,4° (ở 40 dây/s giới hạn tốc độ xoay hãm lại, đúng ý đồ) |
 | Thời gian vẽ tay mỗi frame (warp + ghép, chỉ trong vùng tay) | trung vị 2,1 ms, p95 3,8 ms |
 
+## Task 3.3: cử chỉ đi chỉ (2026-12-10)
+
+Demo `outputs/hands/gesture_1lps.mp4` (1080×1920) và `gesture_1lps_closeup.mp4` (cận cảnh 2,5×): 20 dây đầu của chuỗi Tesla ở 1 dây/s, 648 frame. Dây căng trong demo vẽ tạm bằng `cv2.line`.
+
+| Chỉ số | Giá trị |
+|---|---|
+| Vẽ tay mỗi frame (gồm cả frame crossfade) | trung vị 2,3 ms, p95 5,1 ms (trước khi trộn bằng uint8 là p95 89 ms) |
+| Thay đổi vận tốc giữa hai mẫu liên tiếp (240 Hz) | < 12% tốc độ đỉnh (test) |
+| Lệch vị trí qua mọi ranh giới pha (±0,1 ms) | < 1 px (test) |
+

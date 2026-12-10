@@ -35,11 +35,12 @@ def _rig(scene: SceneConfig, **hands: object) -> HandRig:
 
 
 def _arm_angle_error(rig: HandRig, pl) -> float:
-    """Angle between the sprite's fingertip->arm-exit vector and the fingertip->shoulder direction."""
+    """Angle between the drawn wrist -> arm-exit direction and the fingertip -> shoulder direction
+    (the arm is anchored on the shared forearm, docs/04 §5.3)."""
     spr = rig.sprite(pl.side, pl.pose)
-    ex = apply_affine(pl.matrix, spr.arm_exit)
+    ex, wr = apply_affine(pl.matrix, spr.arm_exit), apply_affine(pl.matrix, spr.wrist)
     sx, sy = rig.cfg.shoulder_anchors[pl.side]
-    a = math.degrees(math.atan2(ex[1] - pl.fingertip[1], ex[0] - pl.fingertip[0]))
+    a = math.degrees(math.atan2(ex[1] - wr[1], ex[0] - wr[0]))
     b = math.degrees(math.atan2(sy - pl.fingertip[1], sx - pl.fingertip[0]))
     return abs(wrap_deg(a - b))
 
@@ -76,7 +77,7 @@ def test_hand_points_at_the_shoulder_with_the_fingertip_on_target(scene: SceneCo
         pl = rig.place(xy, float(i))
         spr = rig.sprite("right", "pinch")
         assert apply_affine(pl.matrix, spr.fingertip) == pytest.approx(xy, abs=1e-6)
-        assert _arm_angle_error(rig, pl) < 1e-6
+        assert _arm_angle_error(rig, pl) < 0.05
     # size: hand width = scale * board diameter (x reach scale 0.95..1.05)
     spr = rig.sprite("right", "rest")
     width = load_hand_set(SET_DIR).poses["rest"].hand_width_px * rig.base_scale
@@ -178,7 +179,7 @@ def test_hand_selection_and_left_hand(scene: SceneConfig) -> None:
     rig = _rig(scene, handedness="left", shoulder_anchors=anchors)
     xy = tuple(geo.pins_xy[60])
     pl = rig.place(xy, 0.0)
-    assert pl.side == "left" and _arm_angle_error(rig, pl) < 1e-6
+    assert pl.side == "left" and _arm_angle_error(rig, pl) < 0.05
     right = rig.sprite("right", "pinch")
     left = rig.sprite("left", "pinch")
     assert np.array_equal(left.image, right.image[:, ::-1])
@@ -187,3 +188,22 @@ def test_hand_selection_and_left_hand(scene: SceneConfig) -> None:
 def test_hands_config_defaults_for_placement() -> None:
     h = HandsConfig()
     assert h.max_turn_deg_s == 240.0 and h.scale == 0.15 and set(h.shoulder_anchors) == {"left", "right"}
+
+
+def test_pose_change_keeps_the_arm(scene: SceneConfig) -> None:
+    """All poses share one arm: switching pose moves only the hand, the arm stays put."""
+    rig = _rig(scene)
+    xy = tuple(rig.geometry.pins_xy[60])
+    a = rig.place(xy, 0.0, pose="wrap_a")
+    b = rig.with_pose(a, "wrap_b")
+    assert a.angle_deg == b.angle_deg and a.anchor == b.anchor
+    sa, sb = rig.sprite("right", "wrap_a"), rig.sprite("right", "wrap_b")
+    wa, wb = apply_affine(a.matrix, sa.wrist), apply_affine(b.matrix, sb.wrist)
+    assert math.dist(wa, wb) < 1.0
+    # cross-fading: the blended fingertip stays on the target, the end pose lands exactly on it
+    mid = rig.place(xy, 1 / 30, pose="wrap_b", blend_from="wrap_a", blend=0.5)
+    fa = apply_affine(mid.matrix, sb.fingertip)
+    fb = apply_affine(rig.with_pose(mid, "wrap_a").matrix, sa.fingertip)
+    assert ((fa[0] + fb[0]) / 2, (fa[1] + fb[1]) / 2) == pytest.approx(xy, abs=1e-6)
+    end = rig.place(xy, 2 / 30, pose="wrap_b", blend_from="wrap_a", blend=1.0)
+    assert apply_affine(end.matrix, sb.fingertip) == pytest.approx(xy, abs=1e-6)

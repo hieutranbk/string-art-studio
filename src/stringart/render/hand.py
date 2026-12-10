@@ -1,7 +1,8 @@
 """Craftsman hand sprites: loading, appearance (nails, bracelet, ring), mirroring. Spec: docs/04 §5.
 
 Roadmap task 3.1 (sprites, styles) and 3.2 (`HandRig`: shoulder anchor, rotation about the
-fingertip with a turn-rate limit, dominant/switching hand, reach and lift scale). Motion: tasks 3.3+.
+fingertip with a turn-rate limit, dominant/switching hand, reach and lift scale) and 3.3 (`HandMotion`:
+tug -> carry -> wrap per line, poses, human variation; `HandAnimator` draws it). Fast lines: 3.5.
 
 A sprite set lives in `<sprites_dir>/<model>/` and is produced by `scripts/hands/` (Blender + MPFB2,
 CC0). `hands.json` lists the poses; every anchor is in sprite pixels (x right, y down) of the
@@ -12,6 +13,7 @@ is lengthened by repeating the last row (cv2 BORDER_REPLICATE) so it always reac
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -384,6 +386,8 @@ class HandPlacement:
     scale: float  # extra scale on top of the base size (reach x lift)
     matrix: np.ndarray  # 2x3 affine: prepared sprite px -> frame px
     thread_exit: tuple[float, float]  # frame px
+    heading_deg: float = 0.0  # filtered direction fingertip -> shoulder (image coordinates)
+    anchor: tuple[float, float] = (0.0, 0.0)  # frame position of the arm exit (shared by all poses)
 
 
 def placement_matrix(
@@ -513,18 +517,72 @@ class HandRig:
         pose: str = "pinch",
         height: float = 0.0,
         side: str | None = None,
+        angle_offset_deg: float = 0.0,
+        scale_mul: float = 1.0,
+        blend_from: str | None = None,
+        blend: float = 1.0,
     ) -> HandPlacement:
-        """Placement with the fingertip exactly at xy (frame px) at time t; call once per frame, in order."""
+        """Placement with the fingertip at xy (frame px) at time t; call once per frame, in order.
+
+        Sprites are anchored on the arm, which is the same in every pose (one forearm in the Blender
+        rig): all poses share one rotation (the filtered heading fingertip -> shoulder minus the
+        reference wrist -> arm-exit direction), so a pose change never rotates or doubles the arm.
+        While cross-fading from `blend_from` (weight 1 - blend), the arm anchor is placed so that the
+        blended fingertip is at xy; at blend = 1 the pose's fingertip is exactly at xy."""
         side = side or self.selector.side
-        spr = self.sprite(side, pose)
         sx, sy = self.cfg.shoulder_anchors[side]
-        target = float(np.degrees(np.arctan2(sy - xy[1], sx - xy[0]))) - spr.arm_direction_deg
-        angle = self._filters[side].update(target, t)
+        heading = self._filters[side].update(float(np.degrees(np.arctan2(sy - xy[1], sx - xy[0]))), t)
         lift = 1.0 + LIFT_SCALE * float(np.clip(height, 0.0, 1.0))
-        s = (REACH_SCALE[0] + (REACH_SCALE[1] - REACH_SCALE[0]) * self.reach(side, xy)) * lift
-        m = placement_matrix(spr.fingertip, xy, angle, s * spr.scale)
+        s = (REACH_SCALE[0] + (REACH_SCALE[1] - REACH_SCALE[0]) * self.reach(side, xy)) * lift * scale_mul
+        ref = self.sprite(side, REF_POSE)
+        ref_dir = float(
+            np.degrees(np.arctan2(ref.arm_exit[1] - ref.wrist[1], ref.arm_exit[0] - ref.wrist[0]))
+        )
+        angle = wrap_deg(heading - ref_dir + angle_offset_deg)
+        offs = (
+            [(pose, 1.0)]
+            if blend_from is None or blend >= 1.0
+            else [(blend_from, 1.0 - blend), (pose, blend)]
+        )
+        o = np.zeros(2)
+        for q, w in offs:
+            sq = self.sprite(side, q)
+            o += w * (np.asarray(sq.fingertip) - np.asarray(sq.arm_exit))
+        a = np.radians(angle)
+        k = s * ref.scale
+        rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]) * k
+        anchor = np.asarray(xy, float) - rot @ o
+        return self._placement(side, pose, (float(xy[0]), float(xy[1])), heading, angle, s, anchor)
+
+    def _placement(
+        self,
+        side: str,
+        pose: str,
+        xy: tuple[float, float],
+        heading: float,
+        angle: float,
+        s: float,
+        anchor: np.ndarray,
+    ) -> HandPlacement:
+        spr = self.sprite(side, pose)
+        m = placement_matrix(spr.arm_exit, (float(anchor[0]), float(anchor[1])), angle, s * spr.scale)
         return HandPlacement(
-            side, pose, (float(xy[0]), float(xy[1])), angle, s, m, apply_affine(m, spr.thread_exit)
+            side,
+            pose,
+            xy,
+            angle,
+            s,
+            m,
+            apply_affine(m, spr.thread_exit),
+            heading,
+            (float(anchor[0]), float(anchor[1])),
+        )
+
+    def with_pose(self, placement: HandPlacement, pose: str) -> HandPlacement:
+        """The same arm placement (anchor, rotation, size) drawn with another pose; no filter update."""
+        p = placement
+        return self._placement(
+            p.side, pose, p.fingertip, p.heading_deg, p.angle_deg, p.scale, np.asarray(p.anchor)
         )
 
     def reset(self) -> None:
@@ -546,6 +604,35 @@ class HandRig:
         x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, self.w), min(y1, self.h)
         return None if x0 >= x1 or y0 >= y1 else (x0, y0, x1, y1)
 
+    def render_blend(self, frame: np.ndarray, layers: list[tuple[HandPlacement, float]]) -> None:
+        """Cross-fade several placements (weights sum to 1): blend the warped sprites, composite once."""
+        layers = [(p, w) for p, w in layers if w > 1e-4]
+        if len(layers) == 1:
+            self.render(frame, layers[0][0])
+            return
+        rois = [self._roi(p.matrix, self.sprite(p.side, p.pose)) for p, _ in layers]
+        rois = [r for r in rois if r is not None]
+        if not rois:
+            return
+        x0, y0 = min(r[0] for r in rois), min(r[1] for r in rois)
+        x1, y1 = max(r[2] for r in rois), max(r[3] for r in rois)
+        acc: np.ndarray | None = None
+        total = 0.0
+        for p, w in layers:
+            m = p.matrix.copy()
+            m[:, 2] -= (x0, y0)
+            img = self.sprite(p.side, p.pose).image
+            warped = cv2.warpAffine(
+                img, m, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+            )
+            if acc is None:
+                acc, total = warped, w
+            else:  # running weighted mean, uint8 SIMD
+                acc = cv2.addWeighted(acc, total / (total + w), warped, w / (total + w), 0.0)
+                total += w
+        if acc is not None:
+            _over_into(frame[y0:y1, x0:x1], acc, 1.0)
+
     def render(self, frame: np.ndarray, placement: HandPlacement, opacity: float = 1.0) -> None:
         """Draw the hand over `frame` (opaque uint8 RGBA, in place).
 
@@ -562,3 +649,326 @@ class HandRig:
             spr.image, m, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
         )
         _over_into(frame[y0:y1, x0:x1], warped, float(min(opacity, 1.0)))
+
+
+# ============================================================================ gesture (task 3.3)
+
+PX_UNIT_RADIUS = 450.0  # board outer radius at which the px constants below are defined (900 px board)
+TUG_PX = 8.0  # tug pull length
+TUG_EASE_POWER = 1.6  # > 1: the tug pulls fast (peak at ~35% of the phase) and releases slowly
+CARRY_BULGE = (0.04, 0.08)  # lateral bulge of the carry path, fraction of its length
+CARRY_HANDLE = 0.33  # Bezier handle length, fraction of the chord
+PHASE_JITTER = 0.10  # +- relative jitter of each phase share
+WRAP_RADIUS_JITTER = 0.15
+WRAP_ENTRY_SPEED = 1.3  # wrap entry speed relative to the mean wrap speed
+NOISE_PX = 1.5  # positional hand tremor amplitude
+NOISE_ROT_DEG = 1.5
+BREATH = 0.005  # +- scale
+NOISE_FREQS_HZ = (0.7, 1.3, 2.1)
+WRAP_NOISE_FACTOR = 0.4  # steadier hand while wrapping
+POSE_CROSSFADE_S = 0.05  # 1-2 frames: longer fades show a double hand
+REACH_POSE_AT = 0.65  # stateless pinch / pinch_reach threshold for a planned carry
+
+
+def _hermite(p0: float, v0: float, p1: float, v1: float, dur: float, t: float) -> tuple[float, float]:
+    """Cubic Hermite position and velocity at t in [0, dur] (velocities in units per second)."""
+    if dur <= 0:
+        return p1, 0.0
+    u = min(max(t / dur, 0.0), 1.0)
+    m0, m1 = v0 * dur, v1 * dur
+    h00, h10, h01, h11 = 2 * u**3 - 3 * u**2 + 1, u**3 - 2 * u**2 + u, -2 * u**3 + 3 * u**2, u**3 - u**2
+    d00, d10, d01, d11 = 6 * u**2 - 6 * u, 3 * u**2 - 4 * u + 1, -6 * u**2 + 6 * u, 3 * u**2 - 2 * u
+    pos = h00 * p0 + h10 * m0 + h01 * p1 + h11 * m1
+    vel = (d00 * p0 + d10 * m0 + d01 * p1 + d11 * m1) / dur
+    return pos, vel
+
+
+def _unit(v: np.ndarray) -> np.ndarray:
+    n = float(np.hypot(v[0], v[1]))
+    return v / n if n > 1e-12 else np.array([1.0, 0.0])
+
+
+@dataclass(frozen=True)
+class HandState:
+    """Planned hand state at one instant (before placement / filtering)."""
+
+    xy: tuple[float, float]  # fingertip, frame px (tremor included)
+    pose: str
+    height: float  # 0 = on the board ... 1 = lifted
+    phase: str  # "before" | "tug" | "carry" | "wrap" | "after"
+    line: int  # line index the gesture belongs to (-1 before the first line)
+    target_xy: tuple[float, float]  # pin being strung (for hand selection)
+    prev_pose: str | None = None  # pose being faded out
+    blend: float = 1.0  # weight of `pose` (1 - blend for prev_pose)
+    angle_noise_deg: float = 0.0
+    scale_mul: float = 1.0
+
+
+class LineGesture:
+    """Tug -> carry -> wrap of one line a -> b (next pin c), timed by the timeline (docs/04 §5.1, §5.4).
+
+    Wrap ends exactly at `t1` (the line's commit time). Velocity is continuous: zero at the tug ends
+    (the hand stops where the motion reverses), and the carry flows into the wrap with matching speed
+    and direction (the Bezier's end tangent is the arc's start tangent).
+    """
+
+    def __init__(
+        self,
+        start_xy: np.ndarray,
+        a: np.ndarray,
+        b: np.ndarray,
+        c: np.ndarray | None,
+        center: np.ndarray,
+        t0: float,
+        t1: float,
+        wrap_radius: float,
+        px_unit: float,
+        shares: tuple[float, float, float],
+        bulge: float,
+    ) -> None:
+        self.t0, self.t1 = t0, t1
+        d = t1 - t0
+        st, sc, _ = shares
+        self.t_tug, self.t_carry = t0 + st * d, t0 + (st + sc) * d
+        self.a, self.b = a, b
+        self.start = np.asarray(start_xy, float)
+        u_in = _unit(b - a)
+        u_out = _unit(c - b) if c is not None else _unit(center - b)
+        self.u_out = u_out
+        # wrap: arc around b from direction u_in to u_out, around the outside of the V a-b-c
+        r = wrap_radius
+        th_in, th_out = np.arctan2(u_in[1], u_in[0]), np.arctan2(u_out[1], u_out[0])
+        inner = _unit(-u_in + u_out) if c is not None else _unit(center - b)
+        th_m = np.arctan2(inner[1], inner[0])
+        ccw = (th_out - th_in) % (2 * np.pi)
+        if (th_m - th_in) % (2 * np.pi) < ccw:  # the ccw sweep passes through the V: go the other way
+            ccw -= 2 * np.pi
+        self.r, self.th0, self.sweep = r, float(th_in), float(ccw)
+        self.arc_len = abs(self.sweep) * r
+        wrap_dur = max(t1 - self.t_carry, 1e-6)
+        self.v_wrap = WRAP_ENTRY_SPEED * self.arc_len / wrap_dur
+        # carry: cubic Bezier from the tug start to the arc start, end tangent = arc tangent
+        p3 = b + r * np.array([np.cos(self.th0), np.sin(self.th0)])
+        tan = np.sign(self.sweep) * np.array([-np.sin(self.th0), np.cos(self.th0)])
+        p0 = self.start
+        chord = float(np.hypot(*(p3 - p0)))
+        side = _unit(np.array([-(p3 - p0)[1], (p3 - p0)[0]]))
+        p1 = p0 + _unit(p3 - p0) * chord * CARRY_HANDLE + side * bulge * chord
+        p2 = p3 - tan * chord * CARRY_HANDLE
+        self.bez = np.array([p0, p1, p2, p3])
+        us = np.linspace(0.0, 1.0, 65)
+        pts = self._bezier(us)
+        seg = np.hypot(*np.diff(pts, axis=0).T)
+        self.lut_u, self.lut_s = us, np.concatenate([[0.0], np.cumsum(seg)])
+        self.carry_len = float(self.lut_s[-1])
+        carry_dur = max(self.t_carry - self.t_tug, 1e-6)
+        self.v_wrap = min(self.v_wrap, 2.5 * self.carry_len / carry_dur)  # keeps the carry monotonic
+        self.tug_dir = _unit(p1 - p0)
+        self.tug_len = TUG_PX * px_unit
+
+    def _bezier(self, u: np.ndarray) -> np.ndarray:
+        u = np.asarray(u, float)[..., None]
+        p0, p1, p2, p3 = self.bez
+        return (1 - u) ** 3 * p0 + 3 * (1 - u) ** 2 * u * p1 + 3 * (1 - u) * u**2 * p2 + u**3 * p3
+
+    def phase(self, t: float) -> str:
+        """tug | carry | wrap."""
+        return "tug" if t < self.t_tug else ("carry" if t < self.t_carry else "wrap")
+
+    def position(self, t: float) -> tuple[np.ndarray, float, float]:
+        """(fingertip xy, height, phase progress 0..1) at time t in [t0, t1]."""
+        if t < self.t_tug:
+            q = (t - self.t0) / max(self.t_tug - self.t0, 1e-9)
+            q2 = 1.0 - (1.0 - min(max(q, 0.0), 1.0)) ** TUG_EASE_POWER
+            bump = float(np.sin(np.pi * q2)) ** 2
+            return self.start + self.tug_dir * self.tug_len * bump, 0.15 * bump, q
+        if t < self.t_carry:
+            dur = self.t_carry - self.t_tug
+            s, _ = _hermite(0.0, 0.0, self.carry_len, self.v_wrap, dur, t - self.t_tug)
+            u = float(np.interp(s, self.lut_s, self.lut_u))
+            q = (t - self.t_tug) / max(dur, 1e-9)
+            return self._bezier(u), float(np.sin(np.pi * q)) ** 0.7, q
+        dur = self.t1 - self.t_carry
+        w, _ = _hermite(0.0, self.v_wrap / max(self.arc_len, 1e-9), 1.0, 0.0, dur, t - self.t_carry)
+        th = self.th0 + self.sweep * w
+        q = (t - self.t_carry) / max(dur, 1e-9)
+        return self.b + self.r * np.array([np.cos(th), np.sin(th)]), 0.0, q
+
+    @property
+    def end_xy(self) -> np.ndarray:
+        """Fingertip when the line commits (end of the wrap)."""
+        th = self.th0 + self.sweep
+        return self.b + self.r * np.array([np.cos(th), np.sin(th)])
+
+
+class HandMotion:
+    """Planned fingertip path, height and pose over the whole video (pure function of time)."""
+
+    def __init__(
+        self,
+        cfg: HandsConfig,
+        geometry: SceneGeometry,
+        sequence: np.ndarray,
+        line_start: np.ndarray,
+        line_end: np.ndarray,
+        carry_pose_of: Callable[[tuple[float, float]], str] | None = None,
+        noise: bool = True,
+    ) -> None:
+        self.cfg = cfg
+        self.points = np.asarray(geometry.pins_xy, float)[np.asarray(sequence)]
+        self.center = np.asarray(geometry.center, float)
+        self.line_start = np.asarray(line_start, float)
+        self.line_end = np.asarray(line_end, float)
+        self.k = len(self.line_end)
+        self.px_unit = geometry.outer_radius / PX_UNIT_RADIUS
+        self.carry_pose_of = carry_pose_of or (lambda xy: "pinch")
+        self.noise = noise
+        rng = np.random.default_rng(cfg.seed)
+        n = max(self.k, 1)
+        ph = np.array([cfg.phases.tug, cfg.phases.carry, cfg.phases.wrap])
+        jit = ph * (1 + rng.uniform(-PHASE_JITTER, PHASE_JITTER, size=(n, 3)))
+        self.shares = jit / jit.sum(axis=1, keepdims=True)
+        self.bulge = rng.uniform(*CARRY_BULGE, size=n) * rng.choice([-1.0, 1.0], size=n)
+        self.wrap_r = cfg.wrap_radius_px * (1 + rng.uniform(-WRAP_RADIUS_JITTER, WRAP_RADIUS_JITTER, size=n))
+        self._noise_phase = rng.uniform(0, 2 * np.pi, size=(4, len(NOISE_FREQS_HZ)))
+        self._cache: dict[int, LineGesture] = {}
+        self._poses: dict[int, str] = {}
+
+    def rest_xy(self) -> np.ndarray:
+        """Fingertip before the first line: just outside the first pin, towards the second."""
+        p0 = self.points[0]
+        nxt = self.points[1] if len(self.points) > 1 else self.center
+        return p0 + self.cfg.wrap_radius_px * _unit(nxt - p0)
+
+    def gesture(self, k: int) -> LineGesture:
+        """Gesture of line k (cached; built in order because each starts where the previous ended)."""
+        if k in self._cache:
+            return self._cache[k]
+        start = self.rest_xy() if k == 0 else self.gesture(k - 1).end_xy
+        a, b = self.points[k], self.points[k + 1]
+        c = self.points[k + 2] if k + 2 < len(self.points) else None
+        g = LineGesture(
+            start,
+            a,
+            b,
+            c,
+            self.center,
+            float(self.line_start[k]),
+            float(self.line_end[k]),
+            float(self.wrap_r[k]),
+            self.px_unit,
+            tuple(self.shares[k]),
+            float(self.bulge[k]),
+        )
+        self._cache[k] = g
+        if len(self._cache) > 64:  # keep memory bounded on long sequences
+            for old in sorted(self._cache)[:16]:
+                if old != k and old != k - 1:
+                    del self._cache[old]
+        return g
+
+    def _carry_pose(self, k: int) -> str:
+        if k not in self._poses:
+            self._poses[k] = self.carry_pose_of(tuple(self.points[k + 1]))
+        return self._poses[k]
+
+    def _pose_at(self, k: int, g: LineGesture, t: float) -> tuple[str, float]:
+        """Pose at t and the time that pose started."""
+        if t < g.t_tug:
+            return "tug", g.t0
+        if t < g.t_carry:
+            return self._carry_pose(k), g.t_tug
+        mid = (g.t_carry + g.t1) / 2
+        return ("wrap_a", g.t_carry) if t < mid else ("wrap_b", mid)
+
+    def _noise(self, t: float) -> tuple[float, float, float, float]:
+        if not self.noise:
+            return 0.0, 0.0, 0.0, 1.0
+        w = np.array(NOISE_FREQS_HZ)
+        s = np.sin(2 * np.pi * w * t + self._noise_phase) @ (np.array([1.0, 0.6, 0.35]) / 1.95)
+        return (
+            NOISE_PX * self.px_unit * s[0],
+            NOISE_PX * self.px_unit * s[1],
+            NOISE_ROT_DEG * s[2],
+            1.0 + BREATH * s[3],
+        )
+
+    def state(self, t: float) -> HandState:
+        """Hand state at time t (seconds)."""
+        if self.k == 0 or t < self.line_start[0]:
+            xy = self.rest_xy()
+            return HandState(tuple(xy), "rest", 0.0, "before", -1, tuple(self.points[0]))
+        k = int(np.searchsorted(self.line_end, t, side="left"))
+        if k >= self.k:
+            g = self.gesture(self.k - 1)
+            return HandState(tuple(g.end_xy), "rest", 0.0, "after", self.k, tuple(g.b))
+        g = self.gesture(k)
+        tt = min(max(t, g.t0), g.t1)
+        xy, h, _ = g.position(tt)
+        phase = g.phase(tt)
+        pose, since = self._pose_at(k, g, tt)
+        prev, blend = None, 1.0
+        if tt - since < POSE_CROSSFADE_S:
+            before = since - 1e-6
+            if before >= g.t0:
+                prev = self._pose_at(k, g, before)[0]
+            elif k > 0:
+                prev = "wrap_b"
+            else:
+                prev = "rest"
+            blend = (tt - since) / POSE_CROSSFADE_S
+            if prev == pose:
+                prev, blend = None, 1.0
+        nx, ny, rot, sc = self._noise(t)
+        f = WRAP_NOISE_FACTOR if phase == "wrap" else 1.0
+        xy = (float(xy[0] + f * nx), float(xy[1] + f * ny))
+        return HandState(xy, pose, h, phase, k, tuple(g.b), prev, blend, f * rot, sc)
+
+
+class HandAnimator:
+    """HandMotion + HandRig: draws the craftsman hand for each frame (call with increasing t)."""
+
+    def __init__(
+        self,
+        cfg: HandsConfig,
+        geometry: SceneGeometry,
+        frame_size: tuple[int, int],
+        sequence: np.ndarray,
+        line_start: np.ndarray,
+        line_end: np.ndarray,
+        sprites: HandSpriteSet | None = None,
+    ) -> None:
+        self.rig = HandRig(cfg, geometry, frame_size, sprites=sprites)
+
+        def carry_pose(xy: tuple[float, float]) -> str:
+            reach = self.rig.reach(self.rig.selector.side, xy)
+            return "pinch_reach" if reach > REACH_POSE_AT else "pinch"
+
+        self.motion = HandMotion(cfg, geometry, sequence, line_start, line_end, carry_pose)
+
+    def place(self, t: float) -> tuple[HandState, HandPlacement]:
+        """State and placement at time t (updates the rotation filter)."""
+        st = self.motion.state(t)
+        side = self.rig.selector.update(st.target_xy, allow_switch=st.phase == "wrap")
+        pl = self.rig.place(
+            st.xy,
+            t,
+            st.pose,
+            st.height,
+            side,
+            angle_offset_deg=st.angle_noise_deg,
+            scale_mul=st.scale_mul,
+            blend_from=st.prev_pose,
+            blend=st.blend,
+        )
+        return st, pl
+
+    def draw(self, frame: np.ndarray, t: float) -> tuple[HandState, HandPlacement]:
+        """Draw the hand at time t over `frame` (opaque uint8 RGBA, in place)."""
+        st, pl = self.place(t)
+        if st.prev_pose is not None and st.blend < 1.0:
+            prev = self.rig.with_pose(pl, st.prev_pose)
+            self.rig.render_blend(frame, [(prev, 1.0 - st.blend), (pl, st.blend)])
+        else:
+            self.rig.render(frame, pl)
+        return st, pl
