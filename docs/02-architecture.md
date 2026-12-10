@@ -54,8 +54,8 @@ stringart-studio/
 │  │  └─ export.py              ← JSON, TXT, PNG preview, PDF
 │  ├─ render/
 │  │  ├─ canvas.py              ← lớp chỉ tích lũy (thread layer)
-│  │  ├─ scene.py               ← dựng cảnh: bàn, khung, đinh, số, giấy
-│  │  ├─ hand.py                ← hoạt ảnh bàn tay
+│  │  ├─ scene.py               ← dựng cảnh: bàn, khung, đinh, số
+│  │  ├─ hand.py                ← tay người thợ: đặt tay, cử chỉ đi chỉ, chỉ tự do
 │  │  ├─ camera.py              ← zoom/pan/shake
 │  │  ├─ timeline.py            ← lập lịch: line nào ở frame nào, Draw Speed
 │  │  ├─ compositor.py          ← ghép các lớp thành frame
@@ -146,8 +146,7 @@ background: { type: texture, file: assets/textures/wood_table.jpg }
 board: { diameter_px: 900, center: [540, 1060], face_color: "#f7f5ef", rim_color: "#efe3c2", rim_width_px: 34 }
 pins: { style: brass_nail, radius_px: 3.2, labels_every: 5, highlight: { 1: red, 50: blue, 100: red, 150: blue } }
 thread: { color: "#1d2433", width_px: 0.9, opacity: 0.18 }
-sheet: { enabled: true, position: [30, 40], rotation_deg: -6, highlight_current_step: true }
-hands: { enabled: true, skin_tone: medium, second_hand_on_sheet: true }
+hands: { enabled: true, handedness: right, spool_anchor: [1180, 2100], support_hand: false }   # 04 §5.8
 timing: { intro_s: 2.0, outro_s: 3.0, draw_speed: auto, target_duration_s: 24 }
 ```
 
@@ -155,6 +154,6 @@ timing: { intro_s: 2.0, outro_s: 3.0, draw_speed: auto, target_duration_s: 24 }
 
 1. **Deterministic:** cùng ảnh + cấu hình + seed thì cùng kết quả (để test hồi quy).
 2. **Cache mọi thứ tốn kém:** line pixels theo `(num_pins, resolution)`; lớp nền tĩnh của cảnh.
-3. **Tách lớp render:** nền tĩnh, lớp chỉ tích lũy, đinh (vẽ đè lên chỉ), dây đang căng, tay và bóng, overlay. Chỉ lớp động mới vẽ lại mỗi frame.
+3. **Tách lớp render:** nền tĩnh, lớp chỉ tích lũy, đinh (vẽ đè lên chỉ), dây đang căng, tay người thợ và bóng, overlay. Chỉ lớp động mới vẽ lại mỗi frame.
 4. **Đơn vị vật lý trong cấu hình** (mm cho khung/chỉ), chuyển sang px ở một chỗ duy nhất.
 5. **CLI trước, UI sau:** mọi tính năng chạy được bằng CLI rồi mới gắn UI.

@@ -6,7 +6,7 @@
 - **Khung hình cuối phải khớp `preview.png`** của Generator (cùng mô hình tối màu).
 - Ba mức thực hiện, làm lần lượt:
   1. **Level 1, chỉ dây:** các dây xuất hiện dần trên khung (không tay). Đủ cho video nền tối giản.
-  2. **Level 2, tay 2D sprite:** tay cầm chỉ di chuyển giữa các đinh, tay thứ hai dò tờ giấy, bóng đổ, camera.
+  2. **Level 2, tay 2D sprite:** tay người thợ đi chỉ qua từng đinh (kéo căng, vòng đinh, giật căng), chỉ tự do ra cuộn, bóng đổ, camera. Không có tờ hướng dẫn hay tay dò hàng (§5).
   3. **Level 3, hoàn thiện:** tay render từ mô hình 3D (Blender), âm thanh, color grading, nhiều preset cảnh.
 
 ## 2. Các lớp cảnh (z-order, từ dưới lên)
@@ -19,14 +19,14 @@
 | 4 | Vành số | tĩnh | Vành màu kem, số mỗi 5 đinh, xoay theo tiếp tuyến; số 1/200 đỏ, 50 và 150 xanh, 100 đỏ (cấu hình được) |
 | 5 | **Lớp chỉ tích luỹ** | động (chỉ thêm) | Surface giữ nguyên qua các frame, mỗi frame vẽ thêm các dây mới |
 | 6 | Đinh | tĩnh | Đầu đinh đồng/bạc: gradient tròn + điểm sáng + bóng nhỏ; vẽ **trên** lớp chỉ |
-| 7 | Dây đang căng | động | Đoạn từ đinh cuối cùng tới đầu ngón tay (+ đoạn mờ ra ngoài khung tới cuộn chỉ) |
-| 8 | Tờ hướng dẫn | gần tĩnh | Giấy A4 in bảng số đinh, đặt lệch góc trên trái; ô bước hiện tại được tô/gạch |
-| 9 | Bóng tay | động | Alpha của sprite tay chuyển đen, blur 10–14px, offset (8,12), opacity 0.3–0.4 |
-| 10 | Tay | động | Tay cầm chỉ + tay dò giấy |
+| 7 | Dây đang căng | động | Đoạn từ điểm tiếp xúc đinh vừa móc tới đầu ngón tay (§5.6) |
+| 8 | *(bỏ)* | | Trước đây là tờ hướng dẫn; đã bỏ (§5). Giữ số thứ tự để không đổi số các lớp sau |
+| 9 | Bóng tay | động | Alpha của sprite tay chuyển đen, blur 10–14px (tăng theo độ cao tay), offset theo hướng sáng, opacity 0.3–0.4 |
+| 10 | Tay người thợ | động | Đoạn chỉ tự do ra cuộn (dưới) + tay đi chỉ (+ tay giữ chỉ, tuỳ chọn) |
 | 11 | Overlay | động | Bộ đếm bước, thanh tiến độ, tiêu đề, watermark (bật/tắt) |
 | 12 | Hậu kỳ | toàn frame | Camera transform, vignette, grain, LUT màu ấm nhẹ |
 
-Lớp 1–4 và 6 render **một lần** (cache); lớp 8 render lại chỉ khi đổi hàng.
+Lớp 1–4 và 6 render **một lần** (cache). Lớp 9–10 vẽ sau camera warp, trong không gian output (§5.7).
 
 Cài đặt (task 2.2, `render/scene.py`): lớp 1–4 gộp thành ảnh RGBA đục `below`, lớp 6 thành ảnh RGBA **premultiplied** trong suốt `pins` (lưu ý `skia.Image.toarray` mặc định trả unpremultiplied, phải truyền `alphaType=kPremul`). Cache trong bộ nhớ theo (scene config, số đinh, quy ước đánh số).
 - Nền `texture`: dùng `background.file` (co phủ khung hình); thiếu file thì sinh **vân gỗ thủ tục** (ván, vân uốn quanh mắt gỗ, đốm nhỏ; deterministic theo `background.seed`). Kiểu gỗ `background.wood_style`: `light_oak` (giống video mẫu), `whitewash`, `honey_pine` (nhiều mắt gỗ), `teak`, `walnut`, `rustic_barn` (gỗ cũ, ván rõ); hướng vân `background.grain`: `vertical` | `horizontal`; `fallback_color` (tuỳ chọn) ghi đè màu gỗ. Có thể đặt ảnh thật ở `assets/textures/` và trỏ `file` tới.
@@ -54,7 +54,7 @@ ngược lại:         width_px = 1.0,      alpha = α_render
 - **Điểm tiếp xúc đinh:** đầu dây không nằm ở tâm đinh mà ở **mép tiếp tuyến** (lệch ±bán kính đinh tuỳ chiều quấn), nên các dây quanh đinh tạo "bó" tự nhiên thay vì hội tụ một điểm.
 - **Biến thiên nhẹ:** mỗi dây random độ sáng ±3% và opacity ±5% (seed cố định).
 - **Hiệu ứng dây mới:** dây vừa móc xong rung tắt dần trong 0,2–0,3 s (lệch ngang theo sin giảm dần biên độ 1–2px tại giữa dây), hơi sáng/đậm hơn rồi "lắng" về giá trị chuẩn. Chỉ áp dụng khi tốc độ < ~10 dây/s. Kỹ thuật: dây "đang rung" vẽ ở lớp động 7; khi ổn định mới commit vào lớp 5.
-- **Đoạn chỉ tự do:** từ đầu ngón tay ra mép frame (hướng cuộn chỉ), vẽ đường cong Bezier hơi chùng, opacity thấp hơn. *(Chưa làm: gắn với tay, giai đoạn 3.)*
+- **Đoạn chỉ tự do:** từ tay ra mép frame (hướng cuộn chỉ), vẽ đường cong Bezier hơi chùng, opacity thấp hơn. *(Giai đoạn 3, xem §5.6.)*
 
 Cài đặt (task 2.6, `render/canvas.py`, bật/tắt trong `thread:` của scene; tắt hết thì frame cuối vẫn trùng preview):
 - `tangent_offset`: với A→B→C, dây đến B lệch `r = pins.radius_px` vuông góc với dây, **ra ngoài lòng chữ V** (đinh nằm trong chỗ uốn, như dây căng quấn mặt ngoài đinh); dây rời B lệch r về phía ngược hướng dây đến. Đầu dây đầu tiên và cuối cùng ở tâm đinh. Dây vẽ thẳng giữa hai điểm tiếp xúc (sai số O(r²/L)).
@@ -70,51 +70,125 @@ Cài đặt (task 2.6, `render/canvas.py`, bật/tắt trong `thread:` của sce
 - Đầu đinh: bán kính 2,5–3,5 px (ở 1080p), gradient `#c9a45c → #7a5a22`, chấm sáng lệch trên trái, bóng lệch dưới phải 1–2px.
 - Số: font sans condensed, cỡ ~14px, xoay theo góc đinh; số đặc biệt tô màu.
 
-## 5. Bàn tay
+## 5. Bàn tay người thợ
 
-### 5.1 Asset
+**Quyết định (2026-12-10):** video mẫu chỉ để tham khảo bố cục và nhịp. Simulator **không** tái hiện tờ hướng dẫn và tay dò hàng. Thay vào đó, nó mô phỏng **tay của một người thợ thủ công đang đi chỉ qua từng đinh**: kẹp sợi chỉ, kéo căng băng qua mặt khung, vòng chỉ qua mặt ngoài đinh đích, giật nhẹ cho chỉ ôm đinh rồi đi tiếp. Người xem phải thấy rõ **mỗi dây hình thành vì tay kéo nó**.
+
+### 5.1 Động tác thật của người thợ (mẫu chuyển động)
+Mỗi dây `p_i → p_{i+1}` (thời lượng `d` lấy từ timeline) gồm ba pha nối liền:
+
+| Pha | Tỉ lệ `d` (mặc định) | Động tác | Sprite |
+|---|---|---|---|
+| 1. Giật căng | 0–15% | Từ đinh `p_i` vừa vòng xong, giật ngắn theo hướng dây mới để chỉ ôm sát đinh; tay vẫn thấp | `tug` → `pinch` |
+| 2. Kéo | 15–75% | Ngón cái + trỏ kẹp chỉ, tay **nhấc lên** khỏi mặt khung, kéo sợi chỉ căng băng qua mặt tranh tới **điểm tiếp cận** ngoài vành, cạnh `p_{i+1}` | `pinch` / `pinch_reach` |
+| 3. Vòng đinh | 75–100% | Tay **hạ thấp**, đi một cung 180–270° bên ngoài vòng đinh quanh `p_{i+1}`, vòng chỉ qua mặt ngoài đinh; hết pha này thì dây `p_i → p_{i+1}` được commit (đúng `line_end` của timeline) và bắt đầu rung (§3.2) | `wrap_a` → `wrap_b` |
+
+- Chiều vòng quanh đinh **cùng phía với `tangent_offset`** (§3.2): chỉ quấn mặt ngoài đinh, phía ngoài lòng chữ V, nên hình học dây và cử chỉ tay khớp nhau.
+- **Biến thiên kiểu người:** mỗi dây lệch tỉ lệ các pha ±10%, độ cong đường kéo random, nhiễu vị trí 1–2 px, xoay ±1,5°, "thở" scale ±0,5%; thỉnh thoảng (tuỳ chọn) dừng rất ngắn trước khi kéo. Tất cả seed theo `hands.seed`. Mốc commit vẫn do timeline quyết định.
+- **Rút thêm chỉ (tuỳ chọn, chỉ ở tốc độ chậm):** cứ `feed_every_lines` dây (15–25), trong pha kéo tay lùi một đoạn về phía cuộn chỉ rồi quay lại, như người thợ kéo thêm chỉ từ cuộn.
+- **Mở đầu** (trong intro): tay đưa chỉ vào, quấn nhanh 2–3 vòng quanh đinh đầu tiên (thắt nút) rồi bắt đầu dây 1. Khi bật tay, intro camera tự lấy `intro_focus_deg` = góc của đinh đầu tiên, để cận cảnh thấy tay buộc chỉ.
+- **Kết thúc:** sau dây cuối, quấn 2 vòng chốt ở đinh cuối, "cắt" chỉ (đoạn chỉ tự do biến mất), tay rút ra khỏi khung hình theo hướng vai (0,6–0,8 s). Frame cuối **sạch tay** và giữ ≥ 2 s.
+- **Tay thứ hai (tuỳ chọn, `support_hand`, mặc định tắt):** tay không thuận đặt hờ trên vành phía đối diện để giữ khung, hoặc giữ đoạn chỉ tự do cho căng. Nó hiếm khi di chuyển: chỉ dời chỗ (0,5 s, easing) khi tay đi chỉ tiến lại gần hơn `support_min_dist_px`. Không theo từng đinh, không dò tờ giấy.
+
+### 5.2 Asset
 | Phương án | Chân thực | Công sức | Ghi chú |
 |---|---|---|---|
-| A. **Tự chụp tay thật** nhìn từ trên xuống trên phông xanh/trắng, 6–10 tư thế (kẹp chỉ, móc chỉ, duỗi, nghỉ trên giấy, chỉ ngón trỏ), tách nền bằng `rembg` | Cao | Trung bình | **Khuyên dùng cho Level 2.** Chụp cả cẳng tay để tay "đi vào" từ mép frame như video mẫu |
+| A. **Tự chụp tay thật** nhìn từ trên xuống trên phông xanh/trắng, kẹp một sợi chỉ thật, tách nền bằng `rembg` | Cao | Trung bình | **Khuyên dùng cho Level 2.** Chụp cả cẳng tay để tay "đi vào" từ mép frame; ánh sáng từ trên-trái như cảnh |
 | B. Vẽ vector (Inkscape/Figma), tô gradient | Thấp–vừa | Trung bình | Hợp phong cách hoạt hình/minimal |
 | C. **Mô hình 3D tay (Blender, rig sẵn)** render camera orthographic từ trên xuống: sprite sheet nhiều góc xoay × nhiều tư thế, có alpha + pass bóng | Rất cao, đồng nhất | Cao | **Level 3.** Có thể render 36 góc × 6 tư thế |
 | D. Ảnh AI tạo | Vừa | Thấp | Chú ý license, sự đồng nhất giữa các tư thế |
 
-Mỗi sprite có file meta JSON:
+Tư thế cần cho tay đi chỉ (tối thiểu 6 sprite, cùng một bàn tay, cùng ánh sáng):
+
+| `pose` | Dùng khi |
+|---|---|
+| `pinch` | Kéo chỉ, cổ tay thả lỏng, cái + trỏ kẹp chỉ |
+| `pinch_reach` | Kéo tới đinh xa vai, cánh tay duỗi |
+| `wrap_a`, `wrap_b` | Hai khung của động tác vòng chỉ quanh đinh (ngón trỏ cong, cổ tay xoay) |
+| `tug` | Giật căng, cổ tay ngả về phía sau |
+| `rest` | Đặt hờ trên vành (intro, outro, lúc dừng) |
+| `support` *(tuỳ chọn)* | Tay không thuận giữ khung hoặc giữ chỉ |
+
+Chỉ cần bộ tay phải: tay trái là ảnh lật gương (meta lật theo). Mỗi sprite có file meta JSON:
 ```json
-{ "pose": "pinch", "file": "pinch_01.png", "fingertip": [412, 88], "wrist": [300, 520],
-  "arm_direction_deg": 245, "scale_ref_px": 180 }
+{ "pose": "pinch", "file": "pinch_01.png", "hand": "right",
+  "fingertip": [412, 88], "thread_exit": [470, 140], "wrist": [300, 520],
+  "arm_direction_deg": 245, "hand_width_px": 180 }
 ```
-`fingertip` = điểm kẹp chỉ (gắn vào vị trí đinh), `arm_direction` = hướng cẳng tay trong ảnh gốc.
+- `fingertip`: điểm kẹp chỉ, nơi dây căng gắn vào.
+- `thread_exit`: nơi đoạn chỉ tự do rời bàn tay về phía cuộn.
+- `wrist`, `arm_direction_deg`: cổ tay và hướng cẳng tay trong ảnh gốc.
+- `hand_width_px`: bề ngang bàn tay trong ảnh, dùng để quy đổi tỉ lệ. Lòng bàn tay thật rộng ~8–9 cm, khung 50–60 cm, nên mặc định `hands.scale` = bề ngang tay ≈ 0,15 × đường kính khung.
 
-### 5.2 Đặt tay trong frame
-- **Neo vai** ngoài khung: trái-dưới và phải-dưới (video mẫu tay vào từ trái và phải). Chọn tay theo vị trí đinh đích (nửa trái thì tay trái, có vùng trễ hysteresis để không đổi tay liên tục), hoặc cố định một tay.
-- Xoay sprite quanh `fingertip` sao cho hướng cẳng tay trỏ về neo vai.
-- Scale 0,95–1,08 theo khoảng cách tới vai (tay vươn xa trông "duỗi" hơn), tuỳ chọn đổi sang sprite "duỗi" khi xa.
+### 5.3 Đặt tay trong khung hình
+- **Tay thuận cố định** (`handedness: right | left`) vươn tới mọi đinh, như người thợ thật. Tuỳ chọn `switch_hands: true` thì đổi tay theo nửa khung của đinh đích, có vùng trễ `switch_hysteresis_deg` và chỉ đổi lúc đang ở pha vòng đinh, khi tay thấp.
+- **Neo vai** ngoài frame (`shoulder_anchors`). Sprite xoay quanh `fingertip` sao cho hướng cẳng tay trỏ về vai. Góc xoay đi qua bộ lọc và giới hạn tốc độ góc (`max_turn_deg_s`, mặc định 240°/s), nên không bao giờ lật hay nhảy góc.
+- Xa vai thì dùng `pinch_reach` và scale 1,0–1,05; gần vai dùng `pinch` và scale 0,95–1,0. Đổi sprite qua crossfade 2–3 frame.
+- **Độ cao tay `h ∈ [0, 1]`** (0 = sát mặt khung khi vòng đinh, 1 = nhấc cao khi kéo; dạng `sin` theo pha). Độ cao ảnh hưởng tới:
+  - scale: thêm `+4%·h`;
+  - bóng: offset `(0,5 + h)·shadow.offset`, blur `+50%·h` (§5.7).
 
-### 5.3 Chuyển động (mỗi dây `p_i → p_{i+1}`)
-1. **Kéo chỉ:** đầu ngón tay đi từ đinh `p_i` tới `p_{i+1}` theo Bezier bậc 2, điểm điều khiển lệch vuông góc 4–8% độ dài (quỹ đạo cong tự nhiên), easing `easeInOutCubic`.
-2. **Móc đinh:** vòng tròn nhỏ quanh đinh (bán kính ~6px, 0,12–0,2 s), đổi sprite `pinch` sang `hook` rồi về `pinch`.
-3. Trong lúc kéo, dây đang căng = đoạn `p_i → fingertip`. Khi móc xong thì commit dây `p_i → p_{i+1}`.
-4. **Nhiễu sống động:** Perlin noise 1–2px vị trí, ±1,5° góc; "thở" scale ±0,5%.
+  Đây là chi tiết chính làm tay "nổi" thật thay vì dán phẳng.
 
-### 5.4 Khi Draw Speed cao (nhiều dây/giây)
-Mắt người không theo kịp từng đinh, nên:
-- Mốc thời gian của các dây vẫn theo timeline (dây vẫn xuất hiện đúng tốc độ).
-- Vị trí tay = **lò xo giảm chấn tới hạn** (critically damped spring) đuổi theo đinh đích hiện tại, thời gian đáp ứng τ = 0,08–0,15 s, nên tay "lướt" quanh vành giống tua nhanh.
-- **Motion blur:** render tay ở 4–6 vị trí sub-frame rồi trung bình (hoặc directional blur theo vận tốc).
-- Dây đang căng nối từ đinh vừa commit tới đầu ngón tay (vẫn hợp lý trong mắt người xem).
-- Trên ngưỡng ~60 dây/s: tuỳ chọn ẩn tay dần (fade) hoặc giữ tay quét.
+### 5.4 Quỹ đạo ở tốc độ chậm (`d ≥ 0,3 s`)
+- **Điểm tiếp cận** `a_{i+1}`: ngoài vòng đinh, cách đinh `wrap_radius_px` (≈ 3–4 × bán kính đinh trong cảnh), lệch theo tiếp tuyến về phía bắt đầu cung vòng.
+- **Kéo:** Bezier bậc 2 từ điểm cuối cung vòng trước tới `a_{i+1}`, điểm điều khiển lệch vuông góc 4–8% độ dài (random), easing `easeInOutCubic`.
+- **Vòng:** cung tròn tâm `p_{i+1}`, bán kính `wrap_radius_px`, tốc độ góc easing. Khi đầu ngón tay đi qua đinh, dây căng gấp tại đinh (§5.6).
+- **Giật căng:** dịch 6–10 px theo hướng dây kế tiếp rồi trở lại (spring ngắn).
+- Ghép các pha bằng vận tốc liên tục (không có góc gãy vận tốc giữa các pha).
 
-### 5.5 Tay thứ hai (dò tờ giấy)
-- Nằm trên tờ hướng dẫn, ngón trỏ chỉ vào hàng hiện tại; khi hết hàng thì trượt xuống hàng sau (0,4 s, easing).
-- Thỉnh thoảng (mỗi 15–30 s video) lật trang: đổi trang giấy với hiệu ứng trượt nhẹ.
+### 5.5 Khi Draw Speed cao
+Mắt người không theo kịp từng đinh, nên cử chỉ rút gọn dần theo thời lượng dây `d`:
+
+| `d` | Cử chỉ |
+|---|---|
+| ≥ 0,3 s | Đủ ba pha (§5.4) |
+| 0,08–0,3 s | Kéo thẳng hơn + vòng ngắn (cung ~90°), giữ sprite `pinch`, không giật |
+| < 0,08 s (> ~12 dây/s) | **Lò xo giảm chấn tới hạn** (critically damped) đuổi theo đinh đích hiện tại (`spring_tau_s` 0,08–0,15 s), tay "lướt" quanh vành như tua nhanh; **motion blur** 4–6 sub-frame (`motion_blur_samples`) |
+| > ~60 dây/s | `fast_mode: sweep` (giữ tay quét) hoặc `fade` (tay mờ dần, hiện lại khi chậm lại ở cuối) |
+
+- Mốc commit dây vẫn theo timeline (dây xuất hiện đúng tốc độ). Ở tốc độ cao, dây căng nối từ đinh vừa commit tới đầu ngón tay.
+- **Chuyển mức mượt:** vị trí = trộn giữa quỹ đạo cử chỉ và quỹ đạo lò xo với trọng số theo `d`, làm mượt trong ~0,3 s. Không có frame nhảy cóc khi timeline tăng tốc.
+
+### 5.6 Sợi chỉ gắn với tay
+- **Dây căng (lớp 7)** khi bật tay: đi từ điểm tiếp xúc (tiếp tuyến) của đinh vừa móc tới `fingertip`. Nó thay cho hành vi hiện tại "điểm `progress` trên dây cung" (§9). Trong pha vòng, khi ngón tay đã đi qua đinh đích, dây vẽ thành hai đoạn: đinh trước → điểm tiếp xúc đinh đích → ngón tay. Dùng cùng rasterizer và mô hình tối màu, độ đậm của một dây, không commit.
+- **Đoạn chỉ tự do:** từ `thread_exit` của sprite tới `spool_anchor` ngoài frame (cuộn chỉ). Vẽ Bezier bậc 2 hơi chùng (độ võng tăng khi tay lại gần cuộn), opacity thấp hơn dây căng, nằm **dưới** sprite tay (bị bàn tay che một phần).
+- **Bất biến (test):** mọi frame, đầu dây căng trùng `fingertip` (≤ 0,5 px) và gốc dây trùng điểm tiếp xúc của đinh vừa commit.
+
+### 5.7 Bóng tay và vẽ trong không gian output
+- **Bóng (lớp 9):** alpha của sprite chuyển thành màu đen, blur 10–14 px (tăng theo `h`), offset cùng hướng sáng với bóng khung (§2 lớp 2), opacity 0,3–0,4. Bóng đổ lên cả mặt khung lẫn bàn.
+- Tay, bóng và chỉ tự do được vẽ **sau camera warp**, trực tiếp trong không gian output, bằng ma trận camera ghép với transform của sprite. Nhờ vậy tay vẫn nét khi intro zoom 2,5× (sprite gốc có độ phân giải cao hơn nhiều so với kích thước hiển thị). Hậu kỳ (lớp 12) áp sau cùng.
+
+### 5.8 Cấu hình (`hands:` trong scene)
+```yaml
+hands:
+  enabled: true
+  sprites_dir: assets/hands
+  handedness: right            # right | left
+  switch_hands: false          # true: change hand by board half (hysteresis)
+  switch_hysteresis_deg: 20
+  shoulder_anchors: { left: [-260, 1900], right: [1340, 1900] }
+  scale: 0.15                  # hand width / board diameter
+  max_turn_deg_s: 240
+  phases: { tug: 0.15, carry: 0.60, wrap: 0.25 }
+  wrap_radius_px: 11
+  feed_every_lines: 0          # 0 = off
+  spring_tau_s: 0.1
+  motion_blur_samples: 5
+  fast_mode: sweep             # sweep | fade
+  spool_anchor: [1180, 2100]   # off-frame, free thread end
+  support_hand: false
+  support_min_dist_px: 260     # support hand moves away when the working hand gets closer
+  shadow: { offset: [8, 12], blur_px: 12, opacity: 0.35 }
+  seed: 0
+```
+Bỏ `sheet:` và `hands.second_hand_on_sheet` khỏi config và preset (task 3.1).
 
 ## 6. Camera
 
 | Pha | Hành vi |
 |---|---|
-| Intro (1,5–3 s) | Bắt đầu zoom 2,2–2,8× vào một đoạn vành đinh, pan chậm dọc vành, rồi zoom ra toàn cảnh (easeInOut). Tuỳ chọn chèn clip quay thật làm intro (ffmpeg concat) |
+| Intro (1,5–3 s) | Bắt đầu zoom 2,2–2,8× vào một đoạn vành đinh, pan chậm dọc vành, rồi zoom ra toàn cảnh (easeInOut). Khi bật tay: cận cảnh đinh đầu tiên, nơi tay đang thắt nút (§5.1). Tuỳ chọn chèn clip quay thật làm intro (ffmpeg concat) |
 | Đan | Toàn cảnh, trôi nhẹ kiểu cầm tay (noise 2–4px, xoay ±0,2°); tuỳ chọn zoom 1,3× bám vùng đang đan ở tốc độ chậm |
 | Outro (2–4 s) | Tay rút ra khỏi khung, push-in chậm 1,0 → 1,06; tuỳ chọn: chuyển sang so sánh với ảnh gốc (wipe/crossfade), hoặc "nheo mắt" (blur nhẹ) để thấy rõ chân dung |
 
@@ -180,8 +254,10 @@ for f in frames:
     t = f / fps
     commit các dây mới vào thread_surface            (skia, incremental)
     canvas = static_bg.copy()
-    draw thread_surface, pins_layer, active_thread, sheet, hand_shadow, hands, overlay
-    apply camera transform + post fx
+    draw thread_surface, pins_layer, active_thread
+    apply camera transform
+    draw hand_shadow, free_thread, hands (output space, camera matrix), overlay
+    apply post fx
     ffmpeg.stdin.write(canvas.tobytes())             (RGBA → yuv420p bởi ffmpeg)
 close pipe → mux audio (nếu có)
 ```
@@ -191,14 +267,14 @@ close pipe → mux audio (nếu có)
 - **Mục tiêu:** ≥ 15 frame/s render ở 1080×1920 (video 24 s ≤ 1 phút).
 - Chế độ `--preview`: 1/2 độ phân giải, 15 fps, không motion blur (`render.preview_scene` scale mọi kích thước px của cảnh).
 - Cài đặt Level 1 (task 2.5): `stringart render` → `render.render_video`: lớp tĩnh (cache) + `ThreadCanvas` + `Timeline` + `VideoEncoder`; ghi `<tên>.mp4`, `<tên>.thumb.png` (frame cuối), `<tên>.markers.json`. Tay, tờ giấy, camera, hậu kỳ, overlay chưa render (CLI in ghi chú nếu cảnh bật chúng). `--alpha`, `--frames-only` chưa làm.
-- **Lớp 7 khi chưa có tay:** dây đang kéo vẽ từ đinh vừa rời tới điểm `progress` trên dây cung (cùng rasterizer/mô hình tối màu, không commit). Nhờ vậy đoạn chậm đầu video không đứng hình (đo: 0/150 frame đứng so với 122/150 khi chỉ commit dây hoàn chỉnh).
+- **Lớp 7 khi tắt tay** (`hands.enabled: false`, giữ nguyên ở giai đoạn 3): dây đang kéo vẽ từ đinh vừa rời tới điểm `progress` trên dây cung (cùng rasterizer/mô hình tối màu, không commit). Nhờ vậy đoạn chậm đầu video không đứng hình (đo: 0/150 frame đứng so với 122/150 khi chỉ commit dây hoàn chỉnh).
 - Đầu ra thêm: `--alpha` xuất ProRes 4444 / PNG sequence trong suốt chỉ gồm khung + chỉ (để chồng vào video khác); `--frames-only` PNG sequence; thumbnail = frame cuối.
 
 ## 10. Preset cảnh
 | Preset | Mô tả |
 |---|---|
-| `topdown_wood_vertical` | Giống video mẫu: 9:16 (1080×1920), bàn gỗ sáng, khung trắng vành kem, chỉ xanh đen, tờ giấy, hai tay |
-| `topdown_wood_landscape` | Bản ngang 16:9 (1920×1080) của video mẫu: khung giữa, gỗ sồi vân ngang, tờ giấy bên trái, tay từ dưới lên |
+| `topdown_wood_vertical` | Bố cục như video mẫu: 9:16 (1080×1920), bàn gỗ sáng, khung trắng vành kem, chỉ xanh đen, tay người thợ đi chỉ từ dưới phải (không tờ giấy) |
+| `topdown_wood_landscape` | Bản ngang 16:9 (1920×1080): khung giữa, gỗ sồi vân ngang, tay người thợ từ dưới lên (không tờ giấy) |
 | `dark_studio` | Nền đen nhám, khung đen, chỉ trắng, đèn spot vignette mạnh |
 | `minimal_bg` | Không tay, không giấy, nền phẳng, chỉ dây hiện dần, cho video nền thuyết trình (16:9) |
 | `horizontal_wood` | 16:9 (1920×1080), khung lệch phải, chừa chỗ chữ bên trái (không tờ giấy), gỗ walnut vân ngang, video 30 s |
@@ -206,5 +282,6 @@ close pipe → mux audio (nếu có)
 ## 11. Tiêu chí "hấp dẫn" để tự đánh giá
 - Trong 3 giây đầu người xem hiểu "đây là tranh làm từ chỉ" (dây đầu chậm + zoom vào đinh).
 - Khuôn mặt bắt đầu nhận ra được ở khoảng 30–40% thời lượng (đây là "hook"; có thể chỉnh profile tốc độ để đạt).
-- Không có frame nào tay "nhảy cóc" hoặc xoay lật bất thường.
+- Ở các dây đầu (chậm), người xem thấy rõ tay kéo chỉ và vòng qua đinh, dây hiện ra đúng lúc chỉ ôm đinh.
+- Không có frame nào tay "nhảy cóc" hoặc xoay lật bất thường; dây căng luôn dính đầu ngón tay.
 - Khung cuối sắc nét, giữ ≥ 2 s.

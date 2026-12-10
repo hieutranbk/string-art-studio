@@ -16,15 +16,15 @@
 - **Khung:** đĩa trắng ngà, **vành màu kem** có số thứ tự đinh mỗi 5 đinh; **200 đinh**; số 200/1 ở đáy (đỏ), 50 bên phải (xanh), 100 ở đỉnh (đỏ), 150 bên trái; đánh số tăng **ngược chiều kim đồng hồ** khi nhìn từ trên.
 - **Chỉ:** màu xanh đen (navy), mảnh; vùng dày đặc thành mảng gần như đặc.
 - **Bàn:** gỗ sáng vân dọc, vài đốm nhỏ; bóng mờ dưới khung.
-- **Tờ giấy:** vài tờ A4 xếp chồng, lệch góc trên trái, in bảng số thứ tự đinh dạng lưới nhiều cột.
+- **Tờ giấy:** vài tờ A4 xếp chồng, lệch góc trên trái, in bảng số thứ tự đinh dạng lưới nhiều cột. *Không tái hiện trong mô phỏng (quyết định 2026-12-10).*
 - **Tay:**
-  - Tay đi chỉ thò vào từ mép trái hoặc mép phải/dưới, cẳng tay thấy rõ, móc chỉ ở vành.
-  - Tay còn lại đặt trên tờ giấy (ngón tay dò hàng), có đeo nhẫn: chi tiết nhỏ tăng tính chân thực.
+  - Tay đi chỉ thò vào từ mép trái hoặc mép phải/dưới, cẳng tay thấy rõ, móc chỉ ở vành. **Mô phỏng lấy ý này làm trọng tâm** (04 §5).
+  - Tay còn lại đặt trên tờ giấy (ngón tay dò hàng), có đeo nhẫn. *Không tái hiện; thay bằng tay giữ chỉ tuỳ chọn (04 §5.1).*
 - **Camera:** cố định trên cao (có thể là tripod), không zoom trong phần đan; video đã được tua nhanh.
 - **Ánh sáng:** tự nhiên, dịu, hơi ấm, bóng mềm.
 
 ## Kết luận cho thiết kế
-1. Preset mặc định `topdown_wood_vertical` mô phỏng đúng các yếu tố trên (04 §10).
+1. Video mẫu chỉ là tham khảo. Preset mặc định `topdown_wood_vertical` lấy bố cục, khung, bàn, chỉ, camera và nhịp từ video mẫu (04 §10), nhưng phần tay là **tay người thợ đi chỉ qua từng đinh** (04 §5), không có tờ hướng dẫn và tay dò hàng.
 2. Generator preset mặc định: **200 đinh**, ~3.000–4.000 dây, chỉ navy `#1d2433` trên nền `#f7f5ef`.
 3. Draw Speed mặc định: `target_duration_s = 24`, profile `ramp` (chậm 10–15 dây đầu, rồi tua nhanh).
 4. Có tuỳ chọn chèn intro quay thật (ffmpeg concat, tự scale/crop về 1080×1920).

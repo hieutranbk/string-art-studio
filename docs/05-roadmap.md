@@ -41,17 +41,21 @@
 ## Giai đoạn 3: Simulator Level 2, bàn tay (5–8 ngày)
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
-| 3.1 | Chụp/chuẩn bị sprite tay (04 §5.1 phương án A) + file meta | ≥ 6 tư thế, nền trong suốt sạch |
-| 3.2 | `hand.py`: đặt tay theo neo vai, xoay quanh fingertip, chọn tay trái/phải | Không lật/nhảy góc bất thường |
-| 3.3 | Chuyển động tốc độ thấp: Bezier + easing + móc đinh + đổi sprite | Ở 1 dây/s nhìn tự nhiên |
-| 3.4 | Tốc độ cao: spring + motion blur | Ở 200 dây/s tay lướt mượt, không giật |
-| 3.5 | Dây đang căng + đoạn chỉ tự do ra cuộn | Dây luôn nối đúng đinh cuối và đầu ngón tay |
-| 3.6 | Bóng tay | Bóng mềm, cùng hướng sáng với bóng khung |
-| 3.7 | Tờ hướng dẫn trong cảnh + tay thứ hai dò hàng | Hàng tô sáng khớp bước hiện tại |
-| 3.8 | Overlay bộ đếm/tiến độ | Bật/tắt được |
-| 3.9 | Preset `topdown_wood_vertical` | Video 24 s tương tự video mẫu |
+Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫu chỉ để tham khảo; không làm tờ hướng dẫn và tay dò hàng (quyết định 2026-12-10).
 
-**Mốc M3:** video giống video mẫu về bố cục và cảm giác.
+| Task | Mô tả | Nghiệm thu |
+|---|---|---|
+| 3.1 | Sprite tay người thợ (04 §5.2): `pinch`, `pinch_reach`, `wrap_a`, `wrap_b`, `tug`, `rest` + meta JSON (`fingertip`, `thread_exit`, `wrist`…); loader + kiểm tra meta; `HandsConfig` mới (04 §5.8), bỏ `sheet`/`second_hand_on_sheet` khỏi config và preset | ≥ 6 tư thế, nền trong suốt sạch; meta hợp lệ (test) |
+| 3.2 | `hand.py`: đặt tay theo neo vai, xoay quanh fingertip, giới hạn tốc độ góc, tay thuận (tuỳ chọn đổi tay có trễ), độ cao tay → scale | Không lật/nhảy góc (test tốc độ góc ≤ `max_turn_deg_s`) |
+| 3.3 | Cử chỉ đi chỉ ở tốc độ chậm (04 §5.1, §5.4): giật căng → kéo (Bezier, nhấc tay) → vòng đinh (cung ngoài vành, cùng phía `tangent_offset`), đổi sprite, biến thiên kiểu người; commit đúng `line_end` | Ở 1 dây/s nhìn như người thật đi chỉ; vận tốc liên tục giữa các pha |
+| 3.4 | Dây căng + chỉ tự do gắn tay (04 §5.6): dây từ điểm tiếp xúc đinh cuối tới fingertip (gấp quanh đinh khi đang vòng), chỉ tự do Bezier chùng ra cuộn, nằm dưới tay | Mọi frame dây căng dính fingertip (≤ 0,5 px) và gốc ở đinh vừa commit |
+| 3.5 | Tốc độ cao (04 §5.5): rút gọn cử chỉ theo `d`, spring, motion blur, chuyển mức mượt, `fast_mode` sweep/fade | Ở 200 dây/s tay lướt mượt; không nhảy khi timeline tăng tốc |
+| 3.6 | Bóng tay theo độ cao; vẽ tay/bóng/chỉ tự do trong không gian output sau camera (04 §5.7) | Bóng mềm cùng hướng sáng với bóng khung; tay vẫn nét khi intro zoom |
+| 3.7 | Mở đầu và kết thúc (04 §5.1): thắt nút đinh đầu trong intro (camera nhắm đinh đầu), quấn chốt + rút tay ở outro; tuỳ chọn tay thứ hai giữ chỉ (`support_hand`) | Intro thấy tay buộc chỉ; frame cuối sạch tay ≥ 2 s |
+| 3.8 | Overlay bộ đếm/tiến độ (04 §8) | Bật/tắt được |
+| 3.9 | Preset `topdown_wood_vertical`, `topdown_wood_landscape`, `horizontal_wood` với tay người thợ | Video 24 s: bố cục và nhịp tham khảo video mẫu, tay đi chỉ tự nhiên |
+
+**Mốc M3:** video có tay người thợ đi chỉ qua từng đinh một cách tự nhiên; bố cục và nhịp tham khảo video mẫu (không tái hiện tờ hướng dẫn).
 
 ## Giai đoạn 4: UI và hoàn thiện (3–5 ngày)
 - [ ] 4.1 Gradio app: upload, crop vuông, chọn preset số đinh, slider (max lines, line weight, min distance, contrast), nút Generate (progress bar, preview cập nhật dần), chọn scene preset, Draw Speed/thời lượng, nút Render (preview nhanh / final), tải JSON/TXT/PDF/MP4.
@@ -75,7 +79,7 @@
 |---|---|
 | Chân dung nhìn "bẩn", không rõ mặt | Importance map, tiền xử lý xoá nền, tune α và số dây; benchmark có ảnh so sánh |
 | Video cuối khác preview | Dùng chung mô hình tối màu + test MSE tự động |
-| Tay trông giả, "dán" lên | Bóng mềm, motion blur, ánh sáng sprite cùng hướng với cảnh; ưu tiên tự chụp tay thật cùng điều kiện ánh sáng |
+| Tay trông giả, "dán" lên | Bóng mềm thay đổi theo độ cao tay, motion blur, ánh sáng sprite cùng hướng với cảnh, biến thiên nhịp kiểu người; dây căng luôn dính đầu ngón tay; ưu tiên tự chụp tay thật cùng điều kiện ánh sáng |
 | Render chậm | Cache lớp tĩnh, vẽ tích luỹ, chế độ preview, đo profile (`py-spy`) |
 | License code tham khảo (AGPL) | Chỉ học ý tưởng từ bài viết, tự cài đặt lại; ghi nguồn trong README |
 | Quyền ảnh/chân dung | Chỉ dùng ảnh có quyền; ghi chú trong UI |
