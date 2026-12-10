@@ -15,6 +15,7 @@ Máy: Intel Core i7/i9 thế hệ 13–14 (Raptor Lake, family 6 model 183), 20 
 
 | Ngày | Commit | Hạng mục | Kết quả | Ghi chú |
 |---|---|---|---|---|
+| 2026-12-10 | (task 2.5) | `stringart render` Tesla 300 đinh / 5500 dây | minimal_bg 1920×1080 24 s: 7,4–7,8 s (93–97 fps); topdown dọc 24 s: 7,9 s; horizontal 30 s: 9,9 s; `--preview` 540×960@15: 1,2 s; minimal 60 dây/s (111 s video): 36 s | thời lượng file đúng 24,00 s / 720 frame; 0 frame đứng hình trong pha vẽ |
 | 2026-12-10 | (task 2.4) | `build_timeline` 5500 dây, 24 s, ramp | 3,3 ms; video 720 frame (24,00 s) render + encode 7,5 s (96 fps) | cruise 412 dây/s; 25/50/75/100% dây lúc 10,5/13,9/17,2/21,0 s; mặt nhận ra ~40% thời lượng |
 | 2026-12-10 | (task 2.3) | `ThreadCanvas` Tesla 300 đinh / 5500 dây, R=600 | frame cuối vs preview cùng kích thước: **MSE 1,9e-5** (yêu cầu < 1e-3); video 6 s: 109 fps (1080×1920), 89 fps (1920×1080); commit 0,6 ms/frame, ghép 5–7 ms/frame | ghép numpy ban đầu 76 ms/frame (12 fps) → kernel numba song song |
 | 2026-12-10 | (task 2.2+) | `procedural_wood` 6 kiểu, 1080×1920 | 95–130 ms mỗi kiểu | rustic_barn chậm nhất (thêm nhiễu hạt) |

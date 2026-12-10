@@ -1,0 +1,136 @@
+"""Simulator: *.stringart.json -> making-of video (docs/04).
+
+`render_video` runs the Level 1 pipeline (static scene, accumulated threads, timeline, ffmpeg); it is
+shared by the CLI (task 2.5) and the UI (task 4.1).
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from stringart.config import SceneConfig
+    from stringart.render.timeline import Timeline
+
+PREVIEW_SCALE = 0.5
+PREVIEW_FPS = 15.0
+
+
+@dataclass(frozen=True)
+class RenderOutput:
+    """Files written by `render_video` and render statistics."""
+
+    video: Path
+    thumbnail: Path
+    markers: Path
+    timeline: Timeline
+    width: int
+    height: int
+    elapsed_s: float
+
+    @property
+    def render_fps(self) -> float:
+        """Frames rendered + encoded per second of wall time."""
+        return self.timeline.n_frames / max(self.elapsed_s, 1e-9)
+
+
+def _even(x: float) -> int:
+    return max(2, int(round(x / 2.0)) * 2)
+
+
+def scale_scene(cfg: SceneConfig, factor: float, fps: float | None = None) -> SceneConfig:
+    """Scale every pixel size of a scene (frame, board, rim, pins, labels, shadow); optionally set fps."""
+    b, p, o = cfg.board, cfg.pins, cfg.output
+    board = b.model_copy(
+        update={
+            "diameter_px": b.diameter_px * factor,
+            "center": (b.center[0] * factor, b.center[1] * factor),
+            "rim_width_px": b.rim_width_px * factor,
+            "shadow_blur_px": b.shadow_blur_px * factor,
+            "shadow_offset_px": (b.shadow_offset_px[0] * factor, b.shadow_offset_px[1] * factor),
+        }
+    )
+    pins = p.model_copy(
+        update={
+            "radius_px": p.radius_px * factor,
+            "inset_px": p.inset_px * factor,
+            "label_size_px": p.label_size_px * factor,
+        }
+    )
+    output = o.model_copy(
+        update={"width": _even(o.width * factor), "height": _even(o.height * factor), "fps": fps or o.fps}
+    )
+    return cfg.model_copy(update={"output": output, "board": board, "pins": pins})
+
+
+def preview_scene(cfg: SceneConfig) -> SceneConfig:
+    """--preview: half resolution, 15 fps (docs/04 §9)."""
+    return scale_scene(cfg, PREVIEW_SCALE, PREVIEW_FPS)
+
+
+def unsupported_features(cfg: SceneConfig) -> list[str]:
+    """Scene features enabled in the config but not rendered yet by the Level 1 pipeline."""
+    notes = []
+    if cfg.hands.enabled:
+        notes.append("hands (phase 3)")
+    if cfg.sheet.enabled:
+        notes.append("instruction sheet (phase 3)")
+    cam = cfg.camera
+    if cam.intro_zoom > 1 or cam.outro_push_in > 1 or cam.handheld_noise_px > 0 or cam.intro_pan:
+        notes.append("camera moves (task 2.7)")
+    if cfg.post.vignette > 0 or cfg.post.grain > 0 or cfg.post.warmth != 0:
+        notes.append("post effects (task 2.7)")
+    if cfg.overlay.counter or cfg.overlay.progress_bar or cfg.overlay.title or cfg.overlay.watermark:
+        notes.append("overlay")
+    return notes
+
+
+def render_video(
+    sequence_file: Path,
+    scene: SceneConfig,
+    output: Path,
+    progress: Callable[[int, int], None] | None = None,
+) -> RenderOutput:
+    """Render a Level 1 making-of video (threads appear on the board) to `output` (.mp4).
+
+    Also writes `<output stem>.thumb.png` (last frame) and `<output stem>.markers.json`.
+    """
+    import numpy as np
+    from PIL import Image
+
+    from stringart.generator.export import load_sequence_file
+    from stringart.render.canvas import ThreadCanvas
+    from stringart.render.encoder import VideoEncoder
+    from stringart.render.scene import build_static_layers
+    from stringart.render.timeline import build_timeline, write_markers
+
+    t0 = time.perf_counter()
+    doc = load_sequence_file(Path(sequence_file))
+    seq = doc.indices()
+    n_pins, numbering = doc.board.num_pins, doc.board.pin_numbering
+    resolution = int(doc.algorithm.params.get("resolution", 600))
+    thread_color = scene.thread.color or doc.thread.color
+
+    layers = build_static_layers(scene, n_pins, numbering, resolution)
+    canvas = ThreadCanvas(layers, seq, n_pins, numbering, doc.thread.opacity, resolution, thread_color)
+    timeline = build_timeline(canvas.num_lines, scene.timing, scene.output.fps)
+
+    output = Path(output)
+    stem = output.with_suffix("")
+    w, h = scene.output.width, scene.output.height
+    frame = np.empty_like(layers.below)
+    with VideoEncoder(output, w, h, fps=scene.output.fps, crf=scene.output.crf) as enc:
+        for f in range(timeline.n_frames):
+            canvas.commit_to(int(timeline.committed[f]))
+            canvas.compose(frame, float(timeline.progress[f]))
+            enc.write(frame)
+            if progress is not None:
+                progress(f + 1, timeline.n_frames)
+    thumb = stem.with_name(stem.name + ".thumb.png")
+    Image.fromarray(frame[..., :3]).save(thumb)
+    markers = write_markers(timeline, stem.with_name(stem.name + ".markers.json"))
+    return RenderOutput(output, thumb, markers, timeline, w, h, time.perf_counter() - t0)

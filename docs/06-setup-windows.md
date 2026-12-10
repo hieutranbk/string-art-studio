@@ -100,6 +100,9 @@ stringart generate photo.jpg -c configs\generator\default.yaml -o outputs\photo 
 # Tuỳ chọn khác: --quiet (tắt thanh tiến độ). Lỗi config/crop: in thông báo, thoát mã 2.
 stringart render outputs\photo\photo.stringart.json -s configs\scene\topdown_wood_vertical.yaml --duration 24
 stringart render outputs\photo\photo.stringart.json --lines-per-second 15 --preset minimal_bg
+stringart render outputs\photo\photo.stringart.json --preset horizontal_wood --preview -o outputs\photo\draft.mp4
+# render: -s <yaml> | --preset <tên trong configs/scene>, --duration | --lines-per-second, --preview (1/2, 15 fps), -o, -q.
+# Ghi kèm <tên>.thumb.png và <tên>.markers.json.
 python -m stringart.ui.app        # mở http://127.0.0.1:7860
 pytest -q
 ```

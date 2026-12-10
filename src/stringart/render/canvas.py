@@ -24,7 +24,7 @@ from numba import njit, prange
 from stringart.config import PinNumbering
 from stringart.generator.darkness import apply_coverage, hex_to_linear_rgb, linear_to_srgb, srgb_to_linear
 from stringart.generator.preprocess import PIN_MARGIN_PX
-from stringart.geometry.lines import chord
+from stringart.geometry.lines import chord, max_line_pixels, wu_line
 from stringart.geometry.pins import pin_positions_for_image
 from stringart.render.scene import StaticLayers
 
@@ -160,15 +160,50 @@ class ThreadCanvas:
         _compose_box(out, self.brightness, self._face_lin, self._face_u8, self._thread_lin, _SRGB_LUT)
         return out
 
-    def compose(self, out: np.ndarray | None = None) -> np.ndarray:
-        """Full frame RGBA: below + threads + pins (no hands / overlay). Reuses `out` if given."""
+    def active_end(self, progress: float) -> tuple[float, float] | None:
+        """Frame coordinates of the moving thread end while line `committed` is being pulled."""
+        if self.committed >= self.num_lines or progress <= 0.0:
+            return None
+        a = self.pins_local[self.sequence[self.committed]]
+        b = self.pins_local[self.sequence[self.committed + 1]]
+        x, y = a + min(progress, 1.0) * (b - a)
+        return float(x + self.x0), float(y + self.y0)
+
+    def _draw_active(self, box: np.ndarray, progress: float) -> None:
+        """Layer 7 (docs/04 §2): the thread being pulled, from its start pin to `progress` along the chord.
+
+        Drawn with the same rasterizer and darkness model on top of the committed threads, but not
+        committed: when the line completes, `commit_to` adds the full chord.
+        """
+        end = self.active_end(progress)
+        if end is None:
+            return
+        a = self.pins_local[self.sequence[self.committed]]
+        ex, ey = end[0] - self.x0, end[1] - self.y0
+        m = max_line_pixels(self.size)
+        idx = np.empty(m, dtype=np.int64)
+        cov = np.empty(m, dtype=np.float32)
+        n = wu_line(float(a[0]), float(a[1]), ex, ey, self.size, self.size, idx, cov)
+        if n == 0:
+            return
+        idx, cov = idx[:n], cov[:n]
+        b = (self.brightness[idx] * (1.0 - np.minimum(self.alpha * cov, 1.0))).astype(np.float32)[:, None]
+        ys, xs = np.divmod(idx, self.size)
+        lin = self._face_lin[ys, xs] * b + self._thread_lin * (1.0 - b)
+        box[ys, xs, :3] = encode_srgb_u8(lin)
+
+    def compose(self, out: np.ndarray | None = None, progress: float = 0.0) -> np.ndarray:
+        """Full frame RGBA: below + threads (+ line being pulled) + pins. Reuses `out` if given.
+
+        `progress` in [0, 1): how far line `committed` has been pulled (timeline.progress); 0 = none.
+        """
         if out is None:
             out = self.layers.below.copy()
         else:
             out[...] = self.layers.below
-        _compose_box(
-            out[self._box], self.brightness, self._face_lin, self._face_u8, self._thread_lin, _SRGB_LUT
-        )
+        box = out[self._box]
+        _compose_box(box, self.brightness, self._face_lin, self._face_u8, self._thread_lin, _SRGB_LUT)
+        self._draw_active(box, progress)
         ys, xs = self._pin_px
         a = self._pin_src[:, 3:4] / 255.0
         dst = out[ys, xs, :3].astype(np.float32)

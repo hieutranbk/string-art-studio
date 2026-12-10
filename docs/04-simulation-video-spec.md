@@ -177,7 +177,9 @@ close pipe → mux audio (nếu có)
   - `<màu>` = `scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv`: chuyển RGB→YUV theo **BT.709** và gắn tag đủ (matrix/primaries/transfer). Mặc định ffmpeg dùng BT.601 không tag, trình phát hiểu là BT.709 nên màu lệch. Sai số khứ hồi đo được ≤ 1/255 mỗi kênh.
   - Tìm ffmpeg: biến môi trường `STRINGART_FFMPEG`, rồi `PATH`, rồi binary của `imageio-ffmpeg`. Cài đặt: `render/encoder.py` (`VideoEncoder`, context manager; lỗi ffmpeg báo `EncoderError` kèm log, lỗi giữa chừng thì xoá file dở).
 - **Mục tiêu:** ≥ 15 frame/s render ở 1080×1920 (video 24 s ≤ 1 phút).
-- Chế độ `--preview`: 1/2 độ phân giải, 15 fps, không motion blur.
+- Chế độ `--preview`: 1/2 độ phân giải, 15 fps, không motion blur (`render.preview_scene` scale mọi kích thước px của cảnh).
+- Cài đặt Level 1 (task 2.5): `stringart render` → `render.render_video`: lớp tĩnh (cache) + `ThreadCanvas` + `Timeline` + `VideoEncoder`; ghi `<tên>.mp4`, `<tên>.thumb.png` (frame cuối), `<tên>.markers.json`. Tay, tờ giấy, camera, hậu kỳ, overlay chưa render (CLI in ghi chú nếu cảnh bật chúng). `--alpha`, `--frames-only` chưa làm.
+- **Lớp 7 khi chưa có tay:** dây đang kéo vẽ từ đinh vừa rời tới điểm `progress` trên dây cung (cùng rasterizer/mô hình tối màu, không commit). Nhờ vậy đoạn chậm đầu video không đứng hình (đo: 0/150 frame đứng so với 122/150 khi chỉ commit dây hoàn chỉnh).
 - Đầu ra thêm: `--alpha` xuất ProRes 4444 / PNG sequence trong suốt chỉ gồm khung + chỉ (để chồng vào video khác); `--frames-only` PNG sequence; thumbnail = frame cuối.
 
 ## 10. Preset cảnh

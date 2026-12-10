@@ -76,22 +76,95 @@ def generate(
         typer.echo(f"  {p}")
 
 
+SCENE_DIR = Path("configs") / "scene"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _resolve_scene(scene: Path | None, preset: str | None) -> Path:
+    """-s path or --preset name -> existing YAML (relative paths also tried from the repo root)."""
+    if scene is not None and preset is not None:
+        raise typer.BadParameter("use either --scene or --preset, not both", param_hint="--preset")
+    path = SCENE_DIR / f"{preset}.yaml" if preset is not None else scene or SCENE_DIR / "minimal_bg.yaml"
+    for cand in (path, REPO_ROOT / path):
+        if cand.is_file():
+            return cand
+    known = sorted(q.stem for q in (REPO_ROOT / SCENE_DIR).glob("*.yaml"))
+    raise typer.BadParameter(
+        f"scene not found: {path} (presets: {', '.join(known)})", param_hint="--scene/--preset"
+    )
+
+
+def _default_video_path(sequence: Path, preview: bool) -> Path:
+    stem = sequence.name.removesuffix(".json").removesuffix(".stringart")
+    return sequence.with_name(stem + (".preview.mp4" if preview else ".mp4"))
+
+
 @app.command()
 def render(
-    sequence: Path = typer.Argument(..., exists=True, help="*.stringart.json"),
-    scene: Path = typer.Option(Path("configs/scene/minimal_bg.yaml"), "-s", "--scene"),
-    output: Path | None = typer.Option(None, "-o", "--output"),
+    sequence: Path = typer.Argument(..., exists=True, dir_okay=False, help="*.stringart.json"),
+    scene: Path | None = typer.Option(
+        None, "-s", "--scene", help="Scene YAML (default configs/scene/minimal_bg.yaml)"
+    ),
+    preset: str | None = typer.Option(None, "--preset", help="Scene preset name in configs/scene/"),
+    output: Path | None = typer.Option(
+        None, "-o", "--output", help="Output .mp4 (default: next to the JSON)"
+    ),
     duration: float | None = typer.Option(None, "--duration", help="Target total duration (s)"),
-    lines_per_second: float | None = typer.Option(None, "--lines-per-second"),
-    preview: bool = typer.Option(False, "--preview", help="Half resolution, 15 fps, no motion blur"),
+    lines_per_second: float | None = typer.Option(None, "--lines-per-second", help="Cruise speed (lines/s)"),
+    preview: bool = typer.Option(False, "--preview", help="Half resolution, 15 fps"),
+    quiet: bool = typer.Option(False, "--quiet", "-q", help="No progress bar"),
 ) -> None:
     """Render a making-of video from a sequence file."""
-    raise typer.Exit(_todo("render", "2.5"))
+    from tqdm import tqdm
 
+    from stringart.config import ConfigError, load_scene_config
+    from stringart.render import preview_scene, render_video, unsupported_features
+    from stringart.render.encoder import EncoderError
 
-def _todo(name: str, task: str) -> int:
-    typer.echo(f"'{name}' is not implemented yet (roadmap task {task}).", err=True)
-    return 1
+    if duration is not None and lines_per_second is not None:
+        raise typer.BadParameter("use either --duration or --lines-per-second", param_hint="--duration")
+    overrides: dict[str, object] = {}
+    if duration is not None:
+        overrides |= {"timing.mode": "target_duration", "timing.target_duration_s": duration}
+    if lines_per_second is not None:
+        overrides |= {"timing.mode": "lines_per_second", "timing.lines_per_second": lines_per_second}
+    scene_path = _resolve_scene(scene, preset)
+    try:
+        cfg = load_scene_config(scene_path, overrides)
+    except ConfigError as err:
+        typer.echo(f"Error: {err}", err=True)
+        raise typer.Exit(2) from err
+    if preview:
+        cfg = preview_scene(cfg)
+    notes = unsupported_features(cfg)
+    if notes and not quiet:
+        typer.echo(f"Note: not rendered yet: {', '.join(notes)}", err=True)
+
+    out_path = output or _default_video_path(sequence, preview)
+    bar = None if quiet else tqdm(unit="frame", desc="render", leave=False)
+
+    def progress(done: int, total: int) -> None:
+        if bar is not None:
+            bar.total = total
+            bar.update(done - bar.n)
+
+    try:
+        res = render_video(sequence, cfg, out_path, progress)
+    except (ValueError, OSError, EncoderError) as err:
+        typer.echo(f"Error: {err}", err=True)
+        raise typer.Exit(2) from err
+    finally:
+        if bar is not None:
+            bar.close()
+
+    tl = res.timeline
+    typer.echo(
+        f"{tl.n_frames} frames {res.width}x{res.height} @ {tl.fps:g} fps = {tl.duration_s:.2f}s, "
+        f"{tl.num_lines} lines (cruise {tl.cruise_lines_per_second:.0f}/s); "
+        f"rendered in {res.elapsed_s:.1f}s ({res.render_fps:.0f} fps)"
+    )
+    for p in (res.video, res.thumbnail, res.markers):
+        typer.echo(f"  {p}")
 
 
 if __name__ == "__main__":
