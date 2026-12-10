@@ -123,18 +123,27 @@ timing:
   intro_s: 2.0
   outro_s: 3.0
   mode: target_duration       # target_duration | lines_per_second | realtime
-  target_duration_s: 24       # tổng thời lượng (mode target_duration)
+  target_duration_s: 24       # TỔNG thời lượng video = intro + vẽ + holds + outro (mode target_duration)
   lines_per_second: 150       # mode lines_per_second
   speed_profile: ramp         # constant | ramp | custom
+  realtime_seconds_per_line: 1.5   # mode realtime
+  custom_curve: [[0, 0.2], [0.3, 1.0], [1, 1.0]]   # profile custom: [tiến độ, tốc độ tương đối], nội suy tuyến tính
   ramp:
     slow_lines: 12            # vài dây đầu chiếu chậm cho người xem hiểu cách làm
-    slow_seconds_per_line: 1.0
-    accel_portion: 0.15       # 15% dây tiếp theo tăng tốc theo hàm mũ
+    slow_seconds_per_line: 0.25   # 12 dây ~ 3 s (video mẫu: ~4 s mới vài chục dây)
+    accel_portion: 0.15       # 15% THỜI GIAN vẽ tăng tốc theo hàm mũ (theo thời gian)
     end_slow_lines: 5         # vài dây cuối chậm lại, có "khoảnh khắc hoàn thành"
   holds: [ { at_progress: 0.5, seconds: 1.0 } ]   # tạm dừng ở các mốc (hợp với video kể chuyện)
 ```
 
 ### 7.2 Cách tính
+Cài đặt (task 2.4, `render/timeline.py`): lịch tính **theo từng dây** `d[k]` giây (tương đương tích phân `v(t)` nhưng đếm chính xác).
+- `ramp`: `slow_lines` dây × `slow_seconds_per_line` → tăng tốc **theo hàm mũ của thời gian** `v(t) = v₀·e^{λt}` trong `accel_portion × T_draw` giây (thời điểm kết thúc dây thứ i: `ln(1 + λ(i+1)/v₀)/λ`) → chạy đều `v_cruise` → `end_slow_lines` dây cuối giảm tốc đối xứng về tốc độ chậm. **Lưu ý:** spec cũ ghi `accel_portion` = 15% *số dây*; với 4000 dây, tăng tốc mũ từ 1 lên ~200 dây/s trên 600 dây tự nó mất ≥ 16 s nên video 24 s không khả thi, vì vậy đổi thành tỉ lệ *thời gian*. Mặc định `slow_seconds_per_line` đổi 1,0 → 0,25 (1,0 làm 12 dây đầu chiếm nửa video 24 s).
+- `target_duration`: số frame = `round(target · fps)`; phần vẽ kết thúc tại `(n_frames − 1)/fps − outro` (frame cuối luôn đủ K dây); `v_cruise` giải bằng chia đôi; nếu riêng phần chậm đã dài hơn thời gian vẽ thì co tỉ lệ và cảnh báo. `lines_per_second`: `v_cruise = lines_per_second`, thời lượng suy ra. `realtime`: mỗi dây `realtime_seconds_per_line`, bỏ qua profile.
+- `holds`: dừng sau `floor(at_progress · K)` dây (gộp nếu trùng), tính vào tổng thời lượng.
+- Frame `f` hiển thị tại `t_f = f/fps`, gồm mọi dây đã kết thúc trước `t_f`; `progress[f]` = phần lẻ của dây đang kéo; `phase[f]` ∈ intro/draw/hold/outro.
+- `markers.json`: fps, n_frames, duration, intro_end, draw_end/outro_start, tốc độ chạy đều, mốc 25/50/75/100% (thời gian + frame đầu tiên đạt), holds.
+
 - Định nghĩa vận tốc `v(t)` (dây/giây) theo profile, tích phân thành số dây tích luỹ `L(t)`; scale sao cho `L(T_draw) = K`.
 - Frame `f` ở thời điểm `t_f`: commit các dây `⌊L(t_{f−1})⌋ … ⌊L(t_f)⌋−1`; phần lẻ `L(t_f) − ⌊L(t_f)⌋` = tiến độ dây đang kéo (vị trí tay trên quỹ đạo).
 - Xuất thêm `markers.json` (thời điểm 25/50/75/100%) để người dựng video kể chuyện căn lời thoại.

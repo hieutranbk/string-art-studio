@@ -34,5 +34,5 @@ timing:
   mode: target_duration
   target_duration_s: 30
   speed_profile: ramp
-  ramp: { slow_lines: 12, slow_seconds_per_line: 1.0, accel_portion: 0.15, end_slow_lines: 5 }
+  ramp: { slow_lines: 12, slow_seconds_per_line: 0.25, accel_portion: 0.15, end_slow_lines: 5 }   # accel_portion = share of drawing time
   holds: []

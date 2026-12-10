@@ -323,8 +323,8 @@ class RampConfig(_Strict):
     """Speed profile 'ramp' (docs/04 §7.1)."""
 
     slow_lines: int = Field(12, ge=0)
-    slow_seconds_per_line: float = Field(1.0, ge=0)
-    accel_portion: float = Field(0.15, ge=0, le=1)
+    slow_seconds_per_line: float = Field(0.25, ge=0)
+    accel_portion: float = Field(0.15, ge=0, le=1, description="fraction of the drawing TIME")
     end_slow_lines: int = Field(5, ge=0)
 
 
@@ -345,7 +345,27 @@ class TimingConfig(_Strict):
     lines_per_second: float = Field(150.0, gt=0)
     speed_profile: Literal["constant", "ramp", "custom"] = "ramp"
     ramp: RampConfig = Field(default_factory=RampConfig)
+    custom_curve: list[tuple[float, float]] = Field(
+        default_factory=list,
+        description="speed_profile custom: [progress 0..1, relative speed > 0] points, linearly interpolated",
+    )
+    realtime_seconds_per_line: float = Field(1.5, gt=0, description="mode realtime: constant time per line")
     holds: list[HoldConfig] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_custom(self) -> TimingConfig:
+        if self.speed_profile == "custom":
+            pts = self.custom_curve
+            if len(pts) < 2:
+                raise ValueError(
+                    "speed_profile 'custom' needs custom_curve with >= 2 [progress, speed] points"
+                )
+            xs = [x for x, _ in pts]
+            if xs != sorted(xs) or xs[0] > 0 or xs[-1] < 1 or any(not 0 <= x <= 1 for x in xs):
+                raise ValueError("custom_curve progress must be sorted and span 0..1")
+            if any(s <= 0 for _, s in pts):
+                raise ValueError("custom_curve speeds must be > 0")
+        return self
 
 
 class SceneConfig(_Strict):
