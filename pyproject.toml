@@ -10,6 +10,7 @@ dependencies = [
   "opencv-python>=4.9",
   "Pillow>=10",
   "scikit-image>=0.22",
+  "scipy>=1.12",
   "skia-python>=87.6",
   "pydantic>=2.6",
   "PyYAML>=6",
@@ -22,7 +23,7 @@ dependencies = [
 [project.optional-dependencies]
 ui = ["gradio>=4"]
 dev = ["pytest>=8", "pytest-benchmark>=4", "ruff>=0.6", "mypy>=1.10"]
-extra = ["rembg", "mediapipe", "scipy>=1.12"]
+extra = ["rembg", "mediapipe"]
 
 [project.scripts]
 stringart = "stringart.cli:app"

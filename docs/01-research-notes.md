@@ -51,6 +51,21 @@
 - [ ] halfmonty / kmmeerts: cách tính độ dày và độ phân giải mặc định.
 - [ ] Birsak 2018: công thức supersampling (block size) và cách tính "pin side" (dây đi bên trái hay bên phải đinh).
 
+## 4b. Nghiên cứu bổ sung cho giai đoạn 5 (2026-12-13)
+
+Chi tiết và cách áp dụng: `09-advanced-plan.md`. Các nguồn mới:
+
+| Nguồn | Ý chính |
+|---|---|
+| [Hachnochi project page](https://roy-hachnochi.github.io/string-art/) | "binary_linear" = greedy trên mô hình tuyến tính (150 đinh ngẫu nhiên mỗi bước); LS rồi lấy ngưỡng thì lệch xa; nhiều màu: greedy chọn cặp (dây, màu), trộn "CMY-log" tuyến tính trong miền log, palette từ histogram + lỗi dithering, thứ tự sáng → tối xen kẽ (bài Medium không truy cập được) |
+| Birsak et al. 2018 (đọc toàn văn) | Chỉ đục, 4096² hạ 8×8 xuống 512²; LS làm tròn hỏng (RMS 0,056 → 0,42); greedy thêm rồi bỏ luân phiên tốt hơn GUROBI; một sợi liên tục nhờ cạnh phụ vòng ngoài khung + Hierholzer luân phiên mặt đinh |
+| [Demoussel et al., Bridges 2022](https://archive.bridgesmathart.org/2022/bridges2022-63.pdf) | Greedy theo lô (5000 ứng viên ngẫu nhiên, thêm 30 dây mỗi bước), 1000 đinh, 2–9 phút |
+| [MöbiuString, arXiv 2611.33918](https://arxiv.org/abs/2611.33918) | Dây = Gaussian 2D khả vi, Adam + bước rời rạc, nhiều màu nhiều lớp; cần GPU (mới đọc tóm tắt) |
+| [McDougall, Computational Thread Art](https://www.lesswrong.com/posts/a2v5Syk6gJs7HnRoq/computational-thread-art) | Nhiều màu: dithering → từng màu; chỉ đục; màu tối nằm trên |
+| [addisonkopplin/string-art](https://github.com/addisonkopplin/string-art) (MIT) | 1–3 màu chỉ DMC, lỗi trong CIE L*, mỗi lượt màu ≥ 60 dây |
+
+Checklist §4: đã có câu trả lời cho cách Hachnochi ép nghiệm nhị phân (greedy trên mô hình tuyến tính) và giữ đường liên tục (đi tiếp từ đinh cuối), cùng cách Birsak làm một sợi liên tục (cạnh phụ vòng ngoài khung + Hierholzer).
+
 ## 5. Nguồn cần tìm thêm (backlog)
 
 - Từ khoá: "string art generator github", "thread art algorithm", "knitting portrait algorithm", "string art color", "string art pin sides".

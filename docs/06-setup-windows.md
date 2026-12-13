@@ -26,13 +26,13 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
   "numpy>=1.26", "numba>=0.60", "opencv-python>=4.9", "Pillow>=10",
-  "scikit-image>=0.22", "skia-python>=87.6", "pydantic>=2.6", "PyYAML>=6",
+  "scikit-image>=0.22", "scipy>=1.12", "skia-python>=87.6", "pydantic>=2.6", "PyYAML>=6",
   "typer>=0.12", "imageio-ffmpeg>=0.5", "reportlab>=4", "tqdm>=4.66",
 ]
 [project.optional-dependencies]
 ui  = ["gradio>=4"]
 dev = ["pytest>=8", "pytest-benchmark", "ruff", "mypy"]
-extra = ["rembg", "mediapipe", "scipy>=1.12"]
+extra = ["rembg", "mediapipe"]
 
 [project.scripts]
 stringart = "stringart.cli:app"

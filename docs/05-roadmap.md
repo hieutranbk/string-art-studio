@@ -74,13 +74,42 @@ Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫ
 
 **Mốc M4:** người không biết code dùng được trọn quy trình.
 
-## Giai đoạn 5: Nâng cao (tuỳ chọn, xếp theo giá trị)
-1. Generator v2 linear/LS + Eulerian path (03 §5), benchmark với greedy.
-2. Tay 3D render từ Blender (sprite sheet nhiều góc), Level 3.
-3. Pin sides (2N móc) cho hình học quấn chỉ chính xác.
-4. Nhiều màu chỉ (CMYK/palette, xen kẽ lớp) theo hướng multicolor của Hachnochi.
-5. Khung vuông/elip; hoa văn hình học (Mandala/Spirograph) sinh theo quy luật toán học (không cần ảnh); chữ/biểu tượng tối giản.
-6. Port Simulator sang web (Canvas/WebGL + WebCodecs) để chia sẻ online.
+## Giai đoạn 5: Nâng cao
+Ba hướng ưu tiên (người dùng chọn 2026-12-13), nghiên cứu và thiết kế chi tiết: **`09-advanced-plan.md`**. Quyết định đã chốt (09 §E): không cầu nối vòng ngoài vành; sprite Level 3 30–80 MB trong git; nhiều màu chỉ trên nền sáng; `scipy` là dependency chính; schema v2 cho nhiều màu.
+
+### 5A. Generator v2: tối ưu tuyến tính + đường Euler (09 §A)
+| Task | Mô tả | Nghiệm thu |
+|---|---|---|
+| 5.1 | `linear.py`: ma trận A' miền log (rasterize numba, `scipy.sparse` CSC float32), tỉa ứng viên, ước lượng bộ nhớ | `exp(−A'x)` khớp `render_brightness` (< 1e-6); 200 đinh dựng < 10 s, < 200 MB |
+| 5.2 | Giải nới lỏng projected gradient / FISTA (numba); `scipy.sparse.linalg.lsmr` làm mốc so sánh | Lỗi giảm đơn điệu; lỗi trong 1% so với LSMR đã cắt về [0, 1]; 200 đinh < 30 s |
+| 5.3 | `refine.py`: nhị phân hoá top-K + tìm kiếm cục bộ thêm / bỏ / đổi trên mô hình nhân (dùng được cho greedy) | Lỗi không tăng; đo SSIM khi áp lên greedy v1 |
+| 5.4 | `euler.py`: liên thông + ghép đỉnh lẻ bằng dây cầu nối (chi phí Δlỗi) + Hierholzer | Mọi cạnh đi đúng một lần; số cầu nối được ghi và đo ΔSSIM |
+| 5.5 | Tích hợp `algorithm: linear` (config, CLI, UI, stats) + benchmark v2 vs greedy (7 ảnh, 200/400 đinh) | Bảng trong `benchmarks.md`; chọn thuật toán mặc định theo số đo |
+
+### 5B. Tay 3D từ Blender, Level 3 (09 §B)
+| Task | Mô tả | Nghiệm thu |
+|---|---|---|
+| 5.7 | Blender: pass albedo / normal / AO / spec / height; packer + `hands.json` v2 tương thích ngược | Albedo × shading với hướng sáng gốc khớp ảnh beauty (< 3/255 trung bình) |
+| 5.8 | Relight lúc chạy theo hướng sáng của cảnh (numba), nail / phụ kiện relight cùng | Hướng sáng trên tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
+| 5.9 | Mở rộng tư thế: mức với tới bằng IK thật, chuỗi khung hình quấn đinh / giật căng, chọn theo tiến độ pha | Bỏ được phần lớn việc kéo dài cánh tay; contact sheet liền mạch; test tay xanh |
+| 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Phối cảnh đúng |
+| 5.11 | (thử nghiệm) Chế độ cinematic: quỹ đạo → Blender IK → EEVEE từng frame → ghép | Intro 2 s render được; đo s/frame |
+
+### 5C. Nhiều màu chỉ (09 §C)
+| Task | Mô tả | Nghiệm thu |
+|---|---|---|
+| 5.12 | `darkness.py` nhiều kênh (mô hình lọc màu, chỉ nền sáng), đơn sắc là trường hợp riêng | Đơn sắc trùng từng bit với v1; config nền quá tối bị từ chối với thông báo rõ |
+| 5.13 | `palette.py`: palette thủ công + tự động (histogram + lỗi dithering) | Ảnh tổng hợp 3 màu chọn lại đúng 3 màu |
+| 5.14 | `multicolor.py`: greedy chung (dây, màu), mỗi màu một đường liên tục; metrics ΔE00 + SSIM L* | Số đo trên 3 ảnh màu trong benchmarks |
+| 5.15 | Schema `*.stringart.json` v2 (threads + order), TXT theo phần màu, vẫn đọc v1 | Validate schema; JSON v1 render như cũ |
+| 5.16 | Renderer màu: canvas 3 kênh, thứ tự phần màu, tay đổi chỉ, cuộn chỉ theo màu | Frame cuối khớp preview (MSE < 1e-3) |
+| 5.17 | UI + preset màu + benchmark tổng | Trọn quy trình màu trong UI |
+
+### Backlog giai đoạn 5 (chưa xếp lịch)
+- Pin sides (2N móc) cho hình học quấn chỉ chính xác (Birsak 2018: mỗi cặp đinh có 4 dây tiếp tuyến).
+- Khung vuông / elip; hoa văn hình học (Mandala / Spirograph) sinh theo quy luật toán học (không cần ảnh); chữ / biểu tượng tối giản.
+- Port Simulator sang web (Canvas / WebGL + WebCodecs) để chia sẻ online.
+- Tối ưu khả vi trên GPU (kiểu MöbiuString 2026), nếu có GPU.
 
 ## Rủi ro và cách giảm thiểu
 | Rủi ro | Giảm thiểu |

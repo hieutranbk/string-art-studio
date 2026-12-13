@@ -1,0 +1,215 @@
+# 09. Kế hoạch giai đoạn 5: Generator v2, tay 3D (Level 3), nhiều màu chỉ
+
+Lập: 2026-12-13. Ba nâng cấp theo thứ tự ưu tiên của người dùng:
+- **A.** Generator v2: tối ưu tuyến tính / LS + đường Euler, benchmark với greedy.
+- **B.** Tay 3D render từ Blender, Level 3.
+- **C.** Nhiều màu chỉ.
+
+Task chi tiết nằm ở cuối mỗi phần và trong `05-roadmap.md` (giai đoạn 5). Các quyết định người dùng đã chốt ngày 2026-12-13: §E.
+
+Nguồn đã đọc: các link trong từng mục.
+- **Giới hạn khi nghiên cứu:** bài Medium của Hachnochi không truy cập được. Ý tưởng của ông lấy từ README repo và trang project https://roy-hachnochi.github.io/string-art/. Repo là **AGPL**: chỉ học ý tưởng, không đọc / chép code.
+
+## 0. Nền tảng chung: mô hình tối màu tuyến tính trong miền log
+
+Mô hình hiện tại `B = Π_j (1 − α·a_ij)^{x_j}` (`generator/darkness.py`) trở thành **tuyến tính chính xác** khi lấy log:
+
+```
+−log B_i = Σ_j x_j · w_ij,     w_ij = −log(1 − α·a_ij)
+```
+
+- `a_ij`: độ phủ antialias (Xiaolin Wu) của dây j tại pixel i, cùng hàm rasterize với generator v1 (`geometry/lines.py`).
+- Đích: `t_i = −log(max(B*_i, ε))` (B* = độ sáng tuyến tính của ảnh đích).
+- Trọng số: importance map hiện có.
+
+Đây chính là mô hình của renderer, nên **không vi phạm nguyên tắc một mô hình tối màu**. Mở rộng cho nhiều màu (phần C) chỉ là làm phép này cho từng kênh màu, giống ý tưởng "CMY-log" của Hachnochi.
+
+Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây ở 600 px):
+
+| Số đinh | Số dây ứng viên | Phần tử ≠ 0 | float32 + int32 |
+|---|---|---|---|
+| 200 | 19.900 | ~14 M | ~110 MB |
+| 400 | 79.800 | ~56 M | ~450 MB |
+| 1000 | 499.500 | ~350 M | ~2,8 GB → phải tỉa ứng viên hoặc matrix-free |
+
+## A. Generator v2: tối ưu tuyến tính + đường Euler
+
+### A.1 Nghiên cứu (tóm tắt)
+- **Birsak et al. 2018** ([preprint](https://www.cg.tuwien.ac.at/research/publications/2018/Birsak2018-SA/Birsak2018-SA-preprint.pdf)):
+  - **Mô hình:** chỉ đục (opaque), x nhị phân; vẽ ở 4096² rồi hạ 8×8 xuống 512² để so sánh ("mắt trộn chỉ").
+  - **Giải LS liên tục rồi làm tròn thì hỏng:** RMS tăng từ 0,056 lên 0,42.
+  - **Giải pháp tốt nhất của họ:** greedy thêm dây tới khi lỗi tăng, rồi bỏ dây, rồi luân phiên thêm / bỏ (RMS 0,221 trong 539 s, tốt hơn GUROBI L1 với 0,232 trong 7765 s). Bản đầy đủ mất 2–4 giờ mỗi ảnh.
+  - **Một sợi liên tục:** cân bằng bậc vào / ra ở mỗi đinh bằng **cạnh phụ đi vòng ngoài khung** (không tốn ảnh), rồi chạy Hierholzer có ràng buộc luân phiên mặt đinh.
+- **Hachnochi** (README):
+  - Giải LS rồi lấy ngưỡng: kết quả nhị phân lệch xa nghiệm LS.
+  - "binary_linear" thực chất là greedy trên mô hình tuyến tính, mỗi bước chỉ xét 150 đinh ngẫu nhiên.
+  - Đường đi liên tục nhờ luôn đi tiếp từ đinh cuối.
+- **Demoussel et al., Bridges 2022** ([pdf](https://archive.bridgesmathart.org/2022/bridges2022-63.pdf)):
+  - Greedy theo lô: chấm điểm một tập ngẫu nhiên 5000 dây, thêm 30 dây tốt nhất mỗi bước; 1000 đinh, 2–9 phút.
+  - Không làm bước bỏ dây vì quá tốn thời gian.
+- **MöbiuString** ([arXiv 2611.33918](https://arxiv.org/abs/2611.33918), 2026, mới đọc tóm tắt):
+  - Mỗi dây là Gaussian 2D khả vi, tối ưu bằng Adam với cổng mềm và ngân sách số dây, xen các bước rời rạc xoá / tạo / dời dây.
+  - Cần GPU (khoảng 10 phút trên RTX 5090). Ngoài phạm vi hiện tại, ghi nhận để tham khảo.
+- **Kết luận:**
+  - Nghiệm LS thuần không dùng trực tiếp được.
+  - Giá trị nằm ở hai chỗ: (1) dùng LS để **chọn tập ứng viên tốt**; (2) bước **tinh chỉnh thêm / bỏ dây** trên mô hình chính xác, áp dụng được cả cho kết quả greedy hiện tại.
+  - Không nguồn nào đo định lượng tác động của các dây cầu nối khi ghép thành đường Euler; ta phải tự đo.
+
+### A.2 Thiết kế (`generator/linear.py`, `generator/refine.py`, `generator/euler.py`)
+1. **Ứng viên:**
+   - Mọi cặp đinh có khoảng cách vòng ≥ `min_distance`.
+   - N ≤ 400: dựng ma trận CSC float32 bằng numba từ rasterizer hiện có.
+   - N > 400: tỉa ứng viên. Cách 1: giải thô ở 300 px rồi giữ top-M dây. Cách 2: tập ngẫu nhiên kiểu Demoussel. Cách 3 (dự phòng): matrix-free, rasterize lại trong mỗi phép nhân A·x / Aᵀ·r (~0,3–1 s mỗi lần).
+2. **Giải nới lỏng:**
+   - Bài toán `min ‖W^{1/2}(A'x − t)‖²`, với `0 ≤ x ≤ 1`.
+   - Thuật toán: projected gradient / FISTA viết bằng numba, bước = 1/‖A'‖² (ước lượng bằng power iteration), 50–300 vòng.
+   - `scipy` là dependency chính (quyết định §E.4): dùng `scipy.sparse` (CSC / CSR) cho ma trận ứng viên và `scipy.sparse.linalg.lsmr` làm mốc so sánh (nghiệm không ràng buộc, cắt về [0, 1]). Solver chính vẫn là projected gradient / FISTA, vì nó giữ được ràng buộc hộp.
+3. **Nhị phân hoá + tinh chỉnh** (`refine.py`, dùng chung cho greedy):
+   - Lấy top-K theo x, với K = `max_lines` hoặc tự chọn theo đường cong lỗi.
+   - Tìm kiếm cục bộ trên **mô hình nhân chính xác**: thêm dây tốt nhất / bỏ dây tệ nhất / đổi dây, chấp nhận nếu giảm lỗi có trọng số. Luân phiên tới khi không cải thiện hoặc hết ngân sách thời gian.
+   - Gain tăng dần được tính bằng numba như `greedy._evaluate`.
+4. **Thành một sợi liên tục** (`euler.py`):
+   - Các dây đã chọn tạo một đa đồ thị trên N đỉnh.
+   - (a) Nối các thành phần liên thông.
+   - (b) Ghép các đỉnh bậc lẻ bằng **dây cầu nối** có chi phí = Δlỗi khi thêm dây đó. Dùng ghép tham lam theo chi phí: matching tối ưu cần networkx, là dependency mới, nên không làm. Trên vòng tròn, có thể thử thêm ghép các đỉnh lẻ liền kề theo góc.
+   - (c) Chạy Hierholzer.
+   - (d) Ghi `stats.bridges`, đo ΔSSIM do cầu nối.
+   - **Không làm** cầu nối đi vòng ngoài vành kiểu Birsak (quyết định §E.1). Mọi cầu nối là dây thật trên mặt tranh, nên schema đơn sắc và renderer giữ nguyên.
+5. **Tích hợp:**
+   - `algorithm: linear` trong `GeneratorConfig` (đã có sẵn literal).
+   - CLI / UI chọn thuật toán; `stats` ghi thời gian từng pha, số cầu nối, lỗi trước / sau tinh chỉnh.
+   - Không đổi schema khi dùng cầu nối là dây.
+
+### A.3 Task
+
+| Task | Mô tả | Nghiệm thu |
+|---|---|---|
+| 5.1 | `linear.py`: dựng A' miền log (rasterize bằng numba, lưu `scipy.sparse` CSC float32), tỉa ứng viên, ước lượng bộ nhớ | `exp(−A'x)` khớp `render_brightness` của cùng tập dây (sai số < 1e-6); 200 đinh dựng < 10 s, < 200 MB |
+| 5.2 | Giải nới lỏng: projected gradient / FISTA (numba), power iteration; `scipy.sparse.linalg.lsmr` làm mốc so sánh | Lỗi giảm đơn điệu; lỗi trong 1% so với LSMR đã cắt về [0, 1]; 200 đinh < 30 s |
+| 5.3 | `refine.py`: nhị phân hoá top-K + tìm kiếm cục bộ thêm / bỏ / đổi trên mô hình nhân; dùng được cho output greedy | Lỗi có trọng số không tăng; đo SSIM khi áp lên greedy v1 (ghi vào benchmarks) |
+| 5.4 | `euler.py`: liên thông + ghép đỉnh lẻ bằng dây cầu nối (chi phí Δlỗi) + Hierholzer | Test đồ thị tổng hợp: mọi cạnh đi đúng một lần, số cầu nối ≤ số đỉnh lẻ / 2 + số thành phần; ΔSSIM do cầu nối được đo |
+| 5.5 | Tích hợp `algorithm: linear` (config, CLI, UI, export stats) + **benchmark v2 vs greedy** (7 ảnh, 200/400 đinh, cùng số dây: SSIM, SSIM vùng mặt, MSE, thời gian) | Bảng trong `benchmarks.md`; quyết định thuật toán mặc định dựa trên số đo |
+
+## B. Tay 3D từ Blender, Level 3
+
+### B.1 Phân tích hiện trạng
+- **Hiện trạng:** sprite render một lần bằng camera **trực giao từ trên xuống**, ánh sáng nướng sẵn (mặt trời từ góc trên trái). Khi chạy, sprite xoay 2D theo hướng vai → ngón tay.
+- **Hệ quả quan trọng:**
+  - Với camera trực giao từ trên xuống, xoay cả cánh tay quanh trục thẳng đứng **đúng bằng** xoay ảnh 2D, nên hình dáng không sai.
+  - Cái sai là **ánh sáng nướng sẵn xoay theo tay**: khi tay xoay khoảng 90°, bóng sáng trên tay lệch hẳn so với bóng khung và bóng tay của cảnh.
+  - Vì vậy "sprite sheet nhiều góc quay ngang" theo nghĩa đen sẽ tốn ×N dung lượng mà phần lớn chỉ để sửa ánh sáng.
+- **Hướng hiệu quả hơn:**
+  1. **Relight lúc chạy (deferred shading):** render albedo + normal + AO (+ mask độ bóng) cho mỗi tư thế, rồi tính ánh sáng mỗi frame theo hướng sáng của cảnh đã đổi sang hệ toạ độ sprite. Ánh sáng đúng ở mọi góc, dung lượng gần như không đổi.
+  2. **Thêm tư thế thật thay cho thủ thuật 2D:**
+     - Các mức với tới (cánh tay duỗi / co, khuỷu tay thật bằng IK), thay cho việc kéo dài cánh tay bằng lặp hàng pixel (`BORDER_REPLICATE`).
+     - Chuỗi khung hình ngón tay cho pha quấn đinh (6–8 khung thay vì 2 tư thế `wrap_a` / `wrap_b`) và pha giật căng / kẹp chỉ.
+  3. **Sprite theo góc nhìn** (nghiêng camera) chỉ cần nếu sau này thêm bố cục nhìn xiên 3/4. Đây mới là "nhiều góc" thật sự; để tuỳ chọn.
+  4. **Chế độ "cinematic"** (thử nghiệm):
+     - Xuất quỹ đạo ngón tay của video sang Blender, gắn vào IK của rig MPFB, render EEVEE từng frame rồi ghép lên cảnh 2D (cùng camera trực giao, cùng tỉ lệ px).
+     - Đẹp nhất nhưng ước tính 0,3–1 s mỗi frame; hợp cho đoạn intro cận cảnh hoặc video ngắn.
+
+### B.2 Thiết kế
+- **Blender** (`scripts/hands/blender_hand.py`):
+  - Thêm các pass albedo (màu da / phụ kiện không chiếu sáng), normal trong hệ camera, AO, roughness / specular mask, độ cao (đã có height cho bóng).
+  - Giữ pass móng (nails) và phụ kiện như cũ; phụ kiện cũng có normal riêng.
+  - `hands.json` v2 có cờ `relightable`; bộ sprite cũ vẫn chạy.
+- **Runtime** (`render/hand.py`):
+  - Kernel numba: shading Lambert + specular đơn giản + AO.
+  - Hướng sáng lấy từ cấu hình cảnh (cùng hướng với `board.shadow_offset_px`), quay ngược theo góc đặt sprite.
+  - Nail polish tô trên albedo trước khi relight, nên bóng sáng của sơn vẫn đúng.
+  - Mục tiêu: thêm ≤ 2 ms mỗi frame ở 1080p.
+- **Thư viện tư thế:**
+  - Mỗi tư thế có 3–5 mức với tới (render IK với khoảng cách vai → ngón tay khác nhau).
+  - Pha quấn đinh và giật căng có chuỗi khung hình, chọn theo tiến độ pha (`LineGesture.position` đã trả về tiến độ pha q).
+  - Chọn mức với tới gần nhất theo khoảng cách thật, crossfade ngắn như hiện tại.
+- **Dung lượng:**
+  - Hiện 3,4 MB. Ước tính Level 3 (thêm pass × mức với tới × khung ngón tay) khoảng 30–80 MB.
+  - **Quyết định §E.2:** chấp nhận 30–80 MB **trong git thường** (không Git LFS). Giữ PNG; nén / atlas chỉ khi vượt 80 MB. Ghi dung lượng thật vào `benchmarks.md` khi xong 5.7 / 5.9.
+
+### B.3 Task
+
+| Task | Mô tả | Nghiệm thu |
+|---|---|---|
+| 5.7 | Blender: pass albedo / normal / AO / spec / height cho mọi tư thế và phụ kiện; packer + `hands.json` v2 (tương thích ngược) | Bộ sprite mới nạp được; ghép lại albedo × shading với hướng sáng gốc khớp ảnh beauty (sai khác trung bình < 3/255) |
+| 5.8 | Relight lúc chạy (numba) theo hướng sáng của cảnh; nail / phụ kiện relight cùng | Test: hướng gradient sáng trên mu bàn tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
+| 5.9 | Mở rộng tư thế: các mức với tới bằng IK thật, chuỗi khung hình cho quấn đinh / giật căng; chọn theo tiến độ pha | Không còn kéo dài cánh tay quá X px; video preset nhìn liền mạch (contact sheet); `test_hand_*` xanh |
+| 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Bố cục nghiêng mới render đúng phối cảnh |
+| 5.11 | (thử nghiệm) Chế độ cinematic: xuất quỹ đạo → Blender IK → EEVEE từng frame → ghép | Intro 2 s render được; đo s/frame; so sánh với sprite |
+
+## C. Nhiều màu chỉ
+
+### C.1 Nghiên cứu (tóm tắt)
+- **Hachnochi** ([project page](https://roy-hachnochi.github.io/string-art/), [README](https://github.com/roy-hachnochi/string-art)):
+  - Hai cách: (a) dithering Floyd–Steinberg ra palette nhỏ, mỗi màu giải đơn sắc riêng rồi trộn; (b) **greedy chung chọn cặp (dây, màu)** trên mô hình tuyến tính.
+  - **Mô hình trộn "CMY-log":** `p = 1 − Π(1 − C_j)^{x_j}`, tuyến tính trong miền log.
+  - **Palette:** luôn có đen và trắng; chọn từ một từ điển khoảng 25 màu theo histogram rồi thử lỗi dithering trên các mảng nhỏ. K-means bị khuyên không dùng vì cho ra màu trung bình, không phải màu thật sự hay gặp trong ảnh.
+  - **Thứ tự đan:** sáng → tối, đảo danh sách mỗi màu để dây quan trọng nằm trên, xen kẽ theo từng phần.
+  - Mỗi màu một đường đi liên tục.
+  - Khoảng 10.000 dây cho ảnh màu.
+  - Nền trắng.
+  - **Hạn chế (tác giả tự nêu):** rất nhạy với palette; mô hình bỏ qua việc chỉ thật che nhau.
+- **McDougall, Computational Thread Art** ([LessWrong](https://www.lesswrong.com/posts/a2v5Syk6gJs7HnRoq/computational-thread-art)): coi chỉ là đục; màu tối nằm trên; xen kẽ mỗi màu khoảng ⅓.
+- **addisonkopplin/string-art** (MIT): 1–3 màu chỉ DMC, lỗi tính trong CIE L*; mỗi lượt một màu ≥ 60 dây để giảm số lần đổi chỉ.
+- **kaspar98**: mô hình cộng RGB, nên tác giả không xuất thứ tự đan vì không làm thật được. Đây là bài học: mô hình phải làm được ngoài đời.
+- **Đánh giá:** chưa nguồn nào đo định lượng. Đề xuất ΔE00 trung bình trên ảnh Lab đã blur (kiểu S-CIELAB đơn giản) + SSIM trên L*.
+
+### C.2 Thiết kế
+- **Mô hình màu** (mở rộng `darkness.py`, đơn sắc là trường hợp riêng, kết quả trùng từng bit):
+  ```
+  R_ch = bg_ch · Π_j (1 − α·a_ij·(1 − c_j,ch))^{x_j}      (linear RGB, ch ∈ {R, G, B})
+  ```
+  - Chỉ màu `c` lọc bớt ánh sáng như một lớp kính màu; không phụ thuộc thứ tự. Tuyến tính trong miền log theo từng kênh, nên dùng lại được hạ tầng của phần A.
+  - **Quyết định §E.3: chỉ hỗ trợ nền sáng** với mô hình lọc màu này. Mô hình không làm sáng được nền (chỉ trắng trên nền tối không biểu diễn được), và người dùng bảo đảm input không dùng nền tối. Không làm mô hình che phủ ("over"). Config nhiều màu nên kiểm tra và từ chối màu mặt khung quá tối (ví dụ độ sáng tương đối < 0,5), báo lỗi rõ ràng.
+- **Palette** (`generator/palette.py`):
+  - Thủ công: người dùng chọn K màu chỉ từ danh sách có tên (kiểu DMC rút gọn).
+  - Tự động: từ điển khoảng 25 màu, lấy top màu theo histogram ảnh đã blur, chọn tổ hợp K màu (gồm đen) có lỗi dithering nhỏ nhất trên các mảng ngẫu nhiên.
+  - K mặc định 3–4.
+- **Solver** (`generator/multicolor.py`):
+  - Greedy chung chọn (dây, màu) theo gain trên residual log từng kênh, có importance map.
+  - **Mỗi màu một sợi liên tục:** mỗi màu giữ đinh hiện tại riêng, mỗi bước xét K × ứng viên từ các đinh hiện tại.
+  - Tuỳ chọn tinh chỉnh bằng `refine.py` (A.2) trên mô hình màu.
+- **Thứ tự đan** (chỉ ảnh hưởng video và cách làm thật, không ảnh hưởng ảnh cuối vì mô hình không phụ thuộc thứ tự):
+  - Chia mỗi màu thành các phần (≥ 60 dây, khoảng 3–4 phần), xen kẽ sáng → tối.
+  - Mỗi phần là một đoạn liên tục của đường đi màu đó.
+- **Schema** `*.stringart.json` v2:
+  - `threads: [{color, name, sequence}]` + `order: [{thread, start, end}]`.
+  - Đọc được v1 (một màu).
+  - TXT xuất thứ tự theo từng phần, ghi rõ đổi màu ở đâu.
+- **Renderer:**
+  - Lớp chỉ 3 kênh dùng cùng mô hình.
+  - Mỗi lần đổi phần màu: tay buộc chốt chỉ cũ, thắt nút chỉ mới ở đinh bắt đầu (dùng lại vũ đạo intro / outro của 3.7).
+  - Chỉ tự do và cuộn chỉ theo màu hiện tại.
+  - Overlay hiện màu đang đan.
+- **Đánh giá:** `metrics.py` thêm ΔE00 trên ảnh Lab đã blur (`skimage.color.deltaE_ciede2000`, đã có) + SSIM trên L*.
+- **UI:** chọn số màu, palette tự động / thủ công, xem trước dithering và kết quả.
+
+### C.3 Task
+
+| Task | Mô tả | Nghiệm thu |
+|---|---|---|
+| 5.12 | `darkness.py` nhiều kênh (mô hình lọc màu); đơn sắc là trường hợp riêng | Ảnh đơn sắc trùng từng bit với v1; test màu: một dây đỏ trên nền trắng cho đúng giá trị kênh |
+| 5.13 | `palette.py`: palette thủ công + tự động (histogram + lỗi dithering), xem trước dithering | Ảnh tổng hợp 3 màu chọn lại đúng 3 màu; palette có đen |
+| 5.14 | `multicolor.py`: greedy chung (dây, màu), mỗi màu một đường liên tục; metrics ΔE00 + SSIM L* | Ảnh tổng hợp nhiều màu: ΔE00 giảm đơn điệu theo số dây; 3 ảnh chân dung màu với số đo trong benchmarks |
+| 5.15 | Schema `*.stringart.json` **v2** (threads + order; quyết định §E.5), export TXT theo phần màu, vẫn đọc v1 | Validate schema; JSON v1 cũ render như cũ |
+| 5.16 | Renderer màu: canvas 3 kênh, thứ tự phần màu, tay đổi chỉ (buộc / thắt nút), cuộn chỉ theo màu | Frame cuối khớp preview màu (MSE < 1e-3); video có cảnh đổi chỉ |
+| 5.17 | UI + preset màu + benchmark tổng | Người dùng chọn palette, sinh và render màu trọn quy trình trong UI |
+
+## D. Thứ tự đề xuất và ước lượng
+
+| Khối | Task | Ước lượng | Phụ thuộc |
+|---|---|---|---|
+| A. Generator v2 | 5.1–5.5 | 5–7 ngày | Không |
+| B. Tay Level 3 | 5.7–5.9 (+5.10, 5.11) | 6–10 ngày (render Blender tốn thời gian máy) | Không (song song được với A) |
+| C. Nhiều màu | 5.12–5.17 | 7–10 ngày | Dùng lại miền log và `refine.py` của A |
+
+- Làm theo thứ tự ưu tiên A → B → C.
+- C đặt sau A vì dùng chung hạ tầng ma trận miền log và bước tinh chỉnh.
+- B độc lập, có thể chen giữa khi chờ benchmark dài của A.
+
+## E. Quyết định đã chốt (người dùng, 2026-12-13)
+
+1. **Cầu nối đường Euler (A):** chỉ dùng dây cầu nối thật trên mặt tranh. **Bỏ** tuỳ chọn đi vòng ngoài vành (task 5.6 cũ đã xoá; schema đơn sắc không đổi).
+2. **Dung lượng sprite Level 3 (B):** chấp nhận 30–80 MB **trong git thường**, không dùng Git LFS.
+3. **Nền cho nhiều màu (C):** **chỉ nền sáng** với mô hình lọc màu; người dùng bảo đảm input không dùng nền tối. Không làm mô hình che phủ phụ thuộc thứ tự.
+4. **Dependency:** `scipy>=1.12` là **dependency chính** (đã chuyển từ nhóm `extra` sang `dependencies` trong `pyproject.toml`). Dùng cho `scipy.sparse` và LSMR so sánh ở 5A; dùng được ở các phần khác khi hợp lý.
+5. **Schema:** đồng ý tăng `*.stringart.json` lên **v2** cho nhiều màu (threads + order). Reader vẫn đọc v1; file đơn sắc có thể tiếp tục ghi v1.

@@ -126,6 +126,8 @@ Lần chạy đầu tiên chậm hơn vài giây do numba compile (dùng `cache=
 
 ## 5. Thuật toán v2: Tối ưu tuyến tính (`linear.py`), giai đoạn nghiên cứu
 
+> Cập nhật 2026-12-13: thiết kế chi tiết sau nghiên cứu nằm ở `09-advanced-plan.md` §0, §A. Điểm thay đổi so với phác thảo dưới đây: dùng miền log (khớp chính xác mô hình nhân); solver chính projected gradient / FISTA tự viết bằng numba, ma trận lưu bằng `scipy.sparse` (scipy là dependency chính), LSMR chỉ làm mốc so sánh; bước tinh chỉnh thêm / bỏ dây tách thành `refine.py` dùng chung với greedy; Euler ghép đỉnh lẻ bằng dây cầu nối thật có chi phí Δlỗi (không dùng cầu nối đi vòng ngoài vành).
+
 Theo ý tưởng của Roy Hachnochi (tự cài đặt lại, **không copy code AGPL-3.0**):
 
 1. Xây ma trận thưa `A` (pixels × tất cả dây), cột j = coverage của dây j × α (mô hình cộng, đủ tốt khi độ phân giải thấp; hoặc tuyến tính hoá trong miền `−log(1−D)`, khi đó tích thành tổng: `−log B = Σ −log(1−α c)`; **đây là cách biến mô hình nhân thành tuyến tính chính xác**).
