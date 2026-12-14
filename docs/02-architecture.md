@@ -118,7 +118,7 @@ stringart-studio/
 
 **Quy ước:**
 - `sequence` là danh sách đinh theo thứ tự đi chỉ; số đường = `len(sequence) - 1` (phải bằng `stats.num_lines`).
-- Schema được kiểm tra bằng model pydantic `generator.export.SequenceFile` (đọc bằng `load_sequence_file`). Key lạ ở cấp trên bị từ chối; `stats` cho phép thêm trường (hiện có `stop_reason`, `face_ssim` khi phát hiện được mặt); `algorithm.params` chứa thêm `recent_pins_window`, `score_mode`, `two_phase_split`, `face_importance`, `importance_strength`, `start_pin` (0-based).
+- Schema được kiểm tra bằng model pydantic `generator.export.SequenceFile` (đọc bằng `load_sequence_file`). Key lạ ở cấp trên bị từ chối; `stats` cho phép thêm trường (hiện có `stop_reason`, `face_ssim` khi phát hiện được mặt; với refine / v2 thêm `bridges`, `odd_pins`, `trimmed`, `refine_rounds`, các lỗi `error_*` trước / sau từng pha và `phase_s` = thời gian từng pha); `algorithm.version` là `1.0` cho greedy, `2.0` cho `linear`, và `params` có thêm `linear` / `refine` khi dùng; `algorithm.params` chứa thêm `recent_pins_window`, `score_mode`, `two_phase_split`, `face_importance`, `importance_strength`, `start_pin` (0-based).
 - Đánh số đinh mặc định: **bắt đầu từ 1 ở đáy khung, tăng ngược chiều kim đồng hồ** (khớp vành số trong video mẫu: 200/1 ở đáy, 50 bên phải, 100 ở đỉnh, 150 bên trái). Có thể cấu hình (`start_angle_deg`, `direction`, `first_index`) để khớp khung thật đang có.
 - Bên trong code luôn dùng index 0-based; chỉ chuyển 1-based khi export và hiển thị.
 - Xuất kèm `*.txt` (mỗi dòng một số) để tương thích với tool khác.
@@ -135,7 +135,12 @@ resolution: 600          # cạnh ảnh làm việc (px) khi tối ưu
 recent_pins_window: 20   # không quay lại các đinh trong 20 bước gần nhất
 random_sample: 0         # 0 = xét tất cả đinh đích; >0 = lấy mẫu ngẫu nhiên
 stop_when_no_gain: true
-algorithm: greedy        # greedy | linear
+algorithm: greedy        # greedy | linear (v2, docs/09 §A)
+refine:                  # tinh chỉnh tập dây trên mô hình nhân + nối lại một sợi (03 §5)
+  after_greedy: true     # mặc định từ task 5.5; false = greedy thuần
+  max_rounds: 20
+  time_budget_s: 60
+linear: { max_iter: 300, tol: 1.0e-6, max_candidates: 0, memory_limit_mb: 2048 }
 preprocess:
   gamma: 1.0
   clahe: true

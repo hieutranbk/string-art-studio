@@ -11,9 +11,9 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 | 2. Simulator Level 1 | Xong, mốc M2 | Cảnh, lớp chỉ, timeline, camera, hậu kỳ, encoder |
 | 3. Tay người thợ | Xong, mốc M3 | Sprite Blender + MPFB2, cử chỉ đi chỉ, **timelapse** (3.10), nhịp mỏi tay, intro/outro, overlay, 3 preset |
 | 4. UI và hoàn thiện | **Tạm dừng sau 4.1** | 4.1 Gradio app xong; 4.2–4.5 chưa làm |
-| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; 5.1–5.4 xong (ma trận miền log, giải nới lỏng FISTA, nhị phân hoá + tìm kiếm cục bộ `refine.py`, một sợi liên tục `euler.py`), tiếp theo 5.5 (tích hợp `algorithm: linear` + benchmark) |
+| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; **5A xong** (5.1–5.5: ma trận miền log, FISTA, `refine.py`, `euler.py`, tích hợp `algorithm: linear`; mặc định mới greedy + refine, 09 §A.4), tiếp theo 5B (5.7) |
 
-- Test: `python -m pytest -q` → 299 test nhanh; `python -m pytest -q -m ""` → 316 (thêm 17 test `slow` chạm ffmpeg / render). Ruff sạch.
+- Test: `python -m pytest -q -m "not slow"` → 334 test nhanh; `python -m pytest -q -m ""` → 351 (thêm 17 test `slow` chạm ffmpeg / render). Ruff sạch (2026-12-14, sau 5.5).
 - Số liệu đo: `docs/benchmarks.md` (theo từng task).
 - Video nghiệm thu không nằm trong git (`outputs/`, `*.mp4` bị ignore); tạo lại bằng lệnh ở §4.
 
@@ -32,7 +32,8 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 |---|---|---|
 | `config.py` | Mọi pydantic model + load YAML (dotted overrides); `recommended_generator_params`, `pin_gap_mm` | `test_config`, `test_pin_count` |
 | `geometry/pins.py`, `lines.py` | Toạ độ đinh (0-based, đánh số hiển thị 1-based), rasterize dây (Xiaolin Wu, numba) | `test_pins`, `test_lines` |
-| `generator/` | `preprocess` (crop mặt, CLAHE, importance) → `greedy` (numba, callback `progress` / `snapshot`) → `export` (JSON/TXT/PNG); `darkness.py` = **mô hình tối màu dùng chung** | `test_preprocess`, `test_greedy`, `test_export`, `test_metrics` |
+| `generator/` | `preprocess` (crop mặt, CLAHE, importance) → `greedy` (numba, callback `progress` / `snapshot`) → [`v2.refine_greedy`] → `export` (JSON/TXT/PNG); `darkness.py` = **mô hình tối màu dùng chung** | `test_preprocess`, `test_greedy`, `test_export`, `test_metrics` |
+| `generator/linear.py`, `refine.py`, `euler.py`, `v2.py` | v2 (09 §A): ma trận miền log + FISTA, nhị phân hoá + tìm kiếm cục bộ, dây cầu nối + Hierholzer; `v2.py` ghép thành `solve_linear` / `refine_greedy` (tiến độ theo pha, `V2_PROGRESS_TOTAL`) | `test_linear_*`, `test_refine`, `test_euler`, `test_v2` |
 | `render/scene.py` | Lớp tĩnh: bàn (gỗ thủ tục 6 loại / màu trơn), khung, vành số, đinh (tự thu nhỏ khi dày đinh) | `test_scene` |
 | `render/canvas.py` | Lớp chỉ tích luỹ, dây căng / chỉ tự do (`draw_strand`) | `test_canvas*`, `test_hand_thread` |
 | `render/timeline.py` | Draw Speed: modes, profile `ramp` / `custom` / `segments`, `fatigue`, holds, markers | `test_timeline`, `test_ui` (segments) |
@@ -59,6 +60,7 @@ python -m pytest -q -m ""                     # cả test slow (ffmpeg)
 python -m ruff check src tests; python -m ruff format src tests
 python -m stringart generate tests\data\Tesla.jpeg -c configs\generator\portrait_200.yaml -o outputs\tesla
 python -m stringart generate tests\data\Tesla.jpeg -c configs\generator\portrait_200.yaml --pins 600 -o outputs\tesla600
+python -m stringart generate tests\data\Tesla.jpeg -c configs\generator\portrait_200.yaml -a linear -o outputs\tesla_v2   # --no-refine: greedy thuần
 python -m stringart render outputs\tesla\Tesla.stringart.json --preset topdown_wood_vertical --preview
 python -m stringart ui                        # http://127.0.0.1:7860 (--port, --no-browser, --share)
 ```
@@ -106,7 +108,7 @@ Hạn chế đã biết / backlog:
 - Tay trái trên bố cục `horizontal` (khung lệch phải) phải vươn qua phần chừa chữ. Cấu hình hợp lệ nhưng kém đẹp; có thể thêm bố cục khung lệch trái.
 - Số đinh tối đa 600 (`config.MAX_PINS`, quyết định 2026-12-14); trên 600 đinh không hỗ trợ, không test. 600 đinh trên khung 500 mm quá dày để đóng thật (UI / CLI cảnh báo, gợi ý khung ≥ 580 mm).
 - Chưa có CI; chưa có test end-to-end UI trên trình duyệt trong repo (cách làm ở §5).
-- Thuật toán v2 (`generator/linear.py`) còn là stub (giai đoạn 5).
+- Mặc định `refine.after_greedy: true`: chuỗi cuối khác chuỗi greedy mà preview trực tiếp trên UI vẽ dần (refine đổi tập dây rồi nối lại); sinh 200 đinh mất ~6–7 s thay vì ~1 s.
 
 ## 8. Quy trình làm việc (đã dùng suốt dự án)
 

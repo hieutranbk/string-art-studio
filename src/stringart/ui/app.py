@@ -96,14 +96,16 @@ def build_app():  # -> gr.Blocks
         min_dist,
         gamma,
         clahe,
+        algo,
         progress=gr.Progress(),
     ):
         if not image:
             raise gr.Error("Hãy tải ảnh lên trước.")
         try:
             cfg = logic.generator_config(
-                preset, max_lines, weight, min_dist, gamma, clahe, num_pins=pins, diameter_mm=diameter
-            )
+                preset, max_lines, weight, min_dist, gamma, clahe, num_pins=pins, diameter_mm=diameter,
+                algorithm=algo,
+            )  # fmt: skip
         except Exception as err:
             raise gr.Error(f"Cấu hình không hợp lệ: {err}") from err
         rgb = logic.load_rgb(Path(image))
@@ -338,6 +340,12 @@ def build_app():  # -> gr.Blocks
                     0.5, 2.0, gen0.preprocess.gamma, step=0.05, label="Tương phản (gamma: > 1 tối hơn)"
                 )
                 clahe = gr.Checkbox(gen0.preprocess.clahe, label="Tăng tương phản cục bộ (CLAHE)")
+                algo = gr.Radio(
+                    list(logic.ALGORITHMS.values()),
+                    value=logic.algorithm_choice(gen0),
+                    label="Thuật toán",
+                    info="v2: giải bình phương tối thiểu + tinh chỉnh + nối thành một sợi (docs/09 §A)",
+                )
                 gen_btn = gr.Button("Sinh thứ tự", variant="primary")
                 live = gr.Image(label="Preview (cập nhật dần)", interactive=False)
                 gen_status = gr.Markdown()
@@ -482,6 +490,7 @@ def build_app():  # -> gr.Blocks
                 min_dist,
                 gamma,
                 clahe,
+                algo,
             ],  # fmt: skip
             [live, gen_status, gen_files, seq_state],
         )

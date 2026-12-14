@@ -29,7 +29,7 @@ Hai khối chỉ giao tiếp qua file JSON nên có thể phát triển, kiểm 
 ## Quyết định chính (tóm tắt)
 
 1. **Ngôn ngữ:** Python 3.12 cho cả hai khối (numpy + numba để tính nhanh, skia-python để vẽ chống răng cưa, ffmpeg để xuất video). UI ban đầu dùng **Gradio** (chạy trên trình duyệt, không phải viết frontend).
-2. **Thuật toán v1:** Greedy có cải tiến (chuẩn ngành, dễ hiểu, cho ra một sợi chỉ liên tục). **v2:** tối ưu "binary linear / least squares" theo hướng của Roy Hachnochi để so sánh chất lượng.
+2. **Thuật toán v1:** Greedy có cải tiến (chuẩn ngành, dễ hiểu, cho ra một sợi chỉ liên tục). **v2:** tối ưu "binary linear / least squares" theo hướng của Roy Hachnochi để so sánh chất lượng. Từ task 5.5, mặc định là greedy + tinh chỉnh (`refine.after_greedy`); v2 (`algorithm: linear`) là lựa chọn (09 §A.4).
 3. **Số đinh:** preset tune sẵn cho **200, 240, 300, 360, 400** (200 khớp video mẫu); số đinh tuỳ ý 60–600 (tối đa 600) với tham số gợi ý tự động (03 §4.5.1), video tự thu nhỏ đầu đinh / giãn nhãn khi khung dày đinh.
 4. **Một mô hình tối màu dùng chung:** thuật toán và bộ render dùng **cùng một công thức chồng chỉ** (mỗi sợi phủ thêm opacity α theo kiểu nhân), nhờ vậy preview của thuật toán giống hệt khung hình cuối của video.
 5. **Video:** render offline từng frame (không real-time) để đạt chất lượng cao; lớp chỉ được vẽ **tích lũy** (chỉ vẽ thêm các đường mới mỗi frame) nên hàng nghìn đường vẫn nhanh.

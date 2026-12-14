@@ -98,17 +98,25 @@ def test_run_generate_streams_previews(blob: Path, tmp_path: Path) -> None:
     assert "Xong" in ups[-1].message
 
 
-def test_run_generate_reraises(blob: Path, tmp_path: Path) -> None:
-    cfg = _small_cfg(algorithm="linear")
-    with pytest.raises(ValueError, match="not implemented"):
-        list(logic.run_generate(blob, cfg, tmp_path, None))
+def test_run_generate_reraises(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        list(logic.run_generate(tmp_path / "missing.png", _small_cfg(), tmp_path, None))
+
+
+def test_run_generate_linear_reports_phase_progress(blob: Path, tmp_path: Path) -> None:
+    ups = list(logic.run_generate(blob, _small_cfg(algorithm="linear"), tmp_path, None))
+    mid = [u for u in ups[1:-1]]
+    assert mid and all("Tối ưu tuyến tính" in u.message for u in mid)
+    assert [u.progress for u in mid] == sorted(u.progress for u in mid)
+    assert ups[-1].output is not None and ups[-1].progress == 1.0
 
 
 def test_greedy_snapshots_are_prefixes(blob: Path, tmp_path: Path) -> None:
     from stringart.generator import generate_from_image
 
     snaps: list[list[int]] = []
-    out = generate_from_image(blob, _small_cfg(), tmp_path, snapshot=snaps.append, snapshot_every=40)
+    cfg = _small_cfg(refine={"after_greedy": False})  # refine re-threads the lines: not a prefix any more
+    out = generate_from_image(blob, cfg, tmp_path, snapshot=snaps.append, snapshot_every=40)
     final = list(out.document.indices())
     assert snaps and all(len(s) == 40 * (i + 1) + 1 for i, s in enumerate(snaps))
     assert all(final[: len(s)] == s for s in snaps if len(s) <= len(final))

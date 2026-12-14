@@ -21,11 +21,14 @@ from stringart.generator.darkness import compose_rgb, render_brightness
 from stringart.generator.greedy import GreedyResult
 from stringart.generator.metrics import Metrics, compute_metrics, error_map, thread_length_m
 from stringart.generator.preprocess import PIN_MARGIN_PX, CropBox, Target, crop_and_resize, target_preview
+from stringart.generator.v2 import V2Result
 from stringart.geometry.pins import indices_to_labels, labels_to_indices, pin_positions_for_image
 
 FORMAT_NAME = "stringart-sequence"
 FORMAT_VERSION = 1
 ALGORITHM_VERSION = "1.0"
+ALGORITHM_VERSIONS = {"greedy": ALGORITHM_VERSION, "linear": "2.0"}
+SolverResult = GreedyResult | V2Result
 PREVIEW_SIZE = 2048
 COMPARE_PANEL = 512
 
@@ -126,7 +129,7 @@ def file_sha1(path: Path) -> str:
 
 def build_sequence_file(
     cfg: GeneratorConfig,
-    result: GreedyResult,
+    result: SolverResult,
     metrics: Metrics | None = None,
     source_image: Path | None = None,
     crop: CropBox | None = None,
@@ -151,6 +154,10 @@ def build_sequence_file(
         "importance_strength": cfg.preprocess.importance_strength,
         "start_pin": cfg.start_pin,
     }
+    if cfg.algorithm == "linear":
+        params["linear"] = cfg.linear.model_dump()
+    if cfg.algorithm == "linear" or cfg.refine.after_greedy:
+        params["refine"] = cfg.refine.model_dump()
     stats = StatsInfo(
         num_lines=result.num_lines,
         thread_length_m=round(
@@ -164,6 +171,7 @@ def build_sequence_file(
         **(
             {} if metrics is None or metrics.face_ssim is None else {"face_ssim": round(metrics.face_ssim, 4)}
         ),
+        **getattr(result, "extra_stats", {}),
     )
     return SequenceFile(
         created_at=datetime.now().astimezone().replace(microsecond=0),
@@ -175,7 +183,11 @@ def build_sequence_file(
             opacity=round(cfg.thread_opacity, 6),
             background=cfg.thread.background,
         ),
-        algorithm=AlgorithmInfo(name=cfg.algorithm, version=ALGORITHM_VERSION, params=params),
+        algorithm=AlgorithmInfo(
+            name=cfg.algorithm,
+            version=ALGORITHM_VERSIONS.get(cfg.algorithm, ALGORITHM_VERSION),
+            params=params,
+        ),
         stats=stats,
         sequence=indices_to_labels(result.sequence, cfg.num_pins, numbering.first_index),
     )
@@ -286,7 +298,7 @@ def export_all(
     name: str,
     cfg: GeneratorConfig,
     target: Target,
-    result: GreedyResult,
+    result: SolverResult,
     source_image: Path | None = None,
     original_rgb: np.ndarray | None = None,
     preview_size: int = PREVIEW_SIZE,

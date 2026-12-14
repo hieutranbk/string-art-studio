@@ -86,6 +86,11 @@ class RefineConfig(_Strict):
     time_budget_s: float = Field(60.0, ge=0, description="stop refining after this many seconds")
     swap_candidates: int = Field(2000, ge=0, description="best additions tried as swaps per round")
     swap_pool: int = Field(64, ge=1, description="most removable lines re-checked for each swap")
+    after_greedy: bool = Field(
+        True,
+        description="greedy: refine its lines, then re-thread them (euler.py) within max_lines; default "
+        "since task 5.5 (+0.005-0.007 SSIM, +0.013-0.015 face SSIM for ~6-9 s, docs/benchmarks.md)",
+    )
 
 
 class GeneratorConfig(_Strict):

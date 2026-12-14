@@ -207,6 +207,15 @@ Cài đặt task 5.4 (`generator/euler.py`):
   - Thời gian 0,1–0,4 s.
   - Hệ quả cho 5.5: sợi cuối có nhiều hơn `max_lines` khoảng 1–1,5%. Muốn so cùng số dây với greedy thì refine với ngân sách `max_lines − ước lượng số cầu nối` (≈ số đinh lẻ / 2).
 
+Cài đặt task 5.5 (`generator/v2.py`, tích hợp):
+- **`solve_linear`** (`algorithm: linear`): ma trận → FISTA → `binarize` → `refine` → `euler_path`.
+- **`refine_greedy`** (`refine.after_greedy`, **mặc định bật**): greedy v1 → `trim` về ngân sách → `refine` → `euler_path`.
+- **Ngân sách dây:** refine chạy với `max_lines − num_pins/4` (đo ở 5.4: đinh lẻ ≈ N/2, cầu nối ≈ N/4). Nếu sợi cuối vẫn vượt `max_lines` thì `trim` (bỏ dần dây ít hại nhất, Δ chính xác) rồi nối lại, tối đa 8 lần. Đo: 0–5 dây bị bỏ thêm.
+- **Kết quả** `V2Result` có các trường exporter cần như `GreedyResult`, thêm `extra_stats` ghi vào `stats` (02 §4). Schema không đổi; `algorithm.version` = `2.0` cho `linear`.
+- **Tiến độ:** các pha v2 gọi `progress(done, V2_PROGRESS_TOTAL)`; CLI đổi thanh tiến độ, UI chia thanh: greedy 0–50%, refine 50–100% (v2: 0–100% theo pha).
+- **CLI:** `-a/--algorithm greedy|linear`, `--refine/--no-refine`. **UI:** chọn "Greedy (nhanh)", "Greedy + tinh chỉnh", "Tối ưu tuyến tính v2".
+- **Quyết định mặc định** (09 §A.4, `benchmarks.md`): greedy + refine. Hai cách có refine ngang nhau, tốt hơn greedy thuần ở mọi ảnh; v2 chậm gấp 1,5–2,2 lần greedy + refine.
+
 ## 6. Đánh giá chất lượng (`metrics.py`)
 
 - Render kết quả ở độ phân giải R (mô hình §3), chuyển cả kết quả và target sang **độ sáng sRGB** (cái mắt thấy) rồi **blur Gaussian σ = 1,25 px** (mô phỏng mắt nhìn từ xa).

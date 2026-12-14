@@ -325,6 +325,21 @@ def refine(
     return res
 
 
+def trim(
+    lm: LineMatrix, x: np.ndarray, darkness: np.ndarray, weights: np.ndarray, max_lines: int
+) -> np.ndarray:
+    """Remove the least harmful lines one at a time (exact error change, recomputed after every
+    removal) until at most `max_lines` remain. Returns new counts; x is left unchanged."""
+    c = _Canvas(lm, x, darkness, weights)
+    cols_all = np.arange(lm.num_lines, dtype=np.int64)
+    while c.x.sum() > max(int(max_lines), 0):
+        sel = cols_all[c.x > 0]
+        d = c.deltas(sel, -1.0)
+        k = int(np.argmin(d))
+        c.apply(int(sel[k]), -1.0, float(d[k]))
+    return c.x
+
+
 def refine_sequence(
     lm: LineMatrix,
     sequence: np.ndarray,
@@ -342,4 +357,4 @@ def refine_sequence(
     return refine(lm, x0, darkness, weights, budget, **kw)
 
 
-__all__ = ["RefineResult", "binarize", "line_error", "refine", "refine_sequence"]
+__all__ = ["RefineResult", "binarize", "line_error", "refine", "refine_sequence", "trim"]

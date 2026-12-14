@@ -35,6 +35,12 @@ def generate(
     line_weight: int | None = typer.Option(None, "--line-weight", help="Override line_weight (0..255)"),
     min_distance: int | None = typer.Option(None, "--min-distance", help="Override min_distance (pins)"),
     seed: int | None = typer.Option(None, "--seed", help="Override seed"),
+    algorithm: str | None = typer.Option(
+        None, "--algorithm", "-a", help="greedy (v1) or linear (v2: LS + refine + one thread)"
+    ),
+    refine: bool | None = typer.Option(
+        None, "--refine/--no-refine", help="greedy: refine its lines and re-thread (refine.after_greedy)"
+    ),
     crop: str | None = typer.Option(None, "--crop", help="Square crop 'x,y,size' (default: centered)"),
     name: str | None = typer.Option(None, "--name", help="Output base name (default: image stem)"),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="No progress bar"),
@@ -57,6 +63,8 @@ def generate(
         "line_weight": line_weight,
         "min_distance": min_distance,
         "seed": seed,
+        "algorithm": algorithm,
+        "refine.after_greedy": refine,
     }
     try:
         if pins is not None and pins != load_generator_config(config).num_pins:
@@ -80,11 +88,17 @@ def generate(
             "between pins (too dense to nail); use a larger board.diameter_mm or fewer pins",
             err=True,
         )
-    bar = None if quiet else tqdm(total=cfg.max_lines, unit="line", desc="greedy", leave=False)
+    desc = "linear (v2)" if cfg.algorithm == "linear" else "greedy"
+    bar = None if quiet else tqdm(total=cfg.max_lines, unit="line", desc=desc, leave=False)
 
     def progress(done: int, total: int) -> None:
-        if bar is not None:
-            bar.update(done - bar.n)
+        if bar is None:
+            return
+        if total != bar.total:  # v2 stage (phase progress out of V2_PROGRESS_TOTAL)
+            bar.reset(total)
+            bar.unit, bar.unit_scale = "", 1.0 / total * 100
+            bar.set_description("linear (v2)" if cfg.algorithm == "linear" else "refine")
+        bar.update(done - bar.n)
 
     try:
         out = generate_from_image(image, cfg, output, name, crop_box, progress)
@@ -96,8 +110,10 @@ def generate(
             bar.close()
 
     s = out.document.stats
+    extra = s.model_extra or {}
+    bridges = f", {extra['bridges']} bridges" if "bridges" in extra else ""
     typer.echo(
-        f"{s.num_lines} lines in {s.elapsed_s:.2f}s ({s.stop_reason}); "
+        f"{s.num_lines} lines in {s.elapsed_s:.2f}s ({s.stop_reason}{bridges}); "
         f"MSE {s.mse:.4f}, SSIM {s.ssim:.3f}; thread {s.thread_length_m:.1f} m"
     )
     for p in (out.paths.json, out.paths.txt, out.paths.preview, out.paths.compare, out.target_png):

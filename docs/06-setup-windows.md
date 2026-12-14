@@ -98,7 +98,9 @@ outputs/
 stringart generate photo.jpg --pins 200 --max-lines 4000 --line-weight 46 -o outputs\photo
 stringart generate photo.jpg -c configs\generator\portrait_200.yaml --pins 600 -o outputs\photo600   # số dây / độ đậm / khoảng cách tự theo gợi ý; --min-distance để đặt tay
 stringart generate photo.jpg -c configs\generator\default.yaml -o outputs\photo --crop 110,0,300 --seed 1 --name photo_face
-# Tuỳ chọn khác: --quiet (tắt thanh tiến độ). Lỗi config/crop: in thông báo, thoát mã 2.
+stringart generate photo.jpg -c configs\generator\portrait_200.yaml -a linear -o outputs\photo_v2   # thuật toán v2 (LS + refine + một sợi)
+stringart generate photo.jpg -c configs\generator\portrait_200.yaml --no-refine -o outputs\photo_fast   # greedy thuần, ~10 lần nhanh hơn
+# Tuỳ chọn khác: --quiet (tắt thanh tiến độ); -a/--algorithm greedy|linear; --refine/--no-refine (refine.after_greedy, mặc định bật). Lỗi config/crop: in thông báo, thoát mã 2.
 stringart render outputs\photo\photo.stringart.json -s configs\scene\topdown_wood_vertical.yaml --duration 24
 stringart render outputs\photo\photo.stringart.json --lines-per-second 15 --preset minimal_bg
 stringart render outputs\photo\photo.stringart.json --preset horizontal_wood --preview -o outputs\photo\draft.mp4

@@ -36,21 +36,29 @@ def generate_from_image(
     snapshot: Callable[[list[int]], None] | None = None,
     snapshot_every: int = 250,
 ) -> GenerateOutput:
-    """Preprocess `image`, solve, and write name.{stringart.json,sequence.txt,preview,compare,target}.png.
+    """Preprocess `image`, solve and write name.{stringart.json,sequence.txt,preview,compare,target}.png.
 
-    `snapshot` receives the partial sequence every `snapshot_every` lines (live preview)."""
+    Solver by `cfg.algorithm`: greedy (refined when `refine.after_greedy`) or linear (v2).
+
+    `snapshot` receives the partial sequence every `snapshot_every` lines (live preview, greedy only);
+    `progress(done, total)` counts lines for greedy, and phase progress out of
+    `v2.V2_PROGRESS_TOTAL` for the v2 stages (linear, refine after greedy)."""
     from stringart.generator.export import export_all, load_sequence_file
     from stringart.generator.greedy import solve_greedy
     from stringart.generator.preprocess import load_image, preprocess, save_target_png
+    from stringart.generator.v2 import refine_greedy, solve_linear
 
-    if cfg.algorithm != "greedy":
-        raise ValueError(f"algorithm '{cfg.algorithm}' is not implemented yet (roadmap phase 4)")
     image = Path(image)
     out_dir = Path(out_dir)
     name = name or image.stem
     rgb = load_image(image)
     target = preprocess(rgb, cfg, crop)
-    result = solve_greedy(target, cfg, progress=progress, snapshot=snapshot, snapshot_every=snapshot_every)
+    if cfg.algorithm == "linear":
+        result = solve_linear(target, cfg, progress)
+    else:
+        result = solve_greedy(target, cfg, progress, snapshot=snapshot, snapshot_every=snapshot_every)
+        if cfg.refine.after_greedy:
+            result = refine_greedy(target, cfg, result, progress)
     paths = export_all(out_dir, name, cfg, target, result, image, rgb)
     target_png = save_target_png(target, out_dir / f"{name}.target.png")
     return GenerateOutput(paths=paths, target_png=target_png, document=load_sequence_file(paths.json))

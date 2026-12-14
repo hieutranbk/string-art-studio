@@ -290,3 +290,43 @@ Greedy v1 → `refine_sequence` (mặc định) → `euler_path`; hai dòng cu�
 - Cầu nối là dây thêm (≈ 1–1,5% số dây), chọn theo Δlỗi, nên thường giảm lỗi khi ngân sách dây đang là giới hạn. ΔSSIM do cầu nối trong khoảng −0,0001…+0,0019: không làm hỏng ảnh.
 - Mọi chuỗi đã kiểm tra: `render_brightness(chuỗi)` khớp `exp(−A'x)` (sai số < 1e-6).
 - Ảnh: `outputs/euler/Tesla_{greedy,linear}_refine_euler.png` (chuỗi cuối, 200 đinh).
+
+## Task 5.5: greedy vs greedy + refine vs v2, cùng số dây (2026-12-14)
+
+Preset portrait (600 px), 8 ảnh trong `tests/data`. v2 (`algorithm: linear`) chạy trước; greedy và greedy + refine chạy lại với `max_lines` = số dây thực của v2 (vì vậy số dây gần như bằng nhau). Thời gian gồm dựng ma trận; greedy + refine gồm cả greedy. Mỗi ô: SSIM / SSIM mặt / MSE.
+
+| Ảnh | Đinh | Dây (g / g+r / v2) | Greedy | Greedy + refine | v2 (linear) | Thời gian g / g+r / v2 (s) | Cầu nối v2 |
+|---|---|---|---|---|---|---|---|
+| Albert_Einstein | 200 | 4500 / 4497 / 4500 | 0,402 / 0,477 / 0,0417 | 0,404 / 0,483 / 0,0414 | 0,403 / 0,480 / 0,0412 | 0,5 / 6,6 / 9,6 | 55 |
+| Isaac_Newton | 200 | 4500 / 4499 / 4500 | 0,483 / 0,532 / 0,0439 | 0,486 / 0,541 / 0,0433 | 0,487 / 0,542 / 0,0431 | 0,5 / 6,9 / 10,7 | 50 |
+| Leonhard_Euler | 200 | 4497 / 4496 / 4497 | 0,499 / 0,608 / 0,0377 | 0,507 / 0,628 / 0,0373 | 0,507 / 0,628 / 0,0373 | 0,5 / 6,8 / 9,7 | 47 |
+| SingleFaceString… | 200 | 4500 / 4500 / 4500 | 0,451 / – / 0,0350 | 0,452 / – / 0,0344 | 0,452 / – / 0,0345 | 0,5 / 4,8 / 8,5 | 52 |
+| Taylor_Swift | 200 | 4498 / 4497 / 4498 | 0,419 / – / 0,0539 | 0,427 / – / 0,0538 | 0,427 / – / 0,0536 | 0,5 / 6,5 / 8,2 | 48 |
+| Tesla | 200 | 4499 / 4497 / 4499 | 0,526 / 0,607 / 0,0244 | 0,533 / 0,622 / 0,0239 | 0,533 / 0,620 / 0,0238 | 0,5 / 6,6 / 9,2 | 49 |
+| astronaut | 200 | 4400 / 4396 / 4400 | 0,462 / 0,521 / 0,0367 | 0,465 / 0,531 / 0,0360 | 0,466 / 0,534 / 0,0360 | 0,5 / 1,4 / 3,7 | 49 |
+| michael_jackson | 200 | 4497 / 4496 / 4497 | 0,385 / 0,468 / 0,0813 | 0,391 / 0,483 / 0,0803 | 0,392 / 0,482 / 0,0805 | 0,5 / 6,7 / 8,7 | 47 |
+| Albert_Einstein | 400 | 6496 / 6492 / 6496 | 0,506 / 0,556 / 0,0288 | 0,507 / 0,562 / 0,0288 | 0,507 / 0,562 / 0,0288 | 1,1 / 9,7 / 22,3 | 96 |
+| Isaac_Newton | 400 | 6500 / 6500 / 6500 | 0,601 / 0,651 / 0,0258 | 0,609 / 0,664 / 0,0255 | 0,613 / 0,667 / 0,0256 | 1,1 / 10,2 / 25,6 | 101 |
+| Leonhard_Euler | 400 | 6498 / 6488 / 6498 | 0,606 / 0,709 / 0,0222 | 0,618 / 0,728 / 0,0220 | 0,613 / 0,731 / 0,0219 | 1,1 / 10,1 / 23,8 | 98 |
+| SingleFaceString… | 400 | 6496 / 6493 / 6496 | 0,559 / – / 0,0253 | 0,560 / – / 0,0249 | 0,561 / – / 0,0249 | 1,2 / 9,2 / 16,4 | 96 |
+| Taylor_Swift | 400 | 6500 / 6496 / 6500 | 0,496 / – / 0,0382 | 0,506 / – / 0,0384 | 0,505 / – / 0,0384 | 1,1 / 9,7 / 20,1 | 100 |
+| Tesla | 400 | 6500 / 6497 / 6500 | 0,640 / 0,682 / 0,0156 | 0,648 / 0,700 / 0,0155 | 0,650 / 0,702 / 0,0155 | 1,1 / 9,7 / 19,8 | 100 |
+| astronaut | 400 | 5988 / 5972 / 5988 | 0,559 / 0,610 / 0,0278 | 0,568 / 0,628 / 0,0277 | 0,566 / 0,628 / 0,0276 | 1,0 / 4,5 / 14,1 | 99 |
+| michael_jackson | 400 | 6495 / 6489 / 6495 | 0,464 / 0,550 / 0,0570 | 0,472 / 0,568 / 0,0569 | 0,470 / 0,567 / 0,0567 | 1,1 / 10,0 / 20,7 | 95 |
+
+Trung bình:
+
+| Đinh | Thuật toán | SSIM | SSIM mặt (6 ảnh có mặt) | MSE | Thời gian (s) |
+|---|---|---|---|---|---|
+| 200 | Greedy | 0,4534 | 0,5354 | 0,04431 | 0,5 |
+| 200 | Greedy + refine | 0,4582 | 0,5479 | 0,04380 | 5,8 |
+| 200 | v2 (linear) | 0,4585 | 0,5478 | 0,04376 | 8,5 |
+| 400 | Greedy | 0,5538 | 0,6264 | 0,03010 | 1,1 |
+| 400 | Greedy + refine | 0,5610 | 0,6416 | 0,02996 | 9,1 |
+| 400 | v2 (linear) | 0,5607 | 0,6427 | 0,02992 | 20,4 |
+
+- Greedy + refine và v2 hơn greedy thuần ở mọi ảnh (SSIM và SSIM mặt). Giữa hai cách có refine: v2 hơn ở 7/8 ảnh 200 đinh và 4/8 ảnh 400 đinh, nhưng chênh ≤ 0,005 SSIM.
+- v2 tốn thời gian chủ yếu ở giải nới lỏng (Tesla 200: FISTA 3,2 s, refine 5,7 s; 400: 11,8 s và 7,2 s).
+- Cầu nối v2: 47–55 (200 đinh), 95–101 (400 đinh); bỏ thêm 0–5 dây để không vượt `max_lines`.
+- **Quyết định:** mặc định greedy + refine (`refine.after_greedy: true`); v2 là lựa chọn (09 §A.4).
+- Ảnh: `outputs/v2_bench/<ảnh>_<đinh>_target_greedy_greedyrefine_linear.png` (Tesla, Einstein); số liệu thô `outputs/v2_bench/results.json`.

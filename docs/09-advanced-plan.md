@@ -88,7 +88,14 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 | [x] 5.2 | Giải nới lỏng: projected gradient / FISTA (numba), power iteration; `scipy.sparse.linalg.lsmr` làm mốc so sánh | Lỗi giảm đơn điệu; lỗi trong 1% so với LSMR đã cắt về [0, 1]; 200 đinh < 30 s |
 | [x] 5.3 | `refine.py`: nhị phân hoá top-K + tìm kiếm cục bộ thêm / bỏ / đổi trên mô hình nhân; dùng được cho output greedy (xong 2026-12-14, 03 §5) | Lỗi có trọng số không tăng; đo SSIM khi áp lên greedy v1 (ghi vào benchmarks) |
 | [x] 5.4 | `euler.py`: liên thông + ghép đỉnh lẻ bằng dây cầu nối (chi phí Δlỗi) + Hierholzer (xong 2026-12-14, 03 §5) | Test đồ thị tổng hợp: mọi cạnh đi đúng một lần, số cầu nối ≤ số đỉnh lẻ / 2 + số thành phần; ΔSSIM do cầu nối được đo |
-| 5.5 | Tích hợp `algorithm: linear` (config, CLI, UI, export stats) + **benchmark v2 vs greedy** (7 ảnh, 200/400 đinh, cùng số dây: SSIM, SSIM vùng mặt, MSE, thời gian) | Bảng trong `benchmarks.md`; quyết định thuật toán mặc định dựa trên số đo |
+| [x] 5.5 | Tích hợp `algorithm: linear` (config, CLI, UI, export stats) + **benchmark v2 vs greedy** (7 ảnh, 200/400 đinh, cùng số dây: SSIM, SSIM vùng mặt, MSE, thời gian) | Bảng trong `benchmarks.md`; quyết định thuật toán mặc định dựa trên số đo (xong 2026-12-14: mặc định greedy + refine, §A.4) |
+
+### A.4 Kết quả và quyết định (task 5.5, 2026-12-14)
+- Benchmark 8 ảnh × 200 / 400 đinh, cùng số dây (`benchmarks.md`, task 5.5):
+  - Greedy + refine và v2 (`linear`) cho chất lượng gần như bằng nhau, và đều hơn greedy thuần ở mọi ảnh: SSIM +0,005 / +0,007, SSIM vùng mặt +0,013 / +0,015 (200 / 400 đinh). Nhìn ảnh: mắt, ria, đường viền mặt rõ hơn.
+  - Thời gian trung bình: greedy 0,5 / 1,1 s; greedy + refine 5,8 / 9,1 s; v2 8,5 / 20 s (phần lớn ở giải nới lỏng FISTA).
+- **Quyết định:** mặc định `algorithm: greedy` + `refine.after_greedy: true` (tinh chỉnh tập dây greedy rồi nối lại một sợi). `algorithm: linear` giữ làm lựa chọn: không hơn greedy + refine mà chậm gấp 1,5–2,2 lần. Muốn greedy thuần (nhanh, chuỗi giống hệt preview trực tiếp): `refine.after_greedy: false` / `--no-refine` / UI "Greedy (nhanh)".
+- Hướng còn mở: refine đang chạm `max_rounds` 20 ở hầu hết ảnh; tăng vòng hoặc tối ưu kernel đổi dây có thể thêm chất lượng. LS có lợi hơn khi cần chọn tập dây không phụ thuộc đường đi (ví dụ nhiều màu, phần C).
 
 ## B. Tay 3D từ Blender, Level 3
 

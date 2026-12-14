@@ -71,11 +71,12 @@ def generator_config(
     auto_crop: Literal["face", "center"] | None = None,
     num_pins: int | None = None,
     diameter_mm: float | None = None,
+    algorithm: str | None = None,
 ) -> GeneratorConfig:
     """Generator preset + slider values (None keeps the preset value). `gamma` is the contrast slider
     (> 1 darker mid-tones), `clahe` the local contrast switch (docs/03 §2). With a `num_pins` other than
     the preset's, max_lines / line_weight / min_distance left at None follow
-    `recommended_generator_params`."""
+    `recommended_generator_params`. `algorithm` is an `ALGORITHMS` label or key (None keeps the preset's)."""
     if num_pins is not None:
         base = load_generator_config(GENERATOR_DIR / f"{preset}.yaml")
         if int(num_pins) != base.num_pins:
@@ -92,8 +93,34 @@ def generator_config(
         "preprocess.gamma": None if gamma is None else float(gamma),
         "preprocess.clahe": clahe,
         "preprocess.auto_crop": auto_crop,
+        **algorithm_overrides(algorithm),
     }
     return load_generator_config(GENERATOR_DIR / f"{preset}.yaml", overrides)
+
+
+ALGORITHMS = {
+    "greedy": "Greedy (nhanh)",
+    "greedy_refine": "Greedy + tinh chỉnh (chậm hơn ~10 s)",
+    "linear": "Tối ưu tuyến tính v2 (chậm nhất)",
+}
+
+
+def algorithm_overrides(choice: str | None) -> dict[str, object]:
+    """UI algorithm choice (key or label of ALGORITHMS) -> config overrides."""
+    if choice is None:
+        return {}
+    key = next((k for k, v in ALGORITHMS.items() if choice in (k, v)), None)
+    if key is None:
+        raise ValueError(f"unknown algorithm {choice!r}")
+    algo = "linear" if key == "linear" else "greedy"
+    return {"algorithm": algo, "refine.after_greedy": key == "greedy_refine"}
+
+
+def algorithm_choice(cfg: GeneratorConfig) -> str:
+    """Label of ALGORITHMS for a config."""
+    if cfg.algorithm == "linear":
+        return ALGORITHMS["linear"]
+    return ALGORITHMS["greedy_refine" if cfg.refine.after_greedy else "greedy"]
 
 
 def pin_info(num_pins: int, diameter_mm: float, pin_diameter_mm: float = 1.5) -> str:
@@ -636,6 +663,7 @@ def run_generate(
     lines are chosen; the last update carries the GenerateOutput. Errors are re-raised."""
     from stringart.generator import generate_from_image
     from stringart.generator.export import render_preview
+    from stringart.generator.v2 import V2_PROGRESS_TOTAL
 
     events: queue.Queue = queue.Queue()
     result: dict[str, object] = {}
@@ -666,19 +694,28 @@ def run_generate(
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
     done_lines, last_seq = 0, None
+    # share of the bar for the greedy lines; the v2 stage (refine / linear) fills the rest
+    greedy_share = 0.0 if cfg.algorithm == "linear" else 0.5 if cfg.refine.after_greedy else 1.0
     yield GenerateUpdate(None, 0.0, "Đang tiền xử lý ảnh…")
     while True:
         ev = events.get()
         if ev[0] == "done":
             break
         if ev[0] == "progress":
-            done_lines = ev[1]
+            if ev[2] == V2_PROGRESS_TOTAL:  # v2 stage: phase progress, no partial sequence
+                pct = min(ev[1] / ev[2], 1.0)
+                what = "Tối ưu tuyến tính" if cfg.algorithm == "linear" else "Tinh chỉnh + nối lại một sợi"
+                msg = f"{what}: {pct:.0%} ({time.perf_counter() - t0:.0f} s)"
+                frac = greedy_share + (1.0 - greedy_share) * pct
+                yield GenerateUpdate(None if last_seq is None else draw(last_seq), frac, msg)
+            else:
+                done_lines = ev[1]
             continue
         last_seq = ev[1]
         while not events.empty():  # skip stale snapshots when drawing is slower than the solver
             nxt = events.get()
-            if nxt[0] == "done":
-                events.put(nxt)
+            if nxt[0] == "done" or (nxt[0] == "progress" and nxt[2] == V2_PROGRESS_TOTAL):
+                events.put(nxt)  # handled by the outer loop (keeps the event order for v2 stages)
                 break
             if nxt[0] == "snapshot":
                 last_seq = nxt[1]
@@ -686,7 +723,8 @@ def run_generate(
                 done_lines = nxt[1]
         n = len(last_seq) - 1
         msg = f"Đang tính: {n:,} / {cfg.max_lines:,} dây ({time.perf_counter() - t0:.0f} s)".replace(",", ".")
-        yield GenerateUpdate(draw(last_seq), min(max(n, done_lines) / cfg.max_lines, 1.0), msg)
+        frac = greedy_share * min(max(n, done_lines) / cfg.max_lines, 1.0)
+        yield GenerateUpdate(draw(last_seq), frac, msg)
     worker.join()
     if "error" in result:
         raise result["error"]  # type: ignore[misc]
