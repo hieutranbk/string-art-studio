@@ -36,7 +36,7 @@ stringart-studio/
 │     └─ speed/                         ← preset Draw Speed (khối timing:) dùng lại với mọi cảnh (UI, 04 §10)
 ├─ assets/
 │  ├─ textures/      (wood_table.jpg, paper.jpg, board_rim.png …)
-│  ├─ hands/         (bộ sprite tay: young_female/ = 6 tư thế + mask móng + phụ kiện + hands.json)
+│  ├─ hands/         (bộ sprite tay: young_female/ = 6 tư thế + mask móng + phụ kiện + map relight + hands.json v2)
 │  ├─ fonts/         (font số trên vành đinh)
 │  └─ audio/         (nhạc nền / tiếng "tách" khi móc chỉ, tuỳ chọn)
 ├─ src/stringart/
@@ -59,6 +59,7 @@ stringart-studio/
 │  │  ├─ canvas.py              ← lớp chỉ tích lũy (thread layer)
 │  │  ├─ scene.py               ← dựng cảnh: bàn, khung, đinh, số
 │  │  ├─ hand.py                ← tay người thợ: đặt tay, cử chỉ đi chỉ, chỉ tự do
+│  │  ├─ relight.py             ← map relight của sprite tay (albedo / normal / AO / spec / độ cao), mô hình shading
 │  │  ├─ camera.py              ← zoom/pan/shake
 │  │  ├─ timeline.py            ← lập lịch: line nào ở frame nào, Draw Speed
 │  │  ├─ compositor.py          ← ghép các lớp thành frame

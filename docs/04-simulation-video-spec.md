@@ -151,6 +151,7 @@ Mỗi tư thế gồm các file:
 | `<pose>.png` | Tay + cẳng tay + một phần bắp tay; RGBA straight alpha, sRGB. Bắp tay đi ra ở **mép dưới**, hướng thẳng xuống. Khi đặt tay vào khung hình, cánh tay được kéo dài bằng cách lặp hàng pixel cuối (task 3.2) |
 | `<pose>.nails.png` | Mask móng: R = bóng sáng của lớp sơn bóng trắng, G = vùng đầu móng (French tip), B = số thứ tự ngón × 51 (ngón cái 51 … ngón út 255), A = độ phủ. Dùng để tô sơn lúc chạy, giữ nguyên bóng sáng 3D |
 | `<pose>.<phụ kiện>.png` | `silver_chain`, `gold_bangle`, `pearl_beads`, `red_string`, `ring`. Render với bàn tay che đúng chỗ (holdout), cắt gọn, đặt theo `offset` |
+| `<lớp>.albedo.png`, `.normal.png`, `.surface.png` | (bộ v2, task 5.7) map để relight cho tư thế và từng lớp phụ kiện: albedo + độ phủ; normal + độ cao; √spec + AO. Định dạng và mô hình shading ở `render/relight.py`, docs/09 §B.4 |
 
 Chỉ có bộ tay phải; tay trái là ảnh lật gương, các điểm neo cũng lật theo (`HandSpriteSet.left()`). `hands.json` mô tả bộ tay (toạ độ pixel của sprite, x sang phải, y xuống dưới):
 ```json
@@ -163,6 +164,7 @@ Chỉ có bộ tay phải; tay trái là ảnh lật gương, các điểm neo c
     "nails": { "file": "pinch.nails.png", "offset": [x, y] },
     "accessories": { "ring": { "file": "pinch.ring.png", "offset": [x, y] } } } } }
 ```
+Bộ v2 (task 5.7) thêm `"version": 2`, `"relightable": true`, `"shading": {"light_dir", "normal_blur_px", "hand", "accessories"}` (hệ số đã fit), và `"relight": {"albedo", "normal", "surface", "height_scale"}` ở mỗi tư thế và mỗi lớp phụ kiện. Loader vẫn đọc bộ v1.
 - `fingertip`: điểm kẹp chỉ (trung điểm đầu ngón cái và đầu ngón trỏ), nơi dây căng gắn vào.
 - `thread_exit`: kẽ giữa ngón cái và ngón trỏ, nơi đoạn chỉ tự do rời bàn tay về phía cuộn.
 - `arm_exit`: tâm mặt cắt bắp tay ở mép dưới.

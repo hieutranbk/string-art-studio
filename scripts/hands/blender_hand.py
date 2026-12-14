@@ -9,6 +9,9 @@ For every pose it writes raw top-down orthographic renders (transparent film) in
   <pose>.nails.png    only the nails, white gloss polish (rest held out) -> shading for recolouring
   <pose>.nailtip.png  only the nails, emission = French-tip mask
   <pose>.acc_<name>.png  one accessory (bracelet / ring), hand held out
+  <pose>.passes.npz, <pose>.acc_<name>.passes.npz   render passes of the beauty / accessory renders
+                      (float16, Position float32; linear): diffuse / glossy colour + light, emission,
+                      environment, normal (world), ambient occlusion, position; for relighting (task 5.7)
 and raw.json with the projected anchor points. `pack_hand_sprites.py` (project venv) turns these into
 the runtime sprite set in assets/hands/.
 
@@ -25,6 +28,8 @@ from pathlib import Path
 
 import bmesh  # noqa: F401  (kept for interactive debugging)
 import bpy
+import numpy as np
+import OpenImageIO as oiio
 from bl_ext.blender_org.mpfb.services.humanservice import HumanService
 from bl_ext.blender_org.mpfb.services.materialservice import MaterialService
 from bl_ext.blender_org.mpfb.services.targetservice import TargetService
@@ -94,6 +99,7 @@ POSES: dict[str, dict] = {
     },
 }
 UPPER_ARM_DIR = (0.0, 1.0, -0.22)
+LIGHT_DIR = (0.45, -0.55, -1.0)  # world direction the sun light travels (from the upper left)
 # one shared forearm for every pose: the arm part of all sprites coincides, only the hand differs, so
 # the renderer can anchor sprites on the arm and cross-fade poses without a double arm (task 3.3)
 FOREARM_DIR = (-0.30, 1.0, -0.12)
@@ -108,7 +114,7 @@ def _args() -> tuple[Path, list[str]]:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     if not argv:
         raise SystemExit("usage: blender -b --python blender_hand.py -- <raw_out_dir> [pose ...]")
-    return Path(argv[0]), (argv[1:] or list(POSES))
+    return Path(argv[0]).resolve(), (argv[1:] or list(POSES))
 
 
 def _principled(
@@ -492,7 +498,7 @@ def setup_scene() -> bpy.types.Object:
     sun.data.energy = 3.2
     sun.data.angle = math.radians(12)
     scene.collection.objects.link(sun)
-    light_dir = Vector((0.45, -0.55, -1.0)).normalized()  # from the upper left, like the board shadow
+    light_dir = Vector(LIGHT_DIR).normalized()  # from the upper left, like the board shadow
     sun.rotation_euler = light_dir.to_track_quat("-Z", "Y").to_euler()
     world = bpy.data.worlds.new("w")
     world.use_nodes = True
@@ -557,11 +563,81 @@ def render(path: Path) -> None:
     bpy.ops.render.render(write_still=True)
 
 
+# view layer passes kept for relighting (docs/09 §B.2); EEVEE fills them in the same render
+PASSES = (
+    "diffuse_color",
+    "diffuse_direct",
+    "diffuse_indirect",
+    "glossy_color",
+    "glossy_direct",
+    "glossy_indirect",
+    "emit",
+    "environment",
+    "normal",
+    "ambient_occlusion",
+    "position",
+)
+
+
+def enable_passes() -> None:
+    vl = bpy.context.scene.view_layers[0]
+    for name in PASSES:
+        setattr(vl, f"use_pass_{name}", True)
+
+
+def _read_exr(path: Path) -> dict[str, np.ndarray]:
+    """Multilayer EXR -> {pass name: (h, w, k) float16}, scanline 0 at the top."""
+    inp = oiio.ImageInput.open(str(path))
+    if inp is None:
+        raise RuntimeError(f"cannot open {path}: {oiio.geterror()}")
+    chans: dict[str, np.ndarray] = {}
+    sub = 0
+    while inp.seek_subimage(sub, 0):
+        spec = inp.spec()
+        data = np.asarray(inp.read_image(sub, 0, 0, spec.nchannels, "float"))
+        data = data.reshape(spec.height, spec.width, spec.nchannels)
+        for i, name in enumerate(spec.channelnames):
+            chans[name] = data[..., i]
+        sub += 1
+    inp.close()
+    groups: dict[str, list[str]] = {}
+    for name in chans:
+        layer, _, comp = name.rpartition(".")
+        groups.setdefault(layer.split(".")[-1], []).append(name)
+    order = "RGBAXYZ"
+    out = {}
+    for key, names in groups.items():
+        names.sort(key=lambda n: order.find(n.rpartition(".")[2]))
+        stack = np.dstack([chans[n] for n in names])
+        out[key] = stack if key == "Position" else stack.astype(np.float16)  # z needs float32
+    return out
+
+
+def render_with_passes(png: Path, npz: Path) -> None:
+    """One render: the PNG as before plus the relighting passes as a compressed npz."""
+    scene = bpy.context.scene
+    st = scene.render.image_settings
+    exr = npz.with_suffix(".exr")
+    st.media_type = "MULTI_LAYER_IMAGE"  # Blender 5: multilayer EXR
+    st.file_format = "OPEN_EXR_MULTILAYER"
+    st.color_depth = "32"
+    st.exr_codec = "ZIP"
+    render(exr)
+    st.media_type = "IMAGE"
+    st.file_format = "PNG"
+    st.color_mode = "RGBA"
+    st.color_depth = "8"
+    bpy.data.images["Render Result"].save_render(str(png))
+    np.savez_compressed(npz, **_read_exr(exr))
+    exr.unlink()
+
+
 def main() -> None:
     out, poses = _args()
     out.mkdir(parents=True, exist_ok=True)
     model = HandModel()
     cam = setup_scene()
+    enable_passes()
     holdout = _holdout()
     white_polish = _principled("polish_white", (0.92, 0.92, 0.92), 0.15, coat=0.8)
     tip_mat = _emission_from_attribute("nail_tip", "nail_tip")
@@ -583,7 +659,7 @@ def main() -> None:
         # beauty
         show_acc(None)
         mats[0], mats[model.nail_slot] = model.skin_mat, model.nail_natural
-        render(out / f"{name}.beauty.png")
+        render_with_passes(out / f"{name}.beauty.png", out / f"{name}.passes.npz")
         # nails: white polish, skin held out
         mats[0], mats[model.nail_slot] = holdout, white_polish
         render(out / f"{name}.nails.png")
@@ -593,7 +669,7 @@ def main() -> None:
         mats[model.nail_slot] = holdout
         for acc in ACCESSORIES:
             show_acc(acc)
-            render(out / f"{name}.acc_{acc}.png")
+            render_with_passes(out / f"{name}.acc_{acc}.png", out / f"{name}.acc_{acc}.passes.npz")
         mats[0], mats[model.nail_slot] = model.skin_mat, model.nail_natural
         show_acc(None)
 
@@ -610,6 +686,7 @@ def main() -> None:
             "upper_arm_cut": project(cam, ua0 + (ua1 - ua0) * 0.45),
             "index_knuckle": project(cam, w("finger2-1.R")),
             "pinky_knuckle": project(cam, w("finger5-1.R")),
+            "light_dir": list(LIGHT_DIR),
             "pinch_height": pinch.z - min(w("finger2-3.R", True).z, w("finger1-3.R", True).z),
         }
         raw_path.write_text(json.dumps(meta, indent=1))

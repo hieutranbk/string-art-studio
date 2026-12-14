@@ -12,8 +12,11 @@
 
 A sprite set lives in `<sprites_dir>/<model>/` and is produced by `scripts/hands/` (Blender + MPFB2,
 CC0). `hands.json` lists the poses; every anchor is in sprite pixels (x right, y down) of the
-pose's main image. The upper arm leaves the sprite through its bottom edge (`arm_exit`), so the arm
-is lengthened by repeating the last row (cv2 BORDER_REPLICATE) so it always reaches the frame edge.
+pose's main image. Version 2 sets (task 5.7) are `relightable`: every pose and accessory layer also
+has albedo / normal / surface maps and `shading` holds the fitted coefficients
+(`stringart.render.relight`); version 1 sets (no maps) still load. The upper arm leaves the sprite
+through its bottom edge (`arm_exit`), so the arm is lengthened by repeating the last row
+(cv2 BORDER_REPLICATE) so it always reaches the frame edge.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from stringart.config import HandsConfig, HandStyleConfig
 from stringart.generator.darkness import hex_to_linear_rgb, linear_to_srgb, srgb_to_linear
 from stringart.render.camera import HIRES_MIN_ZOOM, ease_in_out
+from stringart.render.relight import DIFFUSE_TERMS, SPECULAR_TERMS, RelightMaps, ShadingModel
 from stringart.render.scene import SceneGeometry
 
 REQUIRED_POSES = ("pinch", "pinch_reach", "wrap_a", "wrap_b", "tug", "rest")
@@ -61,9 +65,39 @@ class _Meta(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class _RelightMeta(_Meta):
+    albedo: str
+    normal: str
+    surface: str
+    height_scale: float = Field(gt=0)
+
+
 class _Layer(_Meta):
     file: str
     offset: tuple[int, int]
+    relight: _RelightMeta | None = None
+
+
+class _ShadingMeta(_Meta):
+    shininess: float = Field(gt=0)
+    diffuse: list[list[float]]
+    specular: list[list[float]]
+    fit_error: float = 0.0
+
+    def model(self) -> ShadingModel:
+        d, sp = np.asarray(self.diffuse, np.float64), np.asarray(self.specular, np.float64)
+        if d.shape != (3, len(DIFFUSE_TERMS)) or sp.shape != (3, len(SPECULAR_TERMS)):
+            raise ValueError(
+                f"shading coefficients must be 3x{len(DIFFUSE_TERMS)} and 3x{len(SPECULAR_TERMS)}"
+            )
+        return ShadingModel(self.shininess, d, sp, self.fit_error)
+
+
+class _ShadingSetMeta(_Meta):
+    light_dir: tuple[float, float, float]
+    normal_blur_px: float = 0.0
+    hand: _ShadingMeta
+    accessories: dict[str, _ShadingMeta] = Field(default_factory=dict)
 
 
 class _PoseMeta(_Meta):
@@ -76,17 +110,22 @@ class _PoseMeta(_Meta):
     arm_exit_width: int = Field(gt=0)
     arm_direction_deg: float
     hand_width_px: float = Field(gt=0)
+    height_range_px: float | None = None
     nails: _Layer | None = None
     accessories: dict[str, _Layer] = Field(default_factory=dict)
+    relight: _RelightMeta | None = None
 
 
 class _SetMeta(_Meta):
+    version: int = Field(default=1, ge=1, le=2)
     name: str
     hand: str
     source: str
     license: str
     light_from: str
     accessories: list[str]
+    relightable: bool = False
+    shading: _ShadingSetMeta | None = None
     poses: dict[str, _PoseMeta]
 
 
@@ -106,6 +145,8 @@ class HandPose:
     nails: np.ndarray | None = None  # R shade, G French tip, B finger id * 51, A coverage
     nails_offset: tuple[int, int] = (0, 0)
     accessories: dict[str, tuple[np.ndarray, tuple[int, int]]] = field(default_factory=dict)
+    relight: RelightMaps | None = None  # v2 sets: maps of the main image
+    accessory_relight: dict[str, RelightMaps] = field(default_factory=dict)  # same grid as the layer
 
     @property
     def size(self) -> tuple[int, int]:
@@ -136,6 +177,8 @@ class HandPose:
             nails=nails,
             nails_offset=noff,
             accessories={k: flip_layer(a, o) for k, (a, o) in self.accessories.items()},
+            relight=None if self.relight is None else self.relight.mirrored(),
+            accessory_relight={k: m.mirrored() for k, m in self.accessory_relight.items()},
         )
 
 
@@ -150,14 +193,51 @@ def _inside(p: tuple[float, float], w: int, h: int) -> bool:
     return 0 <= p[0] <= w - 1 and 0 <= p[1] <= h - 1
 
 
+def _read_relight(directory: Path, meta: _RelightMeta, size: tuple[int, int], what: str) -> RelightMaps:
+    arrs = []
+    for key in ("albedo", "normal", "surface"):
+        arr = _read_png(directory / getattr(meta, key))
+        if (arr.shape[1], arr.shape[0]) != tuple(size):
+            raise HandAssetError(f"{what}: {key} map is {arr.shape[1]}x{arr.shape[0]}, expected {size}")
+        arrs.append(arr)
+    return RelightMaps(*arrs, height_scale=meta.height_scale)
+
+
+@dataclass(frozen=True)
+class SetShading:
+    """Shading coefficients of a relightable set (`stringart.render.relight`)."""
+
+    light_dir: tuple[float, float, float]  # light of the beauty render: sprite space, towards the light
+    hand: ShadingModel
+    accessories: dict[str, ShadingModel]
+
+    def mirrored(self) -> SetShading:
+        """The left-hand set sees the same scene light mirrored in x."""
+        lx, ly, lz = self.light_dir
+        return SetShading((-lx, ly, lz), self.hand, self.accessories)
+
+
 class HandSpriteSet:
     """All poses of one hand model (right hand as rendered; `left()` mirrors)."""
 
-    def __init__(self, name: str, poses: dict[str, HandPose], accessories: list[str], license: str) -> None:
+    def __init__(
+        self,
+        name: str,
+        poses: dict[str, HandPose],
+        accessories: list[str],
+        license: str,
+        shading: SetShading | None = None,
+    ) -> None:
         self.name = name
         self.poses = poses
         self.accessories = accessories
         self.license = license
+        self.shading = shading
+
+    @property
+    def relightable(self) -> bool:
+        """True for v2 sets with relighting maps on every pose."""
+        return self.shading is not None
 
     @classmethod
     def load(cls, directory: Path) -> HandSpriteSet:
@@ -173,6 +253,20 @@ class HandSpriteSet:
         missing = [p for p in REQUIRED_POSES if p not in meta.poses]
         if missing:
             raise HandAssetError(f"{meta_path}: missing poses {missing}")
+        shading = None
+        if meta.relightable:
+            if meta.shading is None:
+                raise HandAssetError(f"{meta_path}: relightable set without shading coefficients")
+            if any(pm.relight is None for pm in meta.poses.values()):
+                raise HandAssetError(f"{meta_path}: relightable set with a pose missing its relight maps")
+            try:
+                shading = SetShading(
+                    tuple(meta.shading.light_dir),
+                    meta.shading.hand.model(),
+                    {k: v.model() for k, v in meta.shading.accessories.items()},
+                )
+            except ValueError as e:
+                raise HandAssetError(f"{meta_path}: {e}") from e
         poses = {}
         for name, pm in meta.poses.items():
             img = _read_png(directory / pm.file)
@@ -187,9 +281,19 @@ class HandSpriteSet:
             nails, noff = None, (0, 0)
             if pm.nails is not None:
                 nails, noff = _read_png(directory / pm.nails.file), tuple(pm.nails.offset)
-            accs = {}
+            accs, acc_relight = {}, {}
             for acc, layer in pm.accessories.items():
-                accs[acc] = (_read_png(directory / layer.file), tuple(layer.offset))
+                arr = _read_png(directory / layer.file)
+                accs[acc] = (arr, tuple(layer.offset))
+                if shading is not None and layer.relight is not None:
+                    if acc not in shading.accessories:
+                        raise HandAssetError(f"{meta_path}: no shading coefficients for accessory {acc!r}")
+                    acc_relight[acc] = _read_relight(
+                        directory, layer.relight, (arr.shape[1], arr.shape[0]), f"{name}.{acc}"
+                    )
+            relight = None
+            if shading is not None and pm.relight is not None:
+                relight = _read_relight(directory, pm.relight, (w, h), name)
             poses[name] = HandPose(
                 name=name,
                 image=img,
@@ -203,13 +307,19 @@ class HandSpriteSet:
                 nails=nails,
                 nails_offset=noff,
                 accessories=accs,
+                relight=relight,
+                accessory_relight=acc_relight,
             )
-        return cls(meta.name, poses, list(meta.accessories), meta.license)
+        return cls(meta.name, poses, list(meta.accessories), meta.license, shading)
 
     def left(self) -> HandSpriteSet:
         """The same set mirrored into a left hand."""
         return HandSpriteSet(
-            self.name, {k: p.mirrored() for k, p in self.poses.items()}, self.accessories, self.license
+            self.name,
+            {k: p.mirrored() for k, p in self.poses.items()},
+            self.accessories,
+            self.license,
+            None if self.shading is None else self.shading.mirrored(),
         )
 
     def styled(self, style: HandStyleConfig) -> dict[str, np.ndarray]:

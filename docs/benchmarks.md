@@ -330,3 +330,22 @@ Trung bình:
 - Cầu nối v2: 47–55 (200 đinh), 95–101 (400 đinh); bỏ thêm 0–5 dây để không vượt `max_lines`.
 - **Quyết định:** mặc định greedy + refine (`refine.after_greedy: true`); v2 là lựa chọn (09 §A.4).
 - Ảnh: `outputs/v2_bench/<ảnh>_<đinh>_target_greedy_greedyrefine_linear.png` (Tesla, Einstein); số liệu thô `outputs/v2_bench/results.json`.
+
+## Task 5.7: pass relight cho sprite tay (2026-12-14)
+
+Blender 5.3.1 EEVEE, 6 tư thế × (beauty + 5 phụ kiện), mỗi tư thế khoảng 12 s (render lại toàn bộ khoảng 1,5 phút); đóng gói và fit khoảng 19 s.
+
+| Lớp | Shininess | Sai khác relit (hướng sáng gốc) so với beauty, trung bình /255 |
+|---|---|---|
+| Tay (6 tư thế) | 24 | 1,84 / 1,87 / 1,76 / 1,99 / 1,94 / 1,80 (pinch, pinch_reach, wrap_a, wrap_b, tug, rest) |
+| `red_string` | 8 | 1,5 |
+| `pearl_beads` | 64 | 3,1 |
+| `gold_bangle` | 32 | 8,8 |
+| `ring` | 32 | 10,2 |
+| `silver_chain` | 32 | 27,8 |
+
+- Nghiệm thu (< 3/255) đạt cho tay. Kim loại khớp kém vì highlight gắt trên ít pixel; đề xuất relight theo hiệu ở 5.8 (09 §B.4).
+- Thử nghiệm trên pinch, cùng mô hình: Lambert thuần với normal gốc lệch 8,3/255; thêm số hạng ambient theo nz và AO còn 3,5; làm mờ normal σ = 2 px còn 1,85.
+- Dung lượng `assets/hands/young_female/`: 3,4 → 8,0 MB (150 PNG), dưới mức 30–80 MB dự kiến cho cả Level 3.
+- Nạp bộ sprite (`HandSpriteSet.load`): 0,12 → 0,20 s.
+- Ảnh kiểm tra: `outputs/hands_v2/relight_{pinch,wrap_a,rest}.png`. Mỗi ảnh gồm beauty, relit, |sai khác| × 10, ánh sáng xoay 90° / 180°, albedo, normal, AO, độ cao.

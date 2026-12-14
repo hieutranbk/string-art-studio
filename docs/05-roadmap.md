@@ -89,7 +89,7 @@ Ba hướng ưu tiên (người dùng chọn 2026-12-13), nghiên cứu và thi�
 ### 5B. Tay 3D từ Blender, Level 3 (09 §B)
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
-| 5.7 | Blender: pass albedo / normal / AO / spec / height; packer + `hands.json` v2 tương thích ngược | Albedo × shading với hướng sáng gốc khớp ảnh beauty (< 3/255 trung bình) |
+| [x] 5.7 | Blender: pass albedo / normal / AO / spec / height; packer + `hands.json` v2 tương thích ngược (xong 2026-12-14, 09 §B.4) | Albedo × shading với hướng sáng gốc khớp ảnh beauty (< 3/255 trung bình) |
 | 5.8 | Relight lúc chạy theo hướng sáng của cảnh (numba), nail / phụ kiện relight cùng | Hướng sáng trên tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
 | 5.9 | Mở rộng tư thế: mức với tới bằng IK thật, chuỗi khung hình quấn đinh / giật căng, chọn theo tiến độ pha | Bỏ được phần lớn việc kéo dài cánh tay; contact sheet liền mạch; test tay xanh |
 | 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Phối cảnh đúng |

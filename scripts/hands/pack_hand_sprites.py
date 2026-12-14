@@ -8,7 +8,11 @@ Output (all PNG straight alpha, sRGB):
   <pose>.nails.png         R = polish shading (white gloss render), G = French-tip mask,
                            B = finger id (51 * (1..5), thumb..little finger), A = nail coverage
   <pose>.<accessory>.png   accessory layer, cropped; `offset` in hands.json places it on the hand
-  hands.json               anchors in sprite pixels (see `stringart.render.hand.HandPose`)
+  <layer>.albedo.png / .normal.png / .surface.png   relighting maps of the pose and of every
+                           accessory layer (format: `stringart.render.relight`), from the
+                           `*.passes.npz` render passes (task 5.7)
+  hands.json               v2: anchors in sprite pixels (see `stringart.render.hand.HandPose`),
+                           `relightable`, per-material `shading` coefficients fitted here
 """
 
 from __future__ import annotations
@@ -18,10 +22,23 @@ import math
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image
 
+from stringart.generator.darkness import linear_to_srgb, srgb_to_linear
+from stringart.render.relight import (
+    NORMAL_BLUR_PX,
+    RelightMaps,
+    ShadingModel,
+    encode_normals,
+    fit_shading,
+    shade,
+    unit,
+)
+
 PAD = 4
+FIT_SAMPLES = 400_000  # pixels per material for the shading fit
 
 
 def _load(path: Path) -> np.ndarray:
@@ -39,7 +56,102 @@ def _srgb_to_linear(v: np.ndarray) -> np.ndarray:
     return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
 
 
-def pack_pose(raw: Path, out: Path, name: str, m: dict, accessories: list[str]) -> dict:
+class Passes:
+    """Render passes of one layer (`*.passes.npz` from blender_hand.py), un-premultiplied."""
+
+    def __init__(self, path: Path, blur_px: float = NORMAL_BLUR_PX) -> None:
+        d = np.load(path)
+        a = d["Combined"][..., 3].astype(np.float32)
+        self.alpha = a
+        inv = np.where(a > 1e-4, 1.0 / np.maximum(a, 1e-4), 0.0)[..., None]
+        self.albedo = np.clip(d["Diffuse Color"].astype(np.float32) * inv, 0.0, 1.0)
+        self.spec = np.clip(d["Glossy Color"].astype(np.float32) * inv, 0.0, 1.0)
+        self.ao = np.clip(d["Ambient Occlusion"][..., 0].astype(np.float32) * inv[..., 0], 0.0, 1.0)
+        # Position is not premultiplied and is unreliable on edge pixels: take it on solid pixels and
+        # fill the edges from their solid neighbours
+        solid = (a >= 0.99).astype(np.float32)
+        z = d["Position"][..., 2].astype(np.float32) * solid
+        num = cv2.GaussianBlur(z, (0, 0), 2.0)
+        den = cv2.GaussianBlur(solid, (0, 0), 2.0)
+        self.z = np.where(solid > 0, z, num / np.maximum(den, 1e-6))
+        # world (x right, y up, z to camera) -> sprite (x right, y down, z to camera); masked blur
+        n = d["Normal"].astype(np.float32) * np.array([1.0, -1.0, 1.0], np.float32)
+        w = np.clip(a, 0.0, 1.0)
+        nb = cv2.GaussianBlur(n * w[..., None], (0, 0), blur_px) if blur_px > 0 else n * w[..., None]
+        nb /= np.maximum(np.linalg.norm(nb, axis=-1, keepdims=True), 1e-6)
+        self.normal = nb
+
+
+def relight_maps(
+    ps: Passes, ys: slice, xs: slice, coverage: np.ndarray, z_ref: float, px_per_unit: float
+) -> tuple[RelightMaps, float]:
+    """Encode the cropped passes; returns the maps and the height range in pixels."""
+    a = coverage
+    on = a > 0
+    albedo = np.clip(np.rint(linear_to_srgb(ps.albedo[ys, xs]) * 255), 0, 255).astype(np.uint8)
+    spec = np.clip(np.rint(np.sqrt(ps.spec[ys, xs]) * 255), 0, 255).astype(np.uint8)
+    ao = np.clip(np.rint(ps.ao[ys, xs] * 255), 0, 255).astype(np.uint8)
+    height = np.maximum((ps.z[ys, xs] - z_ref) * px_per_unit, 0.0)
+    solid = a >= 128
+    top = float(height[solid].max()) if solid.any() else 0.0
+    scale = max(top / 255.0, 1e-3)
+    hcode = np.clip(np.rint(height / scale), 0, 255).astype(np.uint8)
+    maps = RelightMaps(
+        albedo=np.dstack([albedo, a]),
+        normal=np.dstack([encode_normals(ps.normal[ys, xs]), hcode]),
+        surface=np.dstack([spec, ao]),
+        height_scale=round(scale, 5),
+    )
+    for arr in (maps.albedo, maps.normal, maps.surface):
+        arr[~on] = 0
+    return maps, top
+
+
+def save_maps(out: Path, stem: str, maps: RelightMaps) -> dict:
+    files = {}
+    for key in ("albedo", "normal", "surface"):
+        fname = f"{stem}.{key}.png"
+        Image.fromarray(getattr(maps, key)).save(out / fname, optimize=True)
+        files[key] = fname
+    return {**files, "height_scale": maps.height_scale}
+
+
+class FitData:
+    """Opaque pixels of one material across poses: decoded maps + the beauty colour (linear)."""
+
+    def __init__(self) -> None:
+        self.parts: list[tuple[np.ndarray, ...]] = []
+
+    def add(self, maps: RelightMaps, beauty: np.ndarray) -> None:
+        sel = (beauty[..., 3] >= 250) & (maps.albedo[..., 3] >= 250)
+        self.parts.append(
+            (
+                maps.albedo_linear()[sel],
+                maps.specular_linear()[sel],
+                maps.normals()[sel],
+                maps.ao()[sel],
+                srgb_to_linear(beauty[..., :3][sel].astype(np.float32) / 255.0),
+            )
+        )
+
+    def fit(self, light: np.ndarray, rng: np.random.Generator) -> ShadingModel:
+        cols = [np.concatenate(c) for c in zip(*self.parts, strict=True)]
+        n = len(cols[0])
+        if n > FIT_SAMPLES:
+            idx = rng.choice(n, FIT_SAMPLES, replace=False)
+            cols = [c[idx] for c in cols]
+        return fit_shading(*cols, light=light)
+
+
+def pack_pose(
+    raw: Path,
+    out: Path,
+    name: str,
+    m: dict,
+    accessories: list[str],
+    fits: dict[str, FitData],
+    px_per_unit: float,
+) -> dict:
     beauty = _load(raw / f"{name}.beauty.png")
     cut = int(math.floor(m["upper_arm_cut"][1]))
     beauty = beauty[:cut]
@@ -51,6 +163,12 @@ def pack_pose(raw: Path, out: Path, name: str, m: dict, accessories: list[str]) 
     if len(cols) < 10 or (np.diff(cols) > 1).any():
         raise ValueError(f"{name}: the cut row is not a single arm cross-section")
     Image.fromarray(hand).save(out / f"{name}.png", optimize=True)
+    ys, xs = slice(y0, cut), slice(x0, x1)
+    passes = Passes(raw / f"{name}.passes.npz")
+    z_ref = float(passes.z[:cut][passes.alpha[:cut] >= 0.99].min())
+    maps, top = relight_maps(passes, ys, xs, hand[..., 3], z_ref, px_per_unit)
+    relight = save_maps(out, name, maps)
+    fits.setdefault("hand", FitData()).add(maps, hand)
 
     def shift(p: list[float]) -> list[float]:
         return [round(p[0] - x0, 2), round(p[1] - y0, 2)]
@@ -78,8 +196,17 @@ def pack_pose(raw: Path, out: Path, name: str, m: dict, accessories: list[str]) 
         if b is None:
             continue
         ax0, ay0, ax1, ay1 = b
-        Image.fromarray(img[ay0:ay1, ax0:ax1]).save(out / f"{name}.{acc}.png", optimize=True)
+        layer = img[ay0:ay1, ax0:ax1]
+        Image.fromarray(layer).save(out / f"{name}.{acc}.png", optimize=True)
         acc_info[acc] = {"file": f"{name}.{acc}.png", "offset": [ax0, ay0]}
+        acc_passes = raw / f"{name}.acc_{acc}.passes.npz"
+        if acc_passes.is_file():
+            aps = Passes(acc_passes, blur_px=0.0)
+            sy = slice(y0 + ay0, y0 + ay1)
+            sx = slice(x0 + ax0, x0 + ax1)
+            amaps, _ = relight_maps(aps, sy, sx, layer[..., 3], z_ref, px_per_unit)
+            acc_info[acc]["relight"] = save_maps(out, f"{name}.{acc}", amaps)
+            fits.setdefault(acc, FitData()).add(amaps, layer)
 
     h, w = hand.shape[:2]
     exit_pt = [round(float(cols.mean()), 2), float(h - 1)]
@@ -95,9 +222,36 @@ def pack_pose(raw: Path, out: Path, name: str, m: dict, accessories: list[str]) 
         "arm_exit_width": int(len(cols)),
         "arm_direction_deg": round(math.degrees(math.atan2(exit_pt[1] - tipp[1], exit_pt[0] - tipp[0])), 2),
         "hand_width_px": round(1.35 * math.dist(ik, pk), 2),
+        "height_range_px": round(top, 1),
         "nails": nail_info,
         "accessories": acc_info,
+        "relight": relight,
     }
+
+
+def check_relight(out: Path, info: dict, light: tuple[float, float, float]) -> dict[str, float]:
+    """Mean |relit - beauty| * 255 per layer (opaque pixels), relit with the original light."""
+    from stringart.render.relight import shading_from_json
+
+    sh = info["shading"]
+    errs = {}
+    for name, pose in info["poses"].items():
+        layers = [("hand", pose["file"], pose["relight"])]
+        layers += [
+            (acc, la["file"], la["relight"]) for acc, la in pose["accessories"].items() if "relight" in la
+        ]
+        for mat, file, rl in layers:
+            model = shading_from_json(sh["hand"] if mat == "hand" else sh["accessories"][mat])
+            maps = RelightMaps(
+                *(_load(out / rl[k]) for k in ("albedo", "normal", "surface")), rl["height_scale"]
+            )
+            beauty = _load(out / file)
+            relit = shade(maps, model, light)
+            sel = beauty[..., 3] >= 250
+            errs[f"{name}/{mat}"] = float(
+                np.abs(relit[..., :3].astype(np.float32) - beauty[..., :3])[sel].mean()
+            )
+    return errs
 
 
 def main() -> None:
@@ -105,19 +259,38 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     meta = json.loads((raw / "raw.json").read_text())
     accessories = sorted({p.name.split(".acc_")[1][:-4] for p in raw.glob("*.acc_*.png")})
-    poses = {name: pack_pose(raw, out, name, m, accessories) for name, m in meta["poses"].items()}
+    fits: dict[str, FitData] = {}
+    ppu = float(meta["px_per_unit"])
+    poses = {name: pack_pose(raw, out, name, m, accessories, fits, ppu) for name, m in meta["poses"].items()}
+    # light direction: world travel direction (x right, y up) -> sprite space towards the light
+    lw = next(iter(meta["poses"].values()))["light_dir"]
+    light = tuple(float(v) for v in np.round(unit((-lw[0], lw[1], -lw[2])), 5))
+    rng = np.random.default_rng(0)
+    models = {mat: fd.fit(np.array(light), rng) for mat, fd in fits.items()}
     info = {
+        "version": 2,
         "name": out.name,
         "hand": "right",
         "source": "MakeHuman / MPFB2 (CC0), rendered by scripts/hands/blender_hand.py",
         "license": "CC0-1.0",
         "light_from": "upper-left",
         "accessories": accessories,
+        "relightable": True,
+        "shading": {
+            "light_dir": list(light),
+            "normal_blur_px": NORMAL_BLUR_PX,
+            "hand": models["hand"].to_json(),
+            "accessories": {k: v.to_json() for k, v in sorted(models.items()) if k != "hand"},
+        },
         "poses": poses,
     }
+    for mat, model in sorted(models.items()):
+        print(f"shading {mat}: shininess {model.shininess:g}, fit error {model.fit_error:.2f}/255")
     (out / "hands.json").write_bytes((json.dumps(info, indent=1) + "\n").encode("utf-8"))
     total = sum(p.stat().st_size for p in out.glob("*.png"))
     print(f"{len(poses)} poses, {len(list(out.glob('*.png')))} png, {total / 1e6:.1f} MB -> {out}")
+    for key, err in check_relight(out, info, light).items():
+        print(f"relight check {key}: {err:.2f}/255")
 
 
 if __name__ == "__main__":

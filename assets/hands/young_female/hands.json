@@ -1,4 +1,5 @@
 {
+ "version": 2,
  "name": "young_female",
  "hand": "right",
  "source": "MakeHuman / MPFB2 (CC0), rendered by scripts/hands/blender_hand.py",
@@ -11,6 +12,353 @@
   "ring",
   "silver_chain"
  ],
+ "relightable": true,
+ "shading": {
+  "light_dir": [
+   -0.36681,
+   -0.44833,
+   0.81514
+  ],
+  "normal_blur_px": 2.0,
+  "hand": {
+   "shininess": 24.0,
+   "diffuse": [
+    [
+     0.33181,
+     -0.33078,
+     0.15193,
+     1.00065,
+     -0.00264
+    ],
+    [
+     0.30743,
+     -0.35538,
+     0.14267,
+     1.00812,
+     0.01102
+    ],
+    [
+     0.28241,
+     -0.36594,
+     0.15279,
+     1.00266,
+     0.02891
+    ]
+   ],
+   "specular": [
+    [
+     0.48905,
+     1.18571,
+     -2.67239,
+     0.13634,
+     -8.87145,
+     11.3373,
+     -0.26196
+    ],
+    [
+     0.48931,
+     0.81849,
+     -1.60152,
+     0.17032,
+     -6.40822,
+     8.81528,
+     -0.23279
+    ],
+    [
+     0.45799,
+     0.66901,
+     -1.346,
+     0.17125,
+     -5.10574,
+     7.50923,
+     -0.21263
+    ]
+   ],
+   "fit_error": 1.88
+  },
+  "accessories": {
+   "gold_bangle": {
+    "shininess": 32.0,
+    "diffuse": [
+     [
+      4.642,
+      53.19089,
+      -139.89328,
+      11.98618,
+      -4.76932
+     ],
+     [
+      2.52283,
+      45.73839,
+      -117.99205,
+      9.6383,
+      -4.59704
+     ],
+     [
+      6.64709,
+      9.77701,
+      -25.19348,
+      6.59493,
+      -4.94342
+     ]
+    ],
+    "specular": [
+     [
+      0.957,
+      -12.22618,
+      25.37665,
+      -0.14725,
+      54.44091,
+      -53.21837,
+      -1.06944
+     ],
+     [
+      1.10102,
+      -10.40887,
+      21.28854,
+      -0.13937,
+      41.88185,
+      -40.23143,
+      -0.72335
+     ],
+     [
+      0.59251,
+      -4.45609,
+      5.44653,
+      -0.08392,
+      -32.64455,
+      35.59296,
+      -0.22378
+     ]
+    ],
+    "fit_error": 8.773
+   },
+   "pearl_beads": {
+    "shininess": 64.0,
+    "diffuse": [
+     [
+      0.64126,
+      -1.09643,
+      0.56618,
+      1.42416,
+      -0.43236
+     ],
+     [
+      0.58288,
+      -0.97507,
+      0.46721,
+      1.40025,
+      -0.39162
+     ],
+     [
+      0.55925,
+      -0.97062,
+      0.4741,
+      1.35721,
+      -0.34854
+     ]
+    ],
+    "specular": [
+     [
+      0.61457,
+      -0.17721,
+      0.40297,
+      -0.35358,
+      -3.89393,
+      5.25019,
+      -0.30867
+     ],
+     [
+      0.63475,
+      -0.35231,
+      0.50663,
+      -0.33029,
+      -6.67922,
+      8.89806,
+      -0.32654
+     ],
+     [
+      0.57762,
+      -0.29857,
+      0.3137,
+      -0.24043,
+      -9.8126,
+      13.00044,
+      -0.29009
+     ]
+    ],
+    "fit_error": 3.099
+   },
+   "red_string": {
+    "shininess": 8.0,
+    "diffuse": [
+     [
+      0.42488,
+      -0.13573,
+      -0.21437,
+      1.92076,
+      -0.80608
+     ],
+     [
+      -0.95806,
+      3.06896,
+      -2.61629,
+      5.19184,
+      -3.67613
+     ],
+     [
+      -0.81542,
+      2.69027,
+      -2.34105,
+      4.99632,
+      -3.48531
+     ]
+    ],
+    "specular": [
+     [
+      2.00799,
+      -10.25769,
+      9.02722,
+      -0.54017,
+      -28.78702,
+      30.77946,
+      -1.96744
+     ],
+     [
+      1.34556,
+      -2.69257,
+      1.95523,
+      -0.14026,
+      -6.15914,
+      7.50987,
+      -0.24012
+     ],
+     [
+      1.21477,
+      -2.47388,
+      1.78475,
+      -0.13146,
+      -6.04359,
+      7.38791,
+      -0.22866
+     ]
+    ],
+    "fit_error": 1.521
+   },
+   "ring": {
+    "shininess": 32.0,
+    "diffuse": [
+     [
+      -0.03437,
+      0.72096,
+      -0.63334,
+      3.06784,
+      -2.14492
+     ],
+     [
+      0.12257,
+      0.35052,
+      -0.42023,
+      2.43798,
+      -1.52665
+     ],
+     [
+      0.24036,
+      0.14781,
+      -0.32977,
+      1.58417,
+      -0.70878
+     ]
+    ],
+    "specular": [
+     [
+      1.53496,
+      -2.66944,
+      1.83894,
+      -0.54733,
+      0.43364,
+      0.89773,
+      0.05361
+     ],
+     [
+      1.38552,
+      -2.33748,
+      1.59377,
+      -0.52917,
+      0.90181,
+      0.86922,
+      0.0755
+     ],
+     [
+      1.18977,
+      -1.81925,
+      1.15957,
+      -0.48272,
+      1.58577,
+      1.54979,
+      0.0798
+     ]
+    ],
+    "fit_error": 10.159
+   },
+   "silver_chain": {
+    "shininess": 32.0,
+    "diffuse": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      -0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      -0.0,
+      -0.0,
+      0.0
+     ]
+    ],
+    "specular": [
+     [
+      0.7457,
+      -0.82392,
+      0.62716,
+      -0.41093,
+      1.6257,
+      -0.70064,
+      0.12535
+     ],
+     [
+      0.70742,
+      -0.80636,
+      0.62984,
+      -0.40883,
+      1.61944,
+      -0.67676,
+      0.12499
+     ],
+     [
+      0.65783,
+      -0.78334,
+      0.62475,
+      -0.39512,
+      1.58178,
+      -0.64213,
+      0.12352
+     ]
+    ],
+    "fit_error": 27.754
+   }
+  }
+ },
  "poses": {
   "pinch": {
    "file": "pinch.png",
@@ -37,6 +385,7 @@
    "arm_exit_width": 262,
    "arm_direction_deg": 74.37,
    "hand_width_px": 250.23,
+   "height_range_px": 506.2,
    "nails": {
     "file": "pinch.nails.png",
     "offset": [
@@ -50,36 +399,72 @@
      "offset": [
       137,
       508
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch.gold_bangle.albedo.png",
+      "normal": "pinch.gold_bangle.normal.png",
+      "surface": "pinch.gold_bangle.surface.png",
+      "height_scale": 1.32353
+     }
     },
     "pearl_beads": {
      "file": "pinch.pearl_beads.png",
      "offset": [
       131,
       455
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch.pearl_beads.albedo.png",
+      "normal": "pinch.pearl_beads.normal.png",
+      "surface": "pinch.pearl_beads.surface.png",
+      "height_scale": 1.28217
+     }
     },
     "red_string": {
      "file": "pinch.red_string.png",
      "offset": [
       149,
       454
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch.red_string.albedo.png",
+      "normal": "pinch.red_string.normal.png",
+      "surface": "pinch.red_string.surface.png",
+      "height_scale": 1.28217
+     }
     },
     "ring": {
      "file": "pinch.ring.png",
      "offset": [
       137,
       125
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch.ring.albedo.png",
+      "normal": "pinch.ring.normal.png",
+      "surface": "pinch.ring.surface.png",
+      "height_scale": 0.90993
+     }
     },
     "silver_chain": {
      "file": "pinch.silver_chain.png",
      "offset": [
       146,
       475
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch.silver_chain.albedo.png",
+      "normal": "pinch.silver_chain.normal.png",
+      "surface": "pinch.silver_chain.surface.png",
+      "height_scale": 1.2546
+     }
     }
+   },
+   "relight": {
+    "albedo": "pinch.albedo.png",
+    "normal": "pinch.normal.png",
+    "surface": "pinch.surface.png",
+    "height_scale": 1.98529
    }
   },
   "pinch_reach": {
@@ -107,6 +492,7 @@
    "arm_exit_width": 262,
    "arm_direction_deg": 77.29,
    "hand_width_px": 249.91,
+   "height_range_px": 516.8,
    "nails": {
     "file": "pinch_reach.nails.png",
     "offset": [
@@ -120,36 +506,72 @@
      "offset": [
       73,
       526
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch_reach.gold_bangle.albedo.png",
+      "normal": "pinch_reach.gold_bangle.normal.png",
+      "surface": "pinch_reach.gold_bangle.surface.png",
+      "height_scale": 1.37868
+     }
     },
     "pearl_beads": {
      "file": "pinch_reach.pearl_beads.png",
      "offset": [
       70,
       474
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch_reach.pearl_beads.albedo.png",
+      "normal": "pinch_reach.pearl_beads.normal.png",
+      "surface": "pinch_reach.pearl_beads.surface.png",
+      "height_scale": 1.32353
+     }
     },
     "red_string": {
      "file": "pinch_reach.red_string.png",
      "offset": [
       87,
       472
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch_reach.red_string.albedo.png",
+      "normal": "pinch_reach.red_string.normal.png",
+      "surface": "pinch_reach.red_string.surface.png",
+      "height_scale": 1.32353
+     }
     },
     "ring": {
      "file": "pinch_reach.ring.png",
      "offset": [
       130,
       144
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch_reach.ring.albedo.png",
+      "normal": "pinch_reach.ring.normal.png",
+      "surface": "pinch_reach.ring.surface.png",
+      "height_scale": 0.89614
+     }
     },
     "silver_chain": {
      "file": "pinch_reach.silver_chain.png",
      "offset": [
       84,
       493
-     ]
+     ],
+     "relight": {
+      "albedo": "pinch_reach.silver_chain.albedo.png",
+      "normal": "pinch_reach.silver_chain.normal.png",
+      "surface": "pinch_reach.silver_chain.surface.png",
+      "height_scale": 1.28217
+     }
     }
+   },
+   "relight": {
+    "albedo": "pinch_reach.albedo.png",
+    "normal": "pinch_reach.normal.png",
+    "surface": "pinch_reach.surface.png",
+    "height_scale": 2.02665
    }
   },
   "wrap_a": {
@@ -177,6 +599,7 @@
    "arm_exit_width": 262,
    "arm_direction_deg": 68.41,
    "hand_width_px": 250.26,
+   "height_range_px": 555.5,
    "nails": {
     "file": "wrap_a.nails.png",
     "offset": [
@@ -190,36 +613,72 @@
      "offset": [
       270,
       438
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_a.gold_bangle.albedo.png",
+      "normal": "wrap_a.gold_bangle.normal.png",
+      "surface": "wrap_a.gold_bangle.surface.png",
+      "height_scale": 1.53033
+     }
     },
     "pearl_beads": {
      "file": "wrap_a.pearl_beads.png",
      "offset": [
       266,
       385
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_a.pearl_beads.albedo.png",
+      "normal": "wrap_a.pearl_beads.normal.png",
+      "surface": "wrap_a.pearl_beads.surface.png",
+      "height_scale": 1.47518
+     }
     },
     "red_string": {
      "file": "wrap_a.red_string.png",
      "offset": [
       282,
       384
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_a.red_string.albedo.png",
+      "normal": "wrap_a.red_string.normal.png",
+      "surface": "wrap_a.red_string.surface.png",
+      "height_scale": 1.47518
+     }
     },
     "ring": {
      "file": "wrap_a.ring.png",
      "offset": [
       201,
       83
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_a.ring.albedo.png",
+      "normal": "wrap_a.ring.normal.png",
+      "surface": "wrap_a.ring.surface.png",
+      "height_scale": 0.90993
+     }
     },
     "silver_chain": {
      "file": "wrap_a.silver_chain.png",
      "offset": [
       280,
       405
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_a.silver_chain.albedo.png",
+      "normal": "wrap_a.silver_chain.normal.png",
+      "surface": "wrap_a.silver_chain.surface.png",
+      "height_scale": 1.43383
+     }
     }
+   },
+   "relight": {
+    "albedo": "wrap_a.albedo.png",
+    "normal": "wrap_a.normal.png",
+    "surface": "wrap_a.surface.png",
+    "height_scale": 2.17831
    }
   },
   "wrap_b": {
@@ -247,6 +706,7 @@
    "arm_exit_width": 262,
    "arm_direction_deg": 79.18,
    "hand_width_px": 249.32,
+   "height_range_px": 559.0,
    "nails": {
     "file": "wrap_b.nails.png",
     "offset": [
@@ -260,36 +720,72 @@
      "offset": [
       55,
       469
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_b.gold_bangle.albedo.png",
+      "normal": "wrap_b.gold_bangle.normal.png",
+      "surface": "wrap_b.gold_bangle.surface.png",
+      "height_scale": 1.54412
+     }
     },
     "pearl_beads": {
      "file": "wrap_b.pearl_beads.png",
      "offset": [
       53,
       417
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_b.pearl_beads.albedo.png",
+      "normal": "wrap_b.pearl_beads.normal.png",
+      "surface": "wrap_b.pearl_beads.surface.png",
+      "height_scale": 1.48897
+     }
     },
     "red_string": {
      "file": "wrap_b.red_string.png",
      "offset": [
       71,
       416
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_b.red_string.albedo.png",
+      "normal": "wrap_b.red_string.normal.png",
+      "surface": "wrap_b.red_string.surface.png",
+      "height_scale": 1.48897
+     }
     },
     "ring": {
      "file": "wrap_b.ring.png",
      "offset": [
       126,
       96
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_b.ring.albedo.png",
+      "normal": "wrap_b.ring.normal.png",
+      "surface": "wrap_b.ring.surface.png",
+      "height_scale": 0.97886
+     }
     },
     "silver_chain": {
      "file": "wrap_b.silver_chain.png",
      "offset": [
       67,
       437
-     ]
+     ],
+     "relight": {
+      "albedo": "wrap_b.silver_chain.albedo.png",
+      "normal": "wrap_b.silver_chain.normal.png",
+      "surface": "wrap_b.silver_chain.surface.png",
+      "height_scale": 1.44761
+     }
     }
+   },
+   "relight": {
+    "albedo": "wrap_b.albedo.png",
+    "normal": "wrap_b.normal.png",
+    "surface": "wrap_b.surface.png",
+    "height_scale": 2.1921
    }
   },
   "tug": {
@@ -317,6 +813,7 @@
    "arm_exit_width": 262,
    "arm_direction_deg": 76.97,
    "hand_width_px": 250.03,
+   "height_range_px": 464.1,
    "nails": {
     "file": "tug.nails.png",
     "offset": [
@@ -330,36 +827,72 @@
      "offset": [
       85,
       522
-     ]
+     ],
+     "relight": {
+      "albedo": "tug.gold_bangle.albedo.png",
+      "normal": "tug.gold_bangle.normal.png",
+      "surface": "tug.gold_bangle.surface.png",
+      "height_scale": 1.15809
+     }
     },
     "pearl_beads": {
      "file": "tug.pearl_beads.png",
      "offset": [
       81,
       470
-     ]
+     ],
+     "relight": {
+      "albedo": "tug.pearl_beads.albedo.png",
+      "normal": "tug.pearl_beads.normal.png",
+      "surface": "tug.pearl_beads.surface.png",
+      "height_scale": 1.11673
+     }
     },
     "red_string": {
      "file": "tug.red_string.png",
      "offset": [
       100,
       469
-     ]
+     ],
+     "relight": {
+      "albedo": "tug.red_string.albedo.png",
+      "normal": "tug.red_string.normal.png",
+      "surface": "tug.red_string.surface.png",
+      "height_scale": 1.11673
+     }
     },
     "ring": {
      "file": "tug.ring.png",
      "offset": [
       129,
       138
-     ]
+     ],
+     "relight": {
+      "albedo": "tug.ring.albedo.png",
+      "normal": "tug.ring.normal.png",
+      "surface": "tug.ring.surface.png",
+      "height_scale": 0.86857
+     }
     },
     "silver_chain": {
      "file": "tug.silver_chain.png",
      "offset": [
       95,
       489
-     ]
+     ],
+     "relight": {
+      "albedo": "tug.silver_chain.albedo.png",
+      "normal": "tug.silver_chain.normal.png",
+      "surface": "tug.silver_chain.surface.png",
+      "height_scale": 1.07537
+     }
     }
+   },
+   "relight": {
+    "albedo": "tug.albedo.png",
+    "normal": "tug.normal.png",
+    "surface": "tug.surface.png",
+    "height_scale": 1.81985
    }
   },
   "rest": {
@@ -387,6 +920,7 @@
    "arm_exit_width": 262,
    "arm_direction_deg": 72.57,
    "hand_width_px": 250.03,
+   "height_range_px": 509.8,
    "nails": {
     "file": "rest.nails.png",
     "offset": [
@@ -400,36 +934,72 @@
      "offset": [
       179,
       539
-     ]
+     ],
+     "relight": {
+      "albedo": "rest.gold_bangle.albedo.png",
+      "normal": "rest.gold_bangle.normal.png",
+      "surface": "rest.gold_bangle.surface.png",
+      "height_scale": 1.33732
+     }
     },
     "pearl_beads": {
      "file": "rest.pearl_beads.png",
      "offset": [
       175,
       487
-     ]
+     ],
+     "relight": {
+      "albedo": "rest.pearl_beads.albedo.png",
+      "normal": "rest.pearl_beads.normal.png",
+      "surface": "rest.pearl_beads.surface.png",
+      "height_scale": 1.29596
+     }
     },
     "red_string": {
      "file": "rest.red_string.png",
      "offset": [
       193,
       486
-     ]
+     ],
+     "relight": {
+      "albedo": "rest.red_string.albedo.png",
+      "normal": "rest.red_string.normal.png",
+      "surface": "rest.red_string.surface.png",
+      "height_scale": 1.29596
+     }
     },
     "ring": {
      "file": "rest.ring.png",
      "offset": [
       186,
       156
-     ]
+     ],
+     "relight": {
+      "albedo": "rest.ring.albedo.png",
+      "normal": "rest.ring.normal.png",
+      "surface": "rest.ring.surface.png",
+      "height_scale": 0.84099
+     }
     },
     "silver_chain": {
      "file": "rest.silver_chain.png",
      "offset": [
       190,
       506
-     ]
+     ],
+     "relight": {
+      "albedo": "rest.silver_chain.albedo.png",
+      "normal": "rest.silver_chain.normal.png",
+      "surface": "rest.silver_chain.surface.png",
+      "height_scale": 1.2546
+     }
     }
+   },
+   "relight": {
+    "albedo": "rest.albedo.png",
+    "normal": "rest.normal.png",
+    "surface": "rest.surface.png",
+    "height_scale": 1.99908
    }
   }
  }

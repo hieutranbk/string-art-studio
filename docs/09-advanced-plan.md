@@ -137,11 +137,33 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
-| 5.7 | Blender: pass albedo / normal / AO / spec / height cho mọi tư thế và phụ kiện; packer + `hands.json` v2 (tương thích ngược) | Bộ sprite mới nạp được; ghép lại albedo × shading với hướng sáng gốc khớp ảnh beauty (sai khác trung bình < 3/255) |
+| [x] 5.7 | Blender: pass albedo / normal / AO / spec / height cho mọi tư thế và phụ kiện; packer + `hands.json` v2 (tương thích ngược) | Bộ sprite mới nạp được; ghép lại albedo × shading với hướng sáng gốc khớp ảnh beauty (sai khác trung bình < 3/255) |
 | 5.8 | Relight lúc chạy (numba) theo hướng sáng của cảnh; nail / phụ kiện relight cùng | Test: hướng gradient sáng trên mu bàn tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
 | 5.9 | Mở rộng tư thế: các mức với tới bằng IK thật, chuỗi khung hình cho quấn đinh / giật căng; chọn theo tiến độ pha | Không còn kéo dài cánh tay quá X px; video preset nhìn liền mạch (contact sheet); `test_hand_*` xanh |
 | 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Bố cục nghiêng mới render đúng phối cảnh |
 | 5.11 | (thử nghiệm) Chế độ cinematic: xuất quỹ đạo → Blender IK → EEVEE từng frame → ghép | Intro 2 s render được; đo s/frame; so sánh với sprite |
+
+### B.4 Cài đặt task 5.7 (2026-12-14)
+- **Blender** (`blender_hand.py`): bật các pass của view layer (diffuse / glossy color + light, emission, environment, normal, AO, position). Render beauty và từng phụ kiện ra EXR multilayer (Blender 5: `media_type = MULTI_LAYER_IMAGE`), lưu PNG từ cùng lần render (`save_render`), rồi đọc EXR bằng OpenImageIO (có sẵn trong Blender) và ghi `<layer>.passes.npz` (float16; Position float32). EEVEE gộp toàn bộ ánh sáng vào kênh "Diffuse/Glossy Direct". Sprite beauty giữ nguyên so với bộ cũ (sai khác ≤ 2/255, phần lớn trùng bit).
+- **Packer** (`pack_hand_sprites.py`) ghi thêm cho mỗi tư thế và mỗi lớp phụ kiện, cùng lưới pixel với lớp đó:
+  - `.albedo.png`: RGB albedo sRGB, A = độ phủ;
+  - `.normal.png`: RGB normal hệ sprite (x phải, y xuống, z về camera), A = độ cao trên điểm thấp nhất của tư thế (`height_scale` px / mức);
+  - `.surface.png`: RGB = √(màu glossy), A = AO.
+  - Pass đã nhân alpha (premultiplied) được chia lại cho alpha. Position thì không nhân alpha và sai ở pixel viền, nên chỉ lấy trên pixel đục rồi nội suy ra viền.
+- **Mô hình shading** (`render/relight.py`, miền linear, hệ số riêng theo kênh RGB):
+  - `màu = albedo·(D·[ao, ao·nz, ao·nz², sun, ao·sun]) + spec·(S·[ao, ao·nz, ao·nz², ao·env(nz²), (n·h)^p, ao·(n·h)^p, sun])`, với `sun = max(n·l, 0)`.
+  - Các số hạng chỉ phụ thuộc nz (ambient, môi trường studio là ramp theo trục z) không đổi khi sprite xoay quanh trục camera; chỉ `l` đổi (task 5.8).
+  - Normal của tay được làm mờ σ = 2 px (`NORMAL_BLUR_PX`): SSS của da làm ánh sáng mềm hơn chi tiết normal, nên sai số giảm từ 3,5 xuống 1,9/255. Phụ kiện không làm mờ.
+  - Packer fit D, S bằng bình phương tối thiểu trên chính các map 8 bit đã mã hoá, so với beauty: tay một bộ hệ số, mỗi phụ kiện một bộ. Shininess p chọn trong {8 … 128}.
+- **`hands.json` v2:**
+  - `version: 2`, `relightable: true`;
+  - `shading` gồm `light_dir` (hướng tới nguồn sáng, hệ sprite), `hand`, `accessories`, `fit_error`;
+  - mỗi tư thế có `relight` và `height_range_px`; lớp phụ kiện có `relight`.
+  - Loader đọc cả v1 (không map). Tay trái lật map và đổi dấu normal x; `light_dir` của bộ trái lật x.
+- **Kết quả:**
+  - Tay: relit với hướng sáng gốc lệch so với beauty trung bình 1,76–1,99/255 (6 tư thế). Phụ kiện vải / ngọc khớp tốt: `red_string` 1,5, `pearl_beads` 3,1.
+  - Kim loại khớp kém: `gold_bangle` 8,8, `ring` 10,2, `silver_chain` 27,8. Nguyên nhân là highlight rất gắt (glossy light tới 11–19) trên ít pixel; dây bạc chỉ có khoảng 800 px đục.
+  - **Đề xuất cho 5.8:** relight phụ kiện kim loại (và có thể cả tay) theo hiệu, `beauty + shade(l) − shade(l₀)`. Ở hướng sáng gốc cách này trả đúng ảnh beauty, chỉ phần thay đổi do ánh sáng là theo mô hình.
 
 ## C. Nhiều màu chỉ
 

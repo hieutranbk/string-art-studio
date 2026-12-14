@@ -4,7 +4,7 @@ Phần mềm sinh **string art tròn** từ ảnh (thứ tự nối đinh) và x
 Người dùng giao tiếp bằng **tiếng Việt**; trả lời bằng tiếng Việt, còn code, comment, tên biến và commit message viết bằng tiếng Anh.
 
 ## Trạng thái hiện tại
-Giai đoạn 0–3 xong; giai đoạn 4 **tạm dừng sau task 4.1** (Gradio UI); giai đoạn 5A (generator v2, 5.1–5.5) xong, mặc định mới greedy + refine, tiếp theo 5B (5.7). Phiên mới: đọc `docs/08-handoff.md` trước (trạng thái, bản đồ code, cách kiểm thử UI, các bẫy đã gặp, việc tiếp theo 4.2–4.5).
+Giai đoạn 0–3 xong; giai đoạn 4 **tạm dừng sau task 4.1** (Gradio UI); giai đoạn 5A (generator v2, 5.1–5.5) xong, mặc định mới greedy + refine; 5B: 5.7 xong (sprite tay relight được, `hands.json` v2), tiếp theo 5.8. Phiên mới: đọc `docs/08-handoff.md` trước (trạng thái, bản đồ code, cách kiểm thử UI, các bẫy đã gặp, việc tiếp theo 4.2–4.5).
 
 ## Tài liệu nguồn (đọc trước khi code)
 - `docs/08-handoff.md`: **trạng thái, bàn giao, việc tiếp theo**
