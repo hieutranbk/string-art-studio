@@ -174,6 +174,25 @@ Cài đặt task 5.2 (giải nới lỏng, `generator/linear.py`):
   - Lịch sử f giảm đơn điệu ở mọi lần chạy, không cần restart.
 - **Nhận xét cho 5.3:** nghiệm nới lỏng có Σx ≈ 6300–9800, nhiều hơn `max_lines` (4500–8500), và 18–31% số dây có 0 < x < 1. Bước nhị phân hoá phải chọn K dây và tinh chỉnh trên mô hình nhân chính xác.
 
+Cài đặt task 5.3 (`generator/refine.py`, config `refine:`):
+- **Biến:** tập dây x (số lần giăng mỗi cột của `LineMatrix`), không phải đường đi; đường đi liên tục dựng lại ở `euler.py` (5.4).
+- **Hàm mục tiêu:** đúng hàm của greedy, `E = Σ w (d − (1 − B))²`, với `B = exp(−A'x)` (mô hình nhân chính xác, không phải lỗi miền log của 5.2).
+- **Δ chính xác của một bước:** kernel numba duyệt cột của dây, dùng `B` đã cache: thêm dây nhân `B` với `e^{−w}`, bỏ dây nhân với `e^{w}`. Trạng thái giữ cả `A'x` lẫn `B`, cập nhật tại pixel của dây, nên không trôi số khi thêm / bỏ nhiều lần.
+- **`binarize`:** sắp dây theo x giảm dần, tính lỗi chính xác của mọi tiền tố trong một lượt, chọn tiền tố lỗi nhỏ nhất với K ≤ `max_lines` (top-K, K chọn theo đường cong lỗi).
+- **`refine`:** lặp các vòng, mỗi vòng ba pha:
+  1. **bỏ:** mọi dây mà bỏ đi thì lỗi giảm;
+  2. **thêm:** khi còn dưới `max_lines` dây, thêm dây làm lỗi giảm (tối đa `upper` lần mỗi dây, mặc định 1);
+  3. **đổi** (giữ số dây): thử `refine.swap_candidates` (2000) dây thêm tốt nhất; thêm thử một dây, rồi tính lại chính xác Δ bỏ của `refine.swap_pool` (64) dây "dễ bỏ nhất" đã xếp hạng đầu vòng, giữ cặp nếu tổng Δ < 0, không thì hoàn tác.
+  - Ứng viên xếp hạng bằng Δ tính song song trên canvas hiện tại, nhưng mỗi bước được **tính lại Δ chính xác ngay trước khi áp**, nên lỗi không bao giờ tăng.
+  - Dừng khi một vòng không đổi gì (`converged`), hết `refine.max_rounds` (20) hoặc hết `refine.time_budget_s` (60 s).
+  - Bản đầu đánh giá lại toàn bộ K dây cho mỗi lần đổi: 43 s cho 20 vòng; dùng nhóm 64 dây: 13 s, chất lượng gần như như nhau.
+- **`refine_sequence`:** áp cho output greedy v1; ngân sách mặc định = số dây của greedy, `upper` = số lần lặp lớn nhất của một dây trong chuỗi.
+- **Đo** (`benchmarks.md`, 8 ảnh 200 đinh, 3 ảnh 400 đinh, áp lên greedy v1):
+  - Lỗi có trọng số giảm 1,0–2,4% (200 đinh) và 3,8–8,1% (400 đinh).
+  - SSIM +0,001…+0,009; SSIM vùng mặt +0,004…+0,022. MSE (đã làm mờ) gần như không đổi, có ảnh tăng nhẹ 0,0003, vì hàm mục tiêu là lỗi không làm mờ.
+  - Thời gian 10–17 s (20 vòng), so với 1–3 s của greedy.
+  - Chuỗi nhị phân hoá thuần từ nghiệm nới lỏng (Tesla 200) có lỗi 28.003, tệ hơn greedy (16.689), đúng như Birsak; sau `refine` còn 16.376, SSIM 0,534 / mặt 0,622, ngang greedy + refine. So sánh đầy đủ ở 5.5.
+
 ## 6. Đánh giá chất lượng (`metrics.py`)
 
 - Render kết quả ở độ phân giải R (mô hình §3), chuyển cả kết quả và target sang **độ sáng sRGB** (cái mắt thấy) rồi **blur Gaussian σ = 1,25 px** (mô phỏng mắt nhìn từ xa).

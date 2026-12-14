@@ -51,6 +51,7 @@ stringart-studio/
 │  │  ├─ preprocess.py          ← crop, grayscale, gamma, CLAHE, mask tròn, importance map
 │  │  ├─ greedy.py              ← thuật toán v1 (numba)
 │  │  ├─ linear.py              ← thuật toán v2 (LS / binary linear)
+│  │  ├─ refine.py              ← nhị phân hoá + tìm kiếm cục bộ thêm / bỏ / đổi (v1 và v2)
 │  │  ├─ metrics.py             ← MSE, SSIM trên ảnh blur
 │  │  └─ export.py              ← JSON, TXT, PNG preview, PDF
 │  ├─ render/

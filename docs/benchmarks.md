@@ -241,3 +241,27 @@ Video 1000 đinh: `outputs/pins_exp/tesla_1000.mp4` (đầu đinh ~1 px, nhãn m
 - Một vòng (200 đinh) khoảng 50 ms: `A'x` 25 ms, `A'ᵀr` 6 ms.
 - Ảnh: `outputs/linear/<ảnh>_compare.png` (đích | nghiệm FISTA | LSMR đã cắt, độ sáng `exp(−A'x)` với x liên tục).
 
+## Task 5.3: tinh chỉnh cục bộ trên output greedy v1 (2026-12-14)
+
+Greedy v1 (preset portrait, 600 px) rồi `refine_sequence` với config mặc định (`max_rounds` 20, `time_budget_s` 60, `swap_candidates` 2000, `swap_pool` 64), ngân sách = số dây của greedy. Lỗi = `Σ w (d − D)²` (hàm mục tiêu của greedy). SSIM / MSE từ `compute_metrics` (đã làm mờ, sRGB). Cột cuối: số dây thêm / bỏ / đổi.
+
+| Ảnh | Đinh | Dây | Lỗi trước → sau | SSIM | SSIM mặt | MSE | Greedy (s) | Ma trận + refine (s) | +/−/đổi |
+|---|---|---|---|---|---|---|---|---|---|
+| Albert_Einstein | 200 | 4500 | 22436 → 22216 (−1,0%) | 0,402 → 0,403 | 0,477 → 0,481 | 0,0417 → 0,0416 | 0,7 | 0,1 + 11,2 (20 vòng) | 0/0/755 |
+| Isaac_Newton | 200 | 4500 | 22891 → 22629 (−1,1%) | 0,483 → 0,485 | 0,532 → 0,538 | 0,0439 → 0,0435 | 1,1 | 0,1 + 12,9 (20 vòng) | 0/0/1060 |
+| Leonhard_Euler | 200 | 4500 | 19407 → 19123 (−1,5%) | 0,499 → 0,508 | 0,608 → 0,630 | 0,0377 → 0,0374 | 1,1 | 0,1 + 12,8 (20 vòng) | 0/0/1019 |
+| SingleFace…_3 | 200 | 4500 | 11409 → 11277 (−1,2%) | 0,451 → 0,452 | – | 0,0350 → 0,0348 | 1,1 | 0,1 + 9,4 (16 vòng, hội tụ) | 5/5/802 |
+| Taylor_Swift | 200 | 4500 | 10789 → 10652 (−1,3%) | 0,419 → 0,428 | – | 0,0538 → 0,0537 | 1,1 | 0,1 + 12,3 (20 vòng) | 0/0/1043 |
+| Tesla | 200 | 4500 | 16689 → 16364 (−1,9%) | 0,526 → 0,533 | 0,607 → 0,621 | 0,0243 → 0,0241 | 1,1 | 0,1 + 12,7 (20 vòng) | 5/5/951 |
+| astronaut | 200 | 4446 → 4346 | 22088 → 21560 (−2,4%) | 0,463 → 0,465 | 0,522 → 0,526 | 0,0365 → 0,0368 | 1,1 | 0,1 + 1,0 (15 vòng, hội tụ) | 365/465/1 |
+| michael_jackson | 200 | 4500 | 31521 → 31070 (−1,4%) | 0,385 → 0,391 | 0,468 → 0,481 | 0,0812 → 0,0808 | 1,1 | 0,1 + 12,7 (20 vòng) | 0/0/880 |
+| Tesla | 400 | 6500 | 14053 → 12908 (−8,1%) | 0,640 → 0,649 | 0,682 → 0,701 | 0,0156 → 0,0156 | 2,6 | 0,3 + 16,1 (20 vòng) | 106/106/1867 |
+| Albert_Einstein | 400 | 6500 | 20269 → 19500 (−3,8%) | 0,506 → 0,507 | 0,556 → 0,560 | 0,0288 → 0,0290 | 2,6 | 0,4 + 16,5 (20 vòng) | 56/56/1635 |
+| astronaut | 400 | 5975 → 5871 | 21334 → 20001 (−6,2%) | 0,559 → 0,567 | 0,610 → 0,624 | 0,0279 → 0,0282 | 2,4 | 0,3 + 5,6 (20 vòng) | 1384/1488/4 |
+
+- Lỗi giảm ở mọi ảnh (giảm đơn điệu theo vòng); 400 đinh được lợi nhiều hơn vì greedy bị ràng buộc đường đi liên tục nhiều hơn.
+- astronaut: greedy dừng sớm do `patience`, nên refine còn chỗ để thêm / bỏ dây; kết quả ít dây hơn.
+- MSE đã làm mờ có lúc tăng nhẹ (≤ 0,0003): hàm mục tiêu là lỗi không làm mờ.
+- Phần lớn ảnh chưa hội tụ sau 20 vòng; mỗi vòng sau giảm lỗi ít dần (Tesla 200: vòng 1 −1,1%, vòng 20 −0,004%).
+- Pipeline v2 thử trên Tesla 200 (FISTA → `binarize` → `refine`): nhị phân hoá thuần lỗi 28.003 (SSIM 0,523), sau refine 16.376 (SSIM 0,534, mặt 0,622), ngang greedy + refine. So sánh đầy đủ ở 5.5.
+- Ảnh: `outputs/refine/<ảnh>_target_greedy_refined.png` (đích | greedy | greedy + refine), Tesla và Einstein.

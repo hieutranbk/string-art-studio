@@ -79,6 +79,15 @@ class LinearConfig(_Strict):
     tol: float = Field(1e-6, ge=0, description="relaxed solve: stop when the relative decrease is below")
 
 
+class RefineConfig(_Strict):
+    """Local search on the exact model (`generator/refine.py`, docs/09 §A.2.3); greedy and linear."""
+
+    max_rounds: int = Field(20, ge=0, description="drop / add / swap rounds at most")
+    time_budget_s: float = Field(60.0, ge=0, description="stop refining after this many seconds")
+    swap_candidates: int = Field(2000, ge=0, description="best additions tried as swaps per round")
+    swap_pool: int = Field(64, ge=1, description="most removable lines re-checked for each swap")
+
+
 class GeneratorConfig(_Strict):
     """All generator parameters (docs/03). Pin indices are 0-based."""
 
@@ -102,6 +111,7 @@ class GeneratorConfig(_Strict):
     thread: ThreadConfig = Field(default_factory=ThreadConfig)
     preprocess: PreprocessConfig = Field(default_factory=PreprocessConfig)
     linear: LinearConfig = Field(default_factory=LinearConfig)
+    refine: RefineConfig = Field(default_factory=RefineConfig)
 
     seed: int = 42
 
