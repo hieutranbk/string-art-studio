@@ -11,7 +11,7 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 | 2. Simulator Level 1 | Xong, mốc M2 | Cảnh, lớp chỉ, timeline, camera, hậu kỳ, encoder |
 | 3. Tay người thợ | Xong, mốc M3 | Sprite Blender + MPFB2, cử chỉ đi chỉ, **timelapse** (3.10), nhịp mỏi tay, intro/outro, overlay, 3 preset |
 | 4. UI và hoàn thiện | **Tạm dừng sau 4.1** | 4.1 Gradio app xong; 4.2–4.5 chưa làm |
-| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; 5.1–5.3 xong (ma trận miền log, giải nới lỏng FISTA, nhị phân hoá + tìm kiếm cục bộ `refine.py`), tiếp theo 5.4 |
+| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; 5.1–5.4 xong (ma trận miền log, giải nới lỏng FISTA, nhị phân hoá + tìm kiếm cục bộ `refine.py`, một sợi liên tục `euler.py`), tiếp theo 5.5 (tích hợp `algorithm: linear` + benchmark) |
 
 - Test: `python -m pytest -q` → 299 test nhanh; `python -m pytest -q -m ""` → 316 (thêm 17 test `slow` chạm ffmpeg / render). Ruff sạch.
 - Số liệu đo: `docs/benchmarks.md` (theo từng task).

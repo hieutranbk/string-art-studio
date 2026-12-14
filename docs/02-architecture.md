@@ -52,6 +52,7 @@ stringart-studio/
 │  │  ├─ greedy.py              ← thuật toán v1 (numba)
 │  │  ├─ linear.py              ← thuật toán v2 (LS / binary linear)
 │  │  ├─ refine.py              ← nhị phân hoá + tìm kiếm cục bộ thêm / bỏ / đổi (v1 và v2)
+│  │  ├─ euler.py               ← dây cầu nối + Hierholzer: tập dây thành một sợi liên tục
 │  │  ├─ metrics.py             ← MSE, SSIM trên ảnh blur
 │  │  └─ export.py              ← JSON, TXT, PNG preview, PDF
 │  ├─ render/

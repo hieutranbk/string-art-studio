@@ -265,3 +265,28 @@ Greedy v1 (preset portrait, 600 px) rồi `refine_sequence` với config mặc �
 - Phần lớn ảnh chưa hội tụ sau 20 vòng; mỗi vòng sau giảm lỗi ít dần (Tesla 200: vòng 1 −1,1%, vòng 20 −0,004%).
 - Pipeline v2 thử trên Tesla 200 (FISTA → `binarize` → `refine`): nhị phân hoá thuần lỗi 28.003 (SSIM 0,523), sau refine 16.376 (SSIM 0,534, mặt 0,622), ngang greedy + refine. So sánh đầy đủ ở 5.5.
 - Ảnh: `outputs/refine/<ảnh>_target_greedy_refined.png` (đích | greedy | greedy + refine), Tesla và Einstein.
+
+## Task 5.4: một sợi liên tục bằng dây cầu nối + Hierholzer (2026-12-14)
+
+Greedy v1 → `refine_sequence` (mặc định) → `euler_path`; hai dòng cuối là pipeline v2 (FISTA → `binarize` → `refine`). "Trước" = tập dây sau refine (chưa đi được một sợi), "sau" = chuỗi đinh cuối (render bằng `render_brightness`). Chặn trên của nghiệm thu: cầu nối ≤ đinh lẻ / 2 + thành phần.
+
+| Ảnh | Đinh | Nguồn | Dây | Đinh lẻ | Thành phần | Cầu nối | Lỗi trước → sau | SSIM trước → sau | SSIM mặt | Thời gian (s) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Albert_Einstein | 200 | greedy | 4500 | 110 | 1 | 54 | 22216 → 21936 (−1,26%) | 0,4031 → 0,4042 | 0,481 → 0,482 | 0,16 |
+| Isaac_Newton | 200 | greedy | 4500 | 94 | 1 | 46 | 22629 → 22106 (−2,31%) | 0,4852 → 0,4869 | 0,538 → 0,542 | 0,14 |
+| Leonhard_Euler | 200 | greedy | 4500 | 106 | 1 | 52 | 19123 → 18637 (−2,54%) | 0,5078 → 0,5088 | 0,630 → 0,632 | 0,14 |
+| SingleFace…_3 | 200 | greedy | 4500 | 106 | 1 | 52 | 11277 → 11181 (−0,85%) | 0,4523 → 0,4533 | – | 0,17 |
+| Taylor_Swift | 200 | greedy | 4500 | 100 | 1 | 49 | 10652 → 10509 (−1,35%) | 0,4275 → 0,4285 | – | 0,17 |
+| Tesla | 200 | greedy | 4500 | 102 | 1 | 50 | 16364 → 16080 (−1,74%) | 0,5328 → 0,5327 | 0,621 → 0,622 | 0,14 |
+| astronaut | 200 | greedy | 4346 | 94 | 1 | 46 | 21560 → 21466 (−0,44%) | 0,4650 → 0,4651 | 0,526 → 0,530 | 0,12 |
+| michael_jackson | 200 | greedy | 4500 | 100 | 1 | 49 | 31070 → 30487 (−1,88%) | 0,3911 → 0,3917 | 0,481 → 0,484 | 0,15 |
+| Tesla | 400 | greedy | 6500 | 192 | 1 | 95 | 12908 → 12788 (−0,93%) | 0,6489 → 0,6501 | 0,701 → 0,702 | 0,43 |
+| Albert_Einstein | 400 | greedy | 6500 | 200 | 1 | 99 | 19500 → 19358 (−0,73%) | 0,5071 → 0,5090 | 0,560 → 0,562 | 0,37 |
+| astronaut | 400 | greedy | 5871 | 206 | 1 | 102 | 20001 → 20019 (+0,09%) | 0,5671 → 0,5671 | 0,624 → 0,626 | 0,41 |
+| Tesla | 200 | v2 | 4500 | 100 | 1 | 49 | 16376 → 16111 (−1,62%) | 0,5337 → 0,5341 | 0,622 → 0,623 | 0,15 |
+| Albert_Einstein | 200 | v2 | 4500 | 104 | 1 | 51 | 22216 → 21953 (−1,18%) | 0,4032 → 0,4040 | 0,479 → 0,481 | 0,07 |
+
+- Mọi lần chạy nằm trong chặn trên. Bản đầu (chưa có 2-opt) phải đi vòng qua đinh trung gian ở Tesla 400 (98 cầu nối > 97): 4 đinh lẻ cuối nằm trong `min_distance` của nhau. Sau 2-opt còn 95.
+- Cầu nối là dây thêm (≈ 1–1,5% số dây), chọn theo Δlỗi, nên thường giảm lỗi khi ngân sách dây đang là giới hạn. ΔSSIM do cầu nối trong khoảng −0,0001…+0,0019: không làm hỏng ảnh.
+- Mọi chuỗi đã kiểm tra: `render_brightness(chuỗi)` khớp `exp(−A'x)` (sai số < 1e-6).
+- Ảnh: `outputs/euler/Tesla_{greedy,linear}_refine_euler.png` (chuỗi cuối, 200 đinh).

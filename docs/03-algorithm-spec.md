@@ -193,6 +193,20 @@ Cài đặt task 5.3 (`generator/refine.py`, config `refine:`):
   - Thời gian 10–17 s (20 vòng), so với 1–3 s của greedy.
   - Chuỗi nhị phân hoá thuần từ nghiệm nới lỏng (Tesla 200) có lỗi 28.003, tệ hơn greedy (16.689), đúng như Birsak; sau `refine` còn 16.376, SSIM 0,534 / mặt 0,622, ngang greedy + refine. So sánh đầy đủ ở 5.5.
 
+Cài đặt task 5.4 (`generator/euler.py`):
+- **Điều kiện một sợi:** tập dây là đa đồ thị trên các đinh; đi được một sợi liên tục khi và chỉ khi đồ thị liên thông và có ≤ 2 đinh bậc lẻ (đường Euler).
+- **Dây cầu nối** (`plan_bridges`): dây thật trên mặt tranh, chỉ lấy trong tập ứng viên (giữ `min_distance`), chi phí = Δlỗi chính xác khi thêm dây đó vào canvas hiện tại (kernel của `refine.py`). Lặp tới khi liên thông và còn ≤ 2 đinh lẻ:
+  1. **Ghép đinh lẻ:** sắp mọi cặp đinh lẻ theo chi phí, ghép tham lam tới khi còn 2 đinh (hai đầu sợi). Nếu các đinh còn lại gần nhau tới mức không có dây hợp lệ giữa chúng, đổi cặp với một cặp đã ghép (2-opt, giữ số cầu nối); chỉ khi vẫn không được mới đi vòng qua một đinh trung gian (+1 cầu nối).
+  2. **Nối thành phần:** dây rẻ nhất từ một đinh lẻ (không có thì từ đinh bất kỳ) sang đinh của thành phần khác; số đinh lẻ giữ nguyên (hoặc thành 2).
+  - Vì vậy số cầu nối ≤ số đinh lẻ / 2 + số thành phần.
+- **Hierholzer** (`hierholzer`): bản lặp trên danh sách kề, bắt đầu ở một đinh lẻ (ưu tiên `start_pin` nếu hợp lệ). Mọi dây, kể cả cầu nối, được đi đúng một lần.
+- **`euler_path(lm, x, …)`** trả về chuỗi đinh 0-based, x đã gồm cầu nối, danh sách cầu nối, số đinh lẻ / thành phần ban đầu và lỗi trước / sau. Chuỗi render bằng `render_brightness` khớp `exp(−A'x)`.
+- **Đo** (`benchmarks.md`, greedy → refine → euler trên 8 ảnh 200 đinh và 3 ảnh 400 đinh, thêm v2 trên 2 ảnh):
+  - Tập dây sau refine luôn liên thông, có 94–110 đinh lẻ (200 đinh) và 192–206 (400 đinh). Số cầu nối đúng bằng số đinh lẻ / 2 − 1 (46–54 và 95–102), tức khoảng 1–1,5% số dây.
+  - Cầu nối chọn theo Δlỗi nên thường **giảm** lỗi (−0,4…−2,5%) vì ngân sách dây của refine đang là giới hạn; ΔSSIM −0,0001…+0,0019. Chỉ astronaut 400 tăng lỗi +0,09% (SSIM không đổi).
+  - Thời gian 0,1–0,4 s.
+  - Hệ quả cho 5.5: sợi cuối có nhiều hơn `max_lines` khoảng 1–1,5%. Muốn so cùng số dây với greedy thì refine với ngân sách `max_lines − ước lượng số cầu nối` (≈ số đinh lẻ / 2).
+
 ## 6. Đánh giá chất lượng (`metrics.py`)
 
 - Render kết quả ở độ phân giải R (mô hình §3), chuyển cả kết quả và target sang **độ sáng sRGB** (cái mắt thấy) rồi **blur Gaussian σ = 1,25 px** (mô phỏng mắt nhìn từ xa).

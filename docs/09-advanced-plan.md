@@ -87,7 +87,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 | [x] 5.1 | `linear.py`: dựng A' miền log (rasterize bằng numba, lưu `scipy.sparse` CSC float32), tỉa ứng viên, ước lượng bộ nhớ (xong 2026-12-14, 03 §5) | `exp(−A'x)` khớp `render_brightness` của cùng tập dây (sai số < 1e-6); 200 đinh dựng < 10 s, < 200 MB |
 | [x] 5.2 | Giải nới lỏng: projected gradient / FISTA (numba), power iteration; `scipy.sparse.linalg.lsmr` làm mốc so sánh | Lỗi giảm đơn điệu; lỗi trong 1% so với LSMR đã cắt về [0, 1]; 200 đinh < 30 s |
 | [x] 5.3 | `refine.py`: nhị phân hoá top-K + tìm kiếm cục bộ thêm / bỏ / đổi trên mô hình nhân; dùng được cho output greedy (xong 2026-12-14, 03 §5) | Lỗi có trọng số không tăng; đo SSIM khi áp lên greedy v1 (ghi vào benchmarks) |
-| 5.4 | `euler.py`: liên thông + ghép đỉnh lẻ bằng dây cầu nối (chi phí Δlỗi) + Hierholzer | Test đồ thị tổng hợp: mọi cạnh đi đúng một lần, số cầu nối ≤ số đỉnh lẻ / 2 + số thành phần; ΔSSIM do cầu nối được đo |
+| [x] 5.4 | `euler.py`: liên thông + ghép đỉnh lẻ bằng dây cầu nối (chi phí Δlỗi) + Hierholzer (xong 2026-12-14, 03 §5) | Test đồ thị tổng hợp: mọi cạnh đi đúng một lần, số cầu nối ≤ số đỉnh lẻ / 2 + số thành phần; ΔSSIM do cầu nối được đo |
 | 5.5 | Tích hợp `algorithm: linear` (config, CLI, UI, export stats) + **benchmark v2 vs greedy** (7 ảnh, 200/400 đinh, cùng số dây: SSIM, SSIM vùng mặt, MSE, thời gian) | Bảng trong `benchmarks.md`; quyết định thuật toán mặc định dựa trên số đo |
 
 ## B. Tay 3D từ Blender, Level 3
