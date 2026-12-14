@@ -7,11 +7,11 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
 | 0. Khởi tạo | Xong | Chưa có CI (GitHub Actions), tuỳ chọn |
-| 1. Generator v1 (greedy) | Xong, mốc M1 | Preset `portrait_200…400`; số đinh tuỳ ý 60–2000 có gợi ý tham số (03 §4.5.1) |
+| 1. Generator v1 (greedy) | Xong, mốc M1 | Preset `portrait_200…400`; số đinh tuỳ ý 60–600 (tối đa 600) có gợi ý tham số (03 §4.5.1) |
 | 2. Simulator Level 1 | Xong, mốc M2 | Cảnh, lớp chỉ, timeline, camera, hậu kỳ, encoder |
 | 3. Tay người thợ | Xong, mốc M3 | Sprite Blender + MPFB2, cử chỉ đi chỉ, **timelapse** (3.10), nhịp mỏi tay, intro/outro, overlay, 3 preset |
 | 4. UI và hoàn thiện | **Tạm dừng sau 4.1** | 4.1 Gradio app xong; 4.2–4.5 chưa làm |
-| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; bắt đầu từ task 5.1 |
+| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; 5.1 xong (ma trận miền log), tiếp theo 5.2 |
 
 - Test: `python -m pytest -q` → 299 test nhanh; `python -m pytest -q -m ""` → 316 (thêm 17 test `slow` chạm ffmpeg / render). Ruff sạch.
 - Số liệu đo: `docs/benchmarks.md` (theo từng task).
@@ -58,7 +58,7 @@ python -m pytest -q                           # test nhanh
 python -m pytest -q -m ""                     # cả test slow (ffmpeg)
 python -m ruff check src tests; python -m ruff format src tests
 python -m stringart generate tests\data\Tesla.jpeg -c configs\generator\portrait_200.yaml -o outputs\tesla
-python -m stringart generate tests\data\Tesla.jpeg -c configs\generator\portrait_200.yaml --pins 1000 -o outputs\tesla1000
+python -m stringart generate tests\data\Tesla.jpeg -c configs\generator\portrait_200.yaml --pins 600 -o outputs\tesla600
 python -m stringart render outputs\tesla\Tesla.stringart.json --preset topdown_wood_vertical --preview
 python -m stringart ui                        # http://127.0.0.1:7860 (--port, --no-browser, --share)
 ```
@@ -104,7 +104,7 @@ Giai đoạn 4 còn lại (05):
 
 Hạn chế đã biết / backlog:
 - Tay trái trên bố cục `horizontal` (khung lệch phải) phải vươn qua phần chừa chữ. Cấu hình hợp lệ nhưng kém đẹp; có thể thêm bố cục khung lệch trái.
-- Khung trên 600 đinh: video đúng, nhưng 1000 đinh trên khung 500 mm không đóng được thật (UI / CLI cảnh báo, gợi ý khung ≥ 960 mm).
+- Số đinh tối đa 600 (`config.MAX_PINS`, quyết định 2026-12-14); trên 600 đinh không hỗ trợ, không test. 600 đinh trên khung 500 mm quá dày để đóng thật (UI / CLI cảnh báo, gợi ý khung ≥ 580 mm).
 - Chưa có CI; chưa có test end-to-end UI trên trình duyệt trong repo (cách làm ở §5).
 - Thuật toán v2 (`generator/linear.py`) còn là stub (giai đoạn 5).
 

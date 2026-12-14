@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from stringart.config import MAX_PINS
 from stringart.ui import crop_editor, logic
 
 CROP_CHOICES = [("Tự động theo khuôn mặt", "face"), ("Giữa ảnh", "center"), ("Thủ công", "manual")]
@@ -310,7 +311,7 @@ def build_app():  # -> gr.Blocks
                 )
                 with gr.Row():
                     pins = gr.Slider(
-                        60, 2000, gen0.num_pins, step=10, label="Số đinh", elem_id="num-pins", scale=3
+                        60, MAX_PINS, gen0.num_pins, step=10, label="Số đinh", elem_id="num-pins", scale=3
                     )
                     diameter = gr.Number(
                         gen0.board.diameter_mm,
@@ -322,7 +323,7 @@ def build_app():  # -> gr.Blocks
                 pin_note = gr.Markdown(
                     logic.pin_info(gen0.num_pins, gen0.board.diameter_mm, gen0.board.pin_diameter_mm)
                 )
-                max_lines = gr.Slider(200, 25000, gen0.max_lines, step=100, label="Số dây tối đa")
+                max_lines = gr.Slider(200, 12000, gen0.max_lines, step=100, label="Số dây tối đa")
                 line_weight = gr.Slider(
                     5, 150, gen0.line_weight, step=1, label="Độ đậm một dây (line weight)"
                 )

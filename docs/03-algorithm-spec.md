@@ -105,15 +105,16 @@ Ghi chú cài đặt (task 1.5):
 - `patience` (mặc định 50) bước liên tiếp gain ≤ 0, hoặc
 - (tuỳ chọn) độ dài chỉ vượt `max_thread_length_m`.
 
-### 4.5.1 Số đinh tuỳ ý (60–2000)
-`num_pins` nhận 3–2000 (thuật toán không phụ thuộc N; bộ đệm và bảng `used` N×N đều nhỏ ở N = 2000). Preset chỉ có 200–400 đinh; với số đinh khác, `config.recommended_generator_params(N)` gợi ý các tham số còn lại (ở `resolution` 600):
+### 4.5.1 Số đinh tuỳ ý (60–600)
+`num_pins` nhận 3–600. **Giới hạn trên 600 đinh** (`config.MAX_PINS`, quyết định của người dùng 2026-12-14): trên 600 đinh không hỗ trợ, không đánh giá và không test; config báo lỗi.
+- Thuật toán tự nó không phụ thuộc N; các số đo 800 / 1000 đinh trước đây trong `benchmarks.md` chỉ còn là số liệu lịch sử. Preset chỉ có 200–400 đinh; với số đinh khác, `config.recommended_generator_params(N)` gợi ý các tham số còn lại (ở `resolution` 600):
 - `max_lines = 4500 + 10·(N − 200)` (làm tròn trăm, ≥ 1500): khớp preset 200 (4500) và 400 (6500).
-- `line_weight` nội suy theo N: 100 → 44, 200 → 40, 400 → 32, 600 → 28, 800 → 26, 1000 → 24, 2000 → 20 (đinh dày thì sợi nhạt hơn).
+- `line_weight` nội suy theo N: 100 → 44, 200 → 40, 400 → 32, 600 → 28 (đinh dày thì sợi nhạt hơn).
 - `min_distance = round(0,075·N)` (preset: 15/200, 30/400).
 - Giữ `resolution` 600: đo trên 3 ảnh, R 800/1000 cho SSIM thấp hơn (độ đậm `line_weight` tính theo pixel) và chậm hơn 1,5–3×.
 - CLI: `--pins N` khác số đinh của config thì các tham số không ghi rõ (`--max-lines`, `--line-weight`, `--min-distance`) theo gợi ý (in ghi chú). UI: kéo "Số đinh" thì 3 thanh trượt kia nhảy về gợi ý, vẫn chỉnh tay được.
-- Ràng buộc vật lý: khe giữa hai đinh = π·`board.diameter_mm`/N − `pin_diameter_mm`. Khi khe < đường kính đinh, CLI cảnh báo và UI gợi ý đường kính khung tối thiểu (`min_board_diameter_mm`); ví dụ 1000 đinh ⌀1,5 mm cần khung ≥ 960 mm (khung 500 mm chỉ còn khe 0,07 mm).
-- Đo (`docs/benchmarks.md`): SSIM trung bình 3 ảnh tăng đều 0,547 (400 đinh) → 0,586 (600) → 0,604 (800) → 0,613 (1000); thời gian 5 → 12 s.
+- Ràng buộc vật lý: khe giữa hai đinh = π·`board.diameter_mm`/N − `pin_diameter_mm`. Khi khe < đường kính đinh, CLI cảnh báo và UI gợi ý đường kính khung tối thiểu (`min_board_diameter_mm`); ví dụ 600 đinh ⌀1,5 mm cần khung ≥ 580 mm (khung 500 mm chỉ còn khe 1,12 mm).
+- Đo (`docs/benchmarks.md`): SSIM trung bình 3 ảnh 0,547 (400 đinh) → 0,586 (600 đinh); thời gian 5 → 7 s mỗi ảnh.
 
 ### 4.6 Mục tiêu hiệu năng
 | Cấu hình | Mục tiêu (laptop 4–8 core) |
@@ -135,6 +136,24 @@ Theo ý tưởng của Roy Hachnochi (tự cài đặt lại, **không copy code
 3. Nhị phân hoá: chọn top-K theo x, sau đó **local search** (thử bỏ/thêm dây, nhận nếu giảm lỗi).
 4. **Nối thành đường liên tục:** các dây được chọn tạo đa đồ thị trên N đỉnh. Ghép các đỉnh bậc lẻ bằng các dây "cầu nối" rẻ nhất (gain ít âm nhất), sau đó tìm **Eulerian path** (Hierholzer). Ghi số dây cầu nối thêm vào `stats`.
 5. So sánh với greedy theo MSE/SSIM và đánh giá bằng mắt (benchmark ở roadmap giai đoạn 4).
+
+Cài đặt task 5.1 (`generator/linear.py`, config `linear:`):
+- **Ứng viên** (`candidate_pairs`): mọi cặp đinh i < j có khoảng cách vòng ≥ `min_distance` (cùng luật với greedy), theo thứ tự tam giác trên. Tỉa bằng một tập ngẫu nhiên có seed (`linear.max_candidates` > 0, seed = `seed` của config), hoặc truyền danh sách dây sẵn (`include`, dành cho cách thô-rồi-tinh).
+- **Ma trận** (`build_line_matrix` → `LineMatrix`): cột j = dây j, phần tử `w_ij = −log(1 − min(thread_cover(α, c_ij), 1 − 1e-7))`, với `c_ij` lấy từ cùng rasterizer Xiaolin Wu (`geometry.lines.chord`) và `thread_cover` của mô hình tối màu dùng chung. Như vậy `B = exp(−A'x)`, x = số lần mỗi dây được giăng.
+  - Lưu `scipy.sparse.csc_array`: giá trị float32, chỉ số int32 (int64 khi vượt 2³¹ phần tử), chỉ số hàng sắp xếp trong mỗi cột.
+  - Dựng bằng numba hai lượt: đếm, rồi điền song song (`prange`) thẳng vào mảng đích, nên bộ nhớ đỉnh ≈ kích thước ma trận.
+- **Bộ nhớ:** `estimate_nnz` (≈ 2 pixel mỗi bước theo trục chính của dây) + `estimate_bytes` chạy trước khi dựng. Vượt `linear.memory_limit_mb` (mặc định 2048) thì báo `MemoryError` kèm gợi ý (tăng `min_distance`, đặt `max_candidates`, giảm độ phân giải).
+- **Đích:** `log_target(d, eps) = −log(max(1 − d, linear.log_eps))`, mặc định eps 1e-3. `matrix_for_config(cfg, target)` đặt đinh y như greedy (`pin_positions_for_image`, `PIN_MARGIN_PX`).
+- **Đo** (600 px, preset portrait, xem `benchmarks.md`):
+
+  | Số đinh | Ma trận | Dựng |
+  |---|---|---|
+  | 200 | 102 MB | 0,44 s |
+  | 300 | 230 MB | 1,0 s |
+  | 400 | 409 MB | 2,5 s |
+  | 600 (tối đa) | ước lượng 0,9 GB, dưới giới hạn mặc định 2048 MB | |
+
+  Trên chuỗi greedy thật (Tesla, 4000 dây), `exp(−A'x)` lệch `render_brightness` tối đa 1,4e-8.
 
 ## 6. Đánh giá chất lượng (`metrics.py`)
 

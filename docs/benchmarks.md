@@ -196,6 +196,8 @@ Phản hồi task 4.1 (crop thủ công bằng chuột, tốc độ theo từng 
 
 ## Số đinh 600–1000 (2026-12-10)
 
+> Từ 2026-12-14 số đinh tối đa là 600 (`config.MAX_PINS`). Các dòng 800 / 1000 đinh dưới đây chỉ còn là số liệu lịch sử, không còn được hỗ trợ hay test.
+
 Greedy, `resolution` 600 trừ khi ghi khác; 3 ảnh Tesla / Albert_Einstein / Taylor_Swift; tham số theo `recommended_generator_params` (03 §4.5.1).
 
 | Số đinh | max_lines | line_weight | min_distance | R | SSIM (Tesla / Einstein / Swift) | TB | Thời gian / ảnh |
@@ -210,4 +212,17 @@ Greedy, `resolution` 600 trừ khi ghi khác; 3 ảnh Tesla / Albert_Einstein / 
 | 1000 | 12500 | 24 | 75 | 1000 | 0,608 / 0,477 / 0,503 | 0,529 | 27–31 s |
 
 Video 1000 đinh: `outputs/pins_exp/tesla_1000.mp4` (đầu đinh ~1 px, nhãn mỗi 20 đinh).
+
+## Task 5.1: ma trận dây miền log (2026-12-14)
+
+`generator/linear.py`, preset portrait (600 px, `min_distance` của preset), máy dev Windows; lần gọi đầu (nạp cache numba) 0,23 s.
+
+| Số đinh | Dây ứng viên | Phần tử ≠ 0 | Ma trận | Ước lượng | Bộ nhớ đỉnh khi dựng | Thời gian dựng |
+|---|---|---|---|---|---|---|
+| 200 | 17.100 | 13,4 M | 102 MB | 102 MB | 103 MB | 0,44 s |
+| 300 | 38.550 | 30,1 M | 230 MB | 230 MB | 232 MB | 1,00 s |
+| 400 | 68.200 | 53,5 M | 409 MB | 409 MB | 411 MB | 2,54 s |
+| 600 (`min_distance` 45) | 153.300 | | | 919 MB | | |
+
+Độ khớp với mô hình renderer: `exp(−A'x)` so với `render_brightness` trên `outputs/presets/default/Tesla.stringart.json` (200 đinh, 4000 dây): sai lệch tối đa 1,4e-8 (ngưỡng nghiệm thu 1e-6).
 

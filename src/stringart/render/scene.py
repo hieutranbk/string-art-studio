@@ -114,7 +114,7 @@ def pin_spacing(geo: SceneGeometry) -> float:
 
 
 def pin_radius(cfg: SceneConfig, geo: SceneGeometry) -> float:
-    """Nail head radius drawn: `pins.radius_px`, shrunk on dense boards (600-2000 pins) so neighbouring
+    """Nail head radius drawn: `pins.radius_px`, shrunk on dense boards (e.g. 600 pins) so neighbouring
     heads stay apart (docs/04 §4)."""
     return float(min(cfg.pins.radius_px, PIN_GAP_SHARE * pin_spacing(geo)))
 

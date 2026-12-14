@@ -30,7 +30,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 |---|---|---|---|
 | 200 | 19.900 | ~14 M | ~110 MB |
 | 400 | 79.800 | ~56 M | ~450 MB |
-| 1000 | 499.500 | ~350 M | ~2,8 GB → phải tỉa ứng viên hoặc matrix-free |
+| 600 (tối đa, `MAX_PINS`) | 153.300 (`min_distance` 45) | ~120 M | ~0,9 GB (đo ở 5.1), dưới giới hạn 2048 MB |
 
 ## A. Generator v2: tối ưu tuyến tính + đường Euler
 
@@ -58,8 +58,8 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 ### A.2 Thiết kế (`generator/linear.py`, `generator/refine.py`, `generator/euler.py`)
 1. **Ứng viên:**
    - Mọi cặp đinh có khoảng cách vòng ≥ `min_distance`.
-   - N ≤ 400: dựng ma trận CSC float32 bằng numba từ rasterizer hiện có.
-   - N > 400: tỉa ứng viên. Cách 1: giải thô ở 300 px rồi giữ top-M dây. Cách 2: tập ngẫu nhiên kiểu Demoussel. Cách 3 (dự phòng): matrix-free, rasterize lại trong mỗi phép nhân A·x / Aᵀ·r (~0,3–1 s mỗi lần).
+   - Dựng toàn bộ ma trận CSC float32 bằng numba từ rasterizer hiện có; với giới hạn 600 đinh, ma trận tối đa khoảng 0,9 GB, vừa giới hạn mặc định. Không cần chế độ matrix-free.
+   - Tỉa ứng viên (tuỳ chọn, để nhanh hơn ở 400–600 đinh): giải thô ở 300 px rồi giữ top-M dây, hoặc tập ngẫu nhiên kiểu Demoussel (`linear.max_candidates`).
 2. **Giải nới lỏng:**
    - Bài toán `min ‖W^{1/2}(A'x − t)‖²`, với `0 ≤ x ≤ 1`.
    - Thuật toán: projected gradient / FISTA viết bằng numba, bước = 1/‖A'‖² (ước lượng bằng power iteration), 50–300 vòng.
@@ -84,7 +84,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
-| 5.1 | `linear.py`: dựng A' miền log (rasterize bằng numba, lưu `scipy.sparse` CSC float32), tỉa ứng viên, ước lượng bộ nhớ | `exp(−A'x)` khớp `render_brightness` của cùng tập dây (sai số < 1e-6); 200 đinh dựng < 10 s, < 200 MB |
+| [x] 5.1 | `linear.py`: dựng A' miền log (rasterize bằng numba, lưu `scipy.sparse` CSC float32), tỉa ứng viên, ước lượng bộ nhớ (xong 2026-12-14, 03 §5) | `exp(−A'x)` khớp `render_brightness` của cùng tập dây (sai số < 1e-6); 200 đinh dựng < 10 s, < 200 MB |
 | 5.2 | Giải nới lỏng: projected gradient / FISTA (numba), power iteration; `scipy.sparse.linalg.lsmr` làm mốc so sánh | Lỗi giảm đơn điệu; lỗi trong 1% so với LSMR đã cắt về [0, 1]; 200 đinh < 30 s |
 | 5.3 | `refine.py`: nhị phân hoá top-K + tìm kiếm cục bộ thêm / bỏ / đổi trên mô hình nhân; dùng được cho output greedy | Lỗi có trọng số không tăng; đo SSIM khi áp lên greedy v1 (ghi vào benchmarks) |
 | 5.4 | `euler.py`: liên thông + ghép đỉnh lẻ bằng dây cầu nối (chi phí Δlỗi) + Hierholzer | Test đồ thị tổng hợp: mọi cạnh đi đúng một lần, số cầu nối ≤ số đỉnh lẻ / 2 + số thành phần; ΔSSIM do cầu nối được đo |

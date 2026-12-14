@@ -1,4 +1,4 @@
-"""Configurable pin count (600, 800, 1000, ... pins): recommended parameters, dense-board rendering."""
+"""Configurable pin count (up to MAX_PINS = 600): recommended parameters, dense-board rendering."""
 
 from pathlib import Path
 
@@ -8,6 +8,7 @@ import yaml
 from PIL import Image
 
 from stringart.config import (
+    MAX_PINS,
     PinNumbering,
     load_generator_config,
     load_scene_config,
@@ -29,33 +30,43 @@ def test_recommendation_matches_the_tuned_presets() -> None:
             "line_weight": cfg.line_weight,
             "min_distance": cfg.min_distance,
         }
-    recs = [recommended_generator_params(n) for n in (100, 600, 800, 1000, 1500, 2000)]
+    recs = [recommended_generator_params(n) for n in (100, 300, 450, 600)]
     assert [r["max_lines"] for r in recs] == sorted(r["max_lines"] for r in recs)
     assert [r["line_weight"] for r in recs] == sorted((r["line_weight"] for r in recs), reverse=True)
-    assert recommended_generator_params(1000) == {"max_lines": 12500, "line_weight": 24, "min_distance": 75}
-    for n in (3, 10, 60, 2000):  # always a valid config
+    assert recommended_generator_params(600) == {"max_lines": 8500, "line_weight": 28, "min_distance": 45}
+    for n in (3, 10, 60, MAX_PINS):  # always a valid config
         rec = recommended_generator_params(n)
         load_generator_config(ROOT / "configs/generator/default.yaml", {"num_pins": n, **rec})
 
 
+def test_pin_count_is_capped_at_600() -> None:
+    from stringart.config import ConfigError, GeneratorConfig
+
+    assert MAX_PINS == 600 and GeneratorConfig(num_pins=600).num_pins == 600
+    with pytest.raises(ValueError, match="600"):
+        GeneratorConfig(num_pins=601)
+    with pytest.raises(ConfigError, match="600"):
+        load_generator_config(ROOT / "configs/generator/default.yaml", {"num_pins": 800})
+
+
 def test_physical_pin_gap() -> None:
     assert pin_gap_mm(200, 500, 1.5) == pytest.approx(np.pi * 500 / 200 - 1.5)
-    assert pin_gap_mm(1000, 500, 1.5) < 1.5  # too dense to nail
-    d = min_board_diameter_mm(1000, 1.5)
-    assert pin_gap_mm(1000, d, 1.5) == pytest.approx(1.5)
+    assert pin_gap_mm(600, 500, 1.5) < 1.5  # too dense to nail
+    d = min_board_diameter_mm(600, 1.5)
+    assert pin_gap_mm(600, d, 1.5) == pytest.approx(1.5)
 
 
 def test_ui_pin_count_and_info() -> None:
     from stringart.ui import logic
 
-    cfg = logic.generator_config("portrait_200", num_pins=1000)
-    assert (cfg.num_pins, cfg.max_lines, cfg.line_weight, cfg.min_distance) == (1000, 12500, 24, 75)
+    cfg = logic.generator_config("portrait_200", num_pins=600)
+    assert (cfg.num_pins, cfg.max_lines, cfg.line_weight, cfg.min_distance) == (600, 8500, 28, 45)
     same = logic.generator_config("portrait_300", num_pins=300)  # the preset's own values stay
     assert same.line_weight == load_generator_config(ROOT / "configs/generator/portrait_300.yaml").line_weight
-    explicit = logic.generator_config("portrait_200", 9000, 30, 50, num_pins=800, diameter_mm=1200)
+    explicit = logic.generator_config("portrait_200", 9000, 30, 50, num_pins=500, diameter_mm=1200)
     assert (explicit.max_lines, explicit.line_weight, explicit.min_distance) == (9000, 30, 50)
     assert explicit.board.diameter_mm == 1200
-    assert "⚠️" in logic.pin_info(1000, 500) and "960 mm" in logic.pin_info(1000, 500)
+    assert "⚠️" in logic.pin_info(600, 500) and "580 mm" in logic.pin_info(600, 500)
     assert "⚠️" not in logic.pin_info(200, 500) and "7,85 mm" in logic.pin_info(200, 500)
 
 
@@ -64,7 +75,7 @@ def test_dense_boards_shrink_heads_and_space_labels() -> None:
     g200 = scene_geometry(scene, 200, PinNumbering())
     assert pin_radius(scene, g200) == scene.pins.radius_px  # presets unchanged
     assert label_every(scene, g200) == scene.pins.labels_every
-    for n in (600, 1000, 2000):
+    for n in (400, 500, 600):
         g = scene_geometry(scene, n, PinNumbering())
         r = pin_radius(scene, g)
         assert 2 * r < pin_spacing(g)  # heads never merge
@@ -72,7 +83,7 @@ def test_dense_boards_shrink_heads_and_space_labels() -> None:
         assert (
             every % scene.pins.labels_every == 0 and every * pin_spacing(g) >= 2.2 * scene.pins.label_size_px
         )
-    assert label_every(scene, scene_geometry(scene, 1000, PinNumbering())) == 20
+    assert label_every(scene, scene_geometry(scene, 600, PinNumbering())) == 10
 
 
 def test_dense_board_static_layers_render() -> None:
@@ -80,8 +91,8 @@ def test_dense_board_static_layers_render() -> None:
     from stringart.render.scene import build_static_layers
 
     scene = preview_scene(load_scene_config(ROOT / "configs/scene/minimal_bg.yaml"))
-    layers = build_static_layers(scene, 1000, PinNumbering(), 600)
-    assert layers.geometry.pins_xy.shape == (1000, 2)
+    layers = build_static_layers(scene, MAX_PINS, PinNumbering(), 600)
+    assert layers.geometry.pins_xy.shape == (MAX_PINS, 2)
 
 
 def test_cli_pins_follow_the_recommendation(tmp_path: Path) -> None:

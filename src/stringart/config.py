@@ -64,10 +64,23 @@ class PreprocessConfig(_Strict):
     face_crop_scale: float = Field(2.6, ge=1.0, description="Square side = scale * detected face size")
 
 
+MAX_PINS = 600  # product limit (user decision 2026-12-14): larger boards are neither supported nor tested
+
+
+class LinearConfig(_Strict):
+    """Generator v2 (`algorithm: linear`, docs/09 §A): candidate set and log-domain matrix."""
+
+    max_candidates: int = Field(
+        0, ge=0, description="0 = every pin pair allowed by min_distance; else a seeded random subset"
+    )
+    memory_limit_mb: float = Field(2048.0, gt=0, description="refuse to build a larger line matrix")
+    log_eps: float = Field(1e-3, gt=0, lt=1, description="target brightness floor before taking -log")
+
+
 class GeneratorConfig(_Strict):
     """All generator parameters (docs/03). Pin indices are 0-based."""
 
-    num_pins: int = Field(200, ge=3, le=2000)
+    num_pins: int = Field(200, ge=3, le=MAX_PINS, description="at most MAX_PINS (600) pins")
     max_lines: int = Field(4000, ge=1)
     line_weight: int = Field(46, ge=1, le=255, description="0..255; thread_opacity = line_weight / 255")
     min_distance: int = Field(15, ge=1)
@@ -86,6 +99,7 @@ class GeneratorConfig(_Strict):
     board: BoardConfig = Field(default_factory=BoardConfig)
     thread: ThreadConfig = Field(default_factory=ThreadConfig)
     preprocess: PreprocessConfig = Field(default_factory=PreprocessConfig)
+    linear: LinearConfig = Field(default_factory=LinearConfig)
 
     seed: int = 42
 
@@ -174,8 +188,9 @@ def load_yaml(path: Path) -> dict[str, Any]:
 
 
 # Recommended line weight by pin count at resolution 600 (presets portrait_200..400, then measured on
-# Tesla / Einstein / Taylor Swift at 600-1000 pins, docs/benchmarks.md "pins 600-1000").
-_WEIGHT_BY_PINS = ((100, 44), (200, 40), (400, 32), (600, 28), (800, 26), (1000, 24), (2000, 20))
+# Tesla / Einstein / Taylor Swift at 600 pins, docs/benchmarks.md "Số đinh 600-1000"). Pin counts stop at
+# MAX_PINS = 600.
+_WEIGHT_BY_PINS = ((100, 44), (200, 40), (400, 32), (600, 28))
 MIN_DISTANCE_SHARE = 0.075  # min_distance ~ 7.5% of the pins (presets: 15 / 200 ... 30 / 400)
 
 
