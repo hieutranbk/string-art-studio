@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import warnings
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -37,7 +38,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from stringart.config import HandsConfig, HandStyleConfig
 from stringart.generator.darkness import hex_to_linear_rgb, linear_to_srgb, srgb_to_linear
 from stringart.render.camera import HIRES_MIN_ZOOM, ease_in_out
-from stringart.render.relight import DIFFUSE_TERMS, SPECULAR_TERMS, RelightMaps, ShadingModel
+from stringart.render.relight import (
+    DIFFUSE_TERMS,
+    SPECULAR_TERMS,
+    PackedRelight,
+    RelightLayer,
+    RelightMaps,
+    ShadingModel,
+    light_coefficients,
+    resize_layer,
+)
 from stringart.render.scene import SceneGeometry
 
 REQUIRED_POSES = ("pinch", "pinch_reach", "wrap_a", "wrap_b", "tug", "rest")
@@ -233,6 +243,8 @@ class HandSpriteSet:
         self.accessories = accessories
         self.license = license
         self.shading = shading
+        # task 5.8: packed relight data per (side, pose, style, size), filled by HandRig
+        self.relight_cache: dict[tuple, PackedRelight] = {}
 
     @property
     def relightable(self) -> bool:
@@ -343,6 +355,77 @@ def _polish_rgb(style: HandStyleConfig, finger: np.ndarray) -> np.ndarray:
     return table[idx]
 
 
+def _polish(nails: np.ndarray, sel: np.ndarray, style: HandStyleConfig) -> tuple[np.ndarray, np.ndarray]:
+    """Linear polish colour (N, 3) and its opacity (N, 1) on the selected nail pixels."""
+    tip = nails[..., 1][sel].astype(np.float32) / 255.0
+    finger = np.rint(nails[..., 2][sel] / 51.0)
+    a = (nails[..., 3][sel].astype(np.float32) / 255.0)[:, None]
+    if style.nails == "french":
+        polish = np.array(hex_to_linear_rgb(FRENCH_BASE), dtype=np.float32)[None, :]
+        tip_rgb = np.array(hex_to_linear_rgb(FRENCH_TIP), dtype=np.float32)[None, :]
+        color = polish * (1 - tip[:, None]) + tip_rgb * tip[:, None]
+        a = a * (FRENCH_BASE_OPACITY + (1 - FRENCH_BASE_OPACITY) * tip[:, None])
+    else:
+        color = _polish_rgb(style, finger)
+    return color, a
+
+
+def paint_nail_albedo(
+    albedo: np.ndarray, nails: np.ndarray, offset: tuple[int, int], style: HandStyleConfig
+) -> None:
+    """Polish colour blended onto an albedo map (uint8 RGBA, sRGB, in place) for relighting."""
+    if style.nails == "natural":
+        return
+    ox, oy = offset
+    h, w = nails.shape[:2]
+    region = albedo[oy : oy + h, ox : ox + w]
+    sel = nails[..., 3] > 0
+    if not sel.any():
+        return
+    color, a = _polish(nails, sel, style)
+    base = srgb_to_linear(region[..., :3][sel].astype(np.float32) / 255.0)
+    out = base * (1 - a) + np.clip(color, 0, 1) * a
+    region[..., :3][sel] = np.clip(np.rint(linear_to_srgb(out) * 255.0), 0, 255).astype(np.uint8)
+
+
+def relight_layer(
+    pose: HandPose, style: HandStyleConfig, styled: np.ndarray, shading: SetShading
+) -> RelightLayer:
+    """Full-resolution light coefficients of a styled pose (`stringart.render.relight`).
+
+    `styled` is `style_pose(pose, style)` (premultiplied uint8); its alpha is the coverage. The
+    colour term is added at the prepared size (`PackedRelight.build`). The hand's albedo gets the
+    nail polish first; the visible accessory layers (same choice as `style_pose`) are blended over
+    the hand's coefficients by their alpha, and their normal / shininess take over where they
+    cover more than half of a pixel."""
+    if pose.relight is None:
+        raise HandAssetError(f"pose {pose.name} has no relight maps")
+    maps = pose.relight
+    if pose.nails is not None:
+        albedo = maps.albedo.copy()
+        paint_nail_albedo(albedo, pose.nails, pose.nails_offset, style)
+        maps = RelightMaps(albedo, maps.normal, maps.surface, maps.height_scale)
+    k_sun, k_half = light_coefficients(maps, shading.hand)
+    normal = maps.normals()
+    shin = np.full(normal.shape[:2], shading.hand.shininess, np.float32)
+    layers = ([style.bracelet] if style.bracelet != "none" else []) + (["ring"] if style.ring else [])
+    for acc in layers:
+        if acc not in pose.accessory_relight or acc not in shading.accessories:
+            continue
+        am = pose.accessory_relight[acc]
+        ox, oy = pose.accessories[acc][1]
+        h, w = am.albedo.shape[:2]
+        sl = (slice(oy, oy + h), slice(ox, ox + w))
+        a = (pose.accessories[acc][0][..., 3].astype(np.float32) / 255.0)[..., None]
+        ks, kh = light_coefficients(am, shading.accessories[acc])
+        k_sun[sl] = k_sun[sl] * (1 - a) + ks * a
+        k_half[sl] = k_half[sl] * (1 - a) + kh * a
+        top = a[..., 0] >= 0.5
+        normal[sl][top] = am.normals()[top]
+        shin[sl][top] = shading.accessories[acc].shininess
+    return RelightLayer(k_sun, k_half, normal, shin, styled[..., 3].astype(np.float32) / 255.0)
+
+
 def apply_nails(
     image: np.ndarray, nails: np.ndarray, offset: tuple[int, int], style: HandStyleConfig
 ) -> None:
@@ -357,20 +440,11 @@ def apply_nails(
     if not sel.any():
         return
     shade = srgb_to_linear(nails[..., 0][sel].astype(np.float32) / 255.0)
-    tip = nails[..., 1][sel].astype(np.float32) / 255.0
-    finger = np.rint(nails[..., 2][sel] / 51.0)
     base = srgb_to_linear(region[..., :3][sel].astype(np.float32) / 255.0)
     ref = max(float(np.percentile(shade, 85)), 1e-3)
     diffuse = np.minimum(shade / ref, 1.0)[:, None]
     spec = (np.maximum(shade - ref, 0.0) * POLISH_SPECULAR)[:, None]
-    a = cov[sel][:, None]
-    if style.nails == "french":
-        polish = np.array(hex_to_linear_rgb(FRENCH_BASE), dtype=np.float32)[None, :]
-        tip_rgb = np.array(hex_to_linear_rgb(FRENCH_TIP), dtype=np.float32)[None, :]
-        color = polish * (1 - tip[:, None]) + tip_rgb * tip[:, None]
-        a = a * (FRENCH_BASE_OPACITY + (1 - FRENCH_BASE_OPACITY) * tip[:, None])
-    else:
-        color = _polish_rgb(style, finger)
+    color, a = _polish(nails, sel, style)
     lit = color * diffuse + spec
     if style.nails == "glitter":
         rng = np.random.default_rng(style.seed)
@@ -491,6 +565,7 @@ class PreparedSprite:
     arm_exit: tuple[float, float]
     arm_direction_deg: float
     scale: float  # frame px per prepared px at zoom 1 (1 / detail)
+    relight: PackedRelight | None = None  # task 5.8: per-frame relighting data (None: baked light)
 
 
 @dataclass(frozen=True)
@@ -602,6 +677,9 @@ class HandRig:
         self._sets: dict[str, HandSpriteSet] = {"right": self.sprites}
         self._styled: dict[str, dict[str, np.ndarray]] = {}
         self._prepared: dict[tuple[str, str, int], PreparedSprite] = {}
+        # task 5.8: relight sprites for the scene light (the hand shadow's direction)
+        self.light_world = scene_light(cfg, self.sprites) if cfg.relight else None
+        self._lit: OrderedDict[tuple[str, str, int, int], np.ndarray] = OrderedDict()
         pins = np.asarray(geometry.pins_xy, float)
         self._reach_range: dict[str, tuple[float, float]] = {}
         for side, (sx, sy) in cfg.shoulder_anchors.items():
@@ -632,6 +710,16 @@ class HandRig:
 
             tip, ex = sc(meta.fingertip), (sc(meta.arm_exit)[0], nh - 1.0)
             img.setflags(write=False)
+            relight = None
+            shading = self._sets[side].shading
+            if self.light_world is not None and shading is not None and meta.relight is not None:
+                # shared by every rig on this (cached) sprite set: tests and the UI build many rigs
+                ck = (side, pose, self.cfg.style.model_dump_json(), nw, nh)
+                relight = self.sprites.relight_cache.get(ck)
+                if relight is None:
+                    full = relight_layer(meta, self.cfg.style, src, shading)
+                    relight = PackedRelight.build(resize_layer(full, (nw, nh)), img, shading.light_dir)
+                    self.sprites.relight_cache[ck] = relight
             self._prepared[key] = PreparedSprite(
                 image=img,
                 fingertip=tip,
@@ -640,8 +728,41 @@ class HandRig:
                 arm_exit=ex,
                 arm_direction_deg=float(np.degrees(np.arctan2(ex[1] - tip[1], ex[0] - tip[0]))),
                 scale=1.0,
+                relight=relight,
             )
         return self._prepared[key]
+
+    def light_in_sprite(self, placement: HandPlacement) -> tuple[float, float, float] | None:
+        """Scene light turned into the sprite's own frame (towards the light), azimuth rounded to
+        `LIGHT_STEP_DEG`; None without relighting."""
+        if self.light_world is None:
+            return None
+        m = placement.matrix
+        phi = np.arctan2(m[1, 0], m[0, 0])  # sprite -> world rotation (y down)
+        lx, ly, lz = self.light_world
+        c, s = np.cos(phi), np.sin(phi)
+        sx, sy = c * lx + s * ly, -s * lx + c * ly
+        az = np.radians(np.round(np.degrees(np.arctan2(sy, sx)) / LIGHT_STEP_DEG) * LIGHT_STEP_DEG)
+        r = float(np.hypot(lx, ly))
+        return (r * float(np.cos(az)), r * float(np.sin(az)), lz)
+
+    def sprite_image(self, placement: HandPlacement, level: int = 0) -> np.ndarray:
+        """The prepared sprite of `placement`, relit for the scene light when available (cached)."""
+        spr = self.sprite(placement.side, placement.pose, level)
+        light = self.light_in_sprite(placement)
+        if spr.relight is None or light is None:
+            return spr.image
+        az = int(round(np.degrees(np.arctan2(light[1], light[0]))))
+        key = (placement.side, placement.pose, level, az)
+        img = self._lit.get(key)
+        if img is None:
+            img = spr.relight.render(light)
+            self._lit[key] = img
+            if len(self._lit) > LIT_CACHE:
+                self._lit.popitem(last=False)
+        else:
+            self._lit.move_to_end(key)
+        return img
 
     # ------------------------------------------------------------ placement
 
@@ -790,8 +911,8 @@ class HandRig:
         if not layers or opacity <= 0:
             return
         level = 1 if (self.detail > 1.0 and zoom >= HIRES_MIN_ZOOM) else 0
-        warps = [(*self._level_matrix(p, level, camera), w) for p, w in layers]
-        rois = [r for r in (self._roi(m, spr) for m, spr, _ in warps) if r is not None]
+        warps = [(*self._level_matrix(p, level, camera), w, p) for p, w in layers]
+        rois = [r for r in (self._roi(m, spr) for m, spr, _, _ in warps) if r is not None]
         if not rois:
             return
         x0, y0 = min(r[0] for r in rois), min(r[1] for r in rois)
@@ -802,11 +923,15 @@ class HandRig:
             x1, y1 = min(x1 + pad, self.w), min(y1 + pad, self.h)
         acc: np.ndarray | None = None
         total = 0.0
-        for m, spr, w in warps:
+        for m, _, w, p in warps:
             mm = m.copy()
             mm[:, 2] -= (x0, y0)
             warped = cv2.warpAffine(
-                spr.image, mm, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+                self.sprite_image(p, level),
+                mm,
+                (x1 - x0, y1 - y0),
+                flags=cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_REPLICATE,
             )
             if acc is None:
                 acc, total = warped, w
@@ -904,6 +1029,8 @@ SUPPORT_CLEARANCE = 1.2  # target spot must be this x min distance from the thre
 SHADOW_BASE = 0.5  # shadow offset factor at height 0 (x shadow.offset), + height
 SHADOW_BLUR_LIFT = 0.5  # blur grows by this fraction at height 1
 SHADOW_BLUR_DOWNSCALE = 2  # the shadow is blurred at 1/2 resolution (speed)
+LIGHT_STEP_DEG = 1.0  # relit sprites are cached per this much light azimuth (task 5.8)
+LIT_CACHE = 64  # relit sprites kept (LRU)
 
 
 def _tremor_wake(q: float) -> float:
@@ -1726,6 +1853,21 @@ def offstage_point(shoulder: tuple[float, float], geometry: SceneGeometry) -> np
     """A fingertip position beyond the shoulder anchor, far enough that the hand is out of frame."""
     s = np.asarray(shoulder, float)
     return s + _unit(s - np.asarray(geometry.center, float)) * OFFSTAGE_EXTRA * 2 * geometry.outer_radius
+
+
+def scene_light(cfg: HandsConfig, sprites: HandSpriteSet) -> tuple[float, float, float] | None:
+    """Scene light in world px axes (towards the light): opposite the hand shadow offset, with the
+    elevation of the sprite render's light. None when the set is not relightable or there is no
+    shadow direction."""
+    if sprites.shading is None:
+        return None
+    ox, oy = cfg.shadow.offset
+    d = float(np.hypot(ox, oy))
+    if d < 1e-9:
+        return None
+    lx, ly, lz = sprites.shading.light_dir
+    r = float(np.hypot(lx, ly))
+    return (-ox / d * r, -oy / d * r, float(lz))
 
 
 def shadow_for(

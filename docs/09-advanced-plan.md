@@ -138,7 +138,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
 | [x] 5.7 | Blender: pass albedo / normal / AO / spec / height cho mọi tư thế và phụ kiện; packer + `hands.json` v2 (tương thích ngược) | Bộ sprite mới nạp được; ghép lại albedo × shading với hướng sáng gốc khớp ảnh beauty (sai khác trung bình < 3/255) |
-| 5.8 | Relight lúc chạy (numba) theo hướng sáng của cảnh; nail / phụ kiện relight cùng | Test: hướng gradient sáng trên mu bàn tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
+| [x] 5.8 | Relight lúc chạy (numba) theo hướng sáng của cảnh; nail / phụ kiện relight cùng | Test: hướng gradient sáng trên mu bàn tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
 | 5.9 | Mở rộng tư thế: các mức với tới bằng IK thật, chuỗi khung hình cho quấn đinh / giật căng; chọn theo tiến độ pha | Không còn kéo dài cánh tay quá X px; video preset nhìn liền mạch (contact sheet); `test_hand_*` xanh |
 | 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Bố cục nghiêng mới render đúng phối cảnh |
 | 5.11 | (thử nghiệm) Chế độ cinematic: xuất quỹ đạo → Blender IK → EEVEE từng frame → ghép | Intro 2 s render được; đo s/frame; so sánh với sprite |
@@ -164,6 +164,24 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
   - Tay: relit với hướng sáng gốc lệch so với beauty trung bình 1,76–1,99/255 (6 tư thế). Phụ kiện vải / ngọc khớp tốt: `red_string` 1,5, `pearl_beads` 3,1.
   - Kim loại khớp kém: `gold_bangle` 8,8, `ring` 10,2, `silver_chain` 27,8. Nguyên nhân là highlight rất gắt (glossy light tới 11–19) trên ít pixel; dây bạc chỉ có khoảng 800 px đục.
   - **Đề xuất cho 5.8:** relight phụ kiện kim loại (và có thể cả tay) theo hiệu, `beauty + shade(l) − shade(l₀)`. Ở hướng sáng gốc cách này trả đúng ảnh beauty, chỉ phần thay đổi do ánh sáng là theo mô hình.
+
+### B.5 Cài đặt task 5.8 (2026-12-14)
+- **Relight theo hiệu** (`render/relight.py`): chỉ tính lại phần phụ thuộc hướng sáng, cộng vào sprite đã tô nail và ghép phụ kiện.
+  - Công thức: `màu(l) = rest + k_sun·max(n·l, 0) + k_half·max(n·h, 0)^p`, với `rest = màu gốc − k_sun·sun(l₀) − k_half·half(l₀)^p`.
+  - `k_sun = albedo·(D₃ + D₄·ao) + spec·S₆`, `k_half = spec·(S₄ + S₅·ao)`.
+  - Ở hướng sáng gốc, kết quả trùng sprite cũ. Phần dư của mô hình (kim loại) không làm sai ảnh.
+- **Nail:** sơn được tô lên albedo trước (`paint_nail_albedo`, dùng chung `_polish` với `apply_nails`), nên lớp sơn nhận ánh sáng mới.
+- **Phụ kiện:** dùng hệ số riêng, trộn theo alpha. Ở pixel phụ kiện phủ ≥ 50%, normal và shininess lấy theo phụ kiện.
+- **Hướng sáng của cảnh:** ngược hướng `hands.shadow.offset` (cùng hướng với bóng tay), độ cao lấy theo ánh sáng lúc render sprite.
+  - Mỗi lần vẽ, hướng sáng được quay ngược theo góc của `placement.matrix` (sprite → thế giới) để đưa về hệ sprite.
+  - Bộ tay trái dùng `light_dir` đã lật.
+- **`HandRig`:**
+  - `PreparedSprite.relight` (`PackedRelight`) chỉ giữ các pixel có alpha > 0. Hệ số dựng ở độ phân giải gốc rồi thu nhỏ (có trọng số alpha); phần `rest` tính trên sprite đã thu nhỏ.
+  - Dữ liệu đóng gói được cache trên `HandSpriteSet` theo (bên tay, tư thế, kiểu, kích thước).
+  - Ảnh đã relight được cache LRU 64 theo góc phương vị lượng tử 1°.
+  - Kernel numba chạy trên các pixel đó, đổi linear → sRGB bằng LUT 16384 mức.
+- **Config:** `hands.relight: true` (mặc định). Đặt `false`, hoặc dùng bộ sprite v1, hoặc `shadow.offset = (0, 0)` thì giữ ánh sáng nướng sẵn như trước.
+- **Đo nghiệm thu:** hồi quy độ sáng (linear) của mu bàn tay theo normal ở hệ khung hình, `lum ~ 1 + nx + ny + nz + nz²`; hướng `(c_nx, c_ny)` là hướng gradient sáng. Phải có nz: mặt mu tay nghiêng về một phía nên nz tương quan với nx, ny.
 
 ## C. Nhiều màu chỉ
 

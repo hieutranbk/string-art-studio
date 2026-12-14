@@ -390,6 +390,11 @@ class HandsConfig(_Strict):
         default_factory=lambda: {"left": (-260.0, 1900.0), "right": (1340.0, 1900.0)}
     )
     scale: float = Field(0.15, gt=0, le=1, description="hand width / board diameter")
+    relight: bool = Field(
+        True,
+        description="relight relightable (v2) sprites for the scene light, opposite shadow.offset "
+        "(task 5.8); false: the light baked into the sprites turns with the hand",
+    )
     max_turn_deg_s: float = Field(240.0, gt=0)
     phases: HandPhasesConfig = Field(default_factory=HandPhasesConfig)
     wrap_radius_px: float = Field(11.0, gt=0)

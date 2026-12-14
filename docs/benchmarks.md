@@ -349,3 +349,26 @@ Blender 5.3.1 EEVEE, 6 tư thế × (beauty + 5 phụ kiện), mỗi tư thế k
 - Dung lượng `assets/hands/young_female/`: 3,4 → 8,0 MB (150 PNG), dưới mức 30–80 MB dự kiến cho cả Level 3.
 - Nạp bộ sprite (`HandSpriteSet.load`): 0,12 → 0,20 s.
 - Ảnh kiểm tra: `outputs/hands_v2/relight_{pinch,wrap_a,rest}.png`. Mỗi ảnh gồm beauty, relit, |sai khác| × 10, ánh sáng xoay 90° / 180°, albedo, normal, AO, độ cao.
+
+## Task 5.8: relight tay lúc chạy (2026-12-14)
+
+Khung 1080 × 1920 (`topdown_wood_vertical`), tay `pinch` cỡ 301 × 773 px (82 nghìn pixel có alpha), nail `classic_red` + `silver_chain` + nhẫn; 600 frame, không bóng.
+
+| | `HandRig.draw` trung vị / trung bình |
+|---|---|
+| Relight tắt (ánh sáng nướng sẵn) | 1,16 / 1,22 ms |
+| Relight bật, góc đổi 2°/frame | 1,58 / 1,67 ms |
+| Relight bật, trượt cache mọi frame | 1,58 / 1,63 ms |
+
+- Thêm khoảng 0,4 ms mỗi frame, kể cả trường hợp xấu nhất; kernel riêng 0,24 ms. Đạt nghiệm thu (≤ 2 ms).
+- Chuẩn bị một lần: 6 tư thế mất 0,18 → 1,6 s mỗi bộ (bên tay, kiểu), cache trên bộ sprite. Bộ test nhanh 34 → 39 s.
+- Hướng gradient sáng trên mu bàn tay so với hướng sáng của cảnh khi tay xoay −90…+90° (bước 30°):
+
+  | Xoay | −90° | −60° | −30° | 0° | +30° | +60° | +90° |
+  |---|---|---|---|---|---|---|---|
+  | Relight | +7,8° | +1,5° | −4,4° | −1,7° | +3,7° | +2,4° | −8,6° |
+  | Nướng sẵn | 243° | 273° | 303° | −27° | 3° | 33° | 63° |
+
+  Relight đạt ±10°; ánh sáng nướng sẵn quay theo tay.
+- Ảnh: `outputs/hand_relight/turns.png` (hàng trên relight, hàng dưới nướng sẵn, xoay −90…+90°).
+

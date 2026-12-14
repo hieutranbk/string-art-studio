@@ -339,6 +339,7 @@ hands:
   switch_hysteresis_deg: 20
   shoulder_anchors: { left: [-260, 1900], right: [1340, 1900] }
   scale: 0.15                  # hand width / board diameter
+  relight: true                # v2 sprites: relight for the scene light (opposite shadow.offset), task 5.8
   max_turn_deg_s: 240
   phases: { tug: 0.15, carry: 0.60, wrap: 0.25 }
   wrap_radius_px: 11
