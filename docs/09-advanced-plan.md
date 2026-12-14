@@ -139,7 +139,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 |---|---|---|
 | [x] 5.7 | Blender: pass albedo / normal / AO / spec / height cho mọi tư thế và phụ kiện; packer + `hands.json` v2 (tương thích ngược) | Bộ sprite mới nạp được; ghép lại albedo × shading với hướng sáng gốc khớp ảnh beauty (sai khác trung bình < 3/255) |
 | [x] 5.8 | Relight lúc chạy (numba) theo hướng sáng của cảnh; nail / phụ kiện relight cùng | Test: hướng gradient sáng trên mu bàn tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
-| 5.9 | Mở rộng tư thế: các mức với tới bằng IK thật, chuỗi khung hình cho quấn đinh / giật căng; chọn theo tiến độ pha | Không còn kéo dài cánh tay quá X px; video preset nhìn liền mạch (contact sheet); `test_hand_*` xanh |
+| [x] 5.9 | Mở rộng tư thế: các mức với tới bằng IK thật, chuỗi khung hình cho quấn đinh / giật căng; chọn theo tiến độ pha | Không còn kéo dài cánh tay quá X px (chốt X = 40 px); video preset nhìn liền mạch (contact sheet); `test_hand_*` xanh |
 | 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Bố cục nghiêng mới render đúng phối cảnh |
 | 5.11 | (thử nghiệm) Chế độ cinematic: xuất quỹ đạo → Blender IK → EEVEE từng frame → ghép | Intro 2 s render được; đo s/frame; so sánh với sprite |
 
@@ -182,6 +182,32 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
   - Kernel numba chạy trên các pixel đó, đổi linear → sRGB bằng LUT 16384 mức.
 - **Config:** `hands.relight: true` (mặc định). Đặt `false`, hoặc dùng bộ sprite v1, hoặc `shadow.offset = (0, 0)` thì giữ ánh sáng nướng sẵn như trước.
 - **Đo nghiệm thu:** hồi quy độ sáng (linear) của mu bàn tay theo normal ở hệ khung hình, `lum ~ 1 + nx + ny + nz + nz²`; hướng `(c_nx, c_ny)` là hướng gradient sáng. Phải có nz: mặt mu tay nghiêng về một phía nên nz tương quan với nx, ny.
+
+### B.6 Cài đặt task 5.9 (2026-12-14)
+- **Quyết định (người dùng):**
+  - Tách sprite thành hai lớp: lớp **cánh tay** theo mức với tới và lớp **bàn tay** theo tư thế / khung, ghép lúc chạy. Không render đủ mọi tổ hợp tư thế × mức.
+  - Ngưỡng X = 40 px.
+  - Dời điểm vai của 2 preset để vai nằm trong tầm với.
+- **Blender:**
+  - 5 mức `arm_0`…`arm_4`, khuỷu gập 105 / 80 / 58 / 36 / 14°. Khuỷu chĩa ra ngoài, bắp tay giữ độ dốc của `UPPER_ARM_DIR`.
+  - Render cả bắp tay (thêm nhóm `upperarm01`). Camera xoay để bắp tay đi ra ở mép dưới; 1800 px/đơn vị.
+  - Roll của `lowerarm01` khoá theo tư thế tham chiếu. Không khoá thì tiết diện cẳng tay lệch, lộ viền lớp bàn tay ở mức gập mạnh.
+  - Khung `wrap_1`…`wrap_4`, `tug_1`, `tug_2` nội suy từ các tư thế gốc (`TWEENS`); ngón cái IK nội suy giữa hai đích.
+  - Render thêm: 6 khung × 12 s + 5 mức × 4 s, khoảng 1 phút.
+- **Packer:**
+  - Lớp bàn tay mờ dần dọc cẳng tay (0,35 → 0,5); lớp cánh tay bắt đầu ở 0,30.
+  - Normal của cánh tay đổi sang hệ sprite theo trục camera (`cam_x`, `cam_y`). Mỗi mức có `light_dir` riêng; dùng hệ số shading của tay (không fit thêm).
+  - Relight khớp beauty 1,7–2,3/255.
+  - `hands.json` v3 có `arms` và `sequences`.
+- **Runtime** (`render/hand.py`):
+  - `HandRig` chọn mức với tới, xoay theo khớp vai của mức đó, đẩy vai lùi khi đầu ngón tới quá gần (§04 5.3).
+  - `draw` ghép lớp bàn tay (biên trong suốt) lên lớp cánh tay (`BORDER_REPLICATE`) bằng kernel numba `_under_into`; trùng lớp cánh tay thì gộp lại.
+  - Relight cả hai lớp; cache ảnh đã relight 64 → 128.
+  - `HandMotion` chọn khung theo tiến độ pha.
+- **Giới hạn:**
+  - Ở mức gập mạnh nhất có một gai lưới nhỏ ở đỉnh khuỷu (do khoá roll), vài pixel ở cỡ khung.
+  - Đổi mức với tới là crossfade 0,1 s giữa hai khuỷu khác nhau, không nội suy liên tục.
+  - Preset người dùng có điểm vai quá xa vẫn thấy phần kéo dài. Điều kiện: vai ngoài khung và cách đinh xa nhất ≤ tầm với.
 
 ## C. Nhiều màu chỉ
 

@@ -36,7 +36,7 @@ stringart-studio/
 │     └─ speed/                         ← preset Draw Speed (khối timing:) dùng lại với mọi cảnh (UI, 04 §10)
 ├─ assets/
 │  ├─ textures/      (wood_table.jpg, paper.jpg, board_rim.png …)
-│  ├─ hands/         (bộ sprite tay: young_female/ = 6 tư thế + mask móng + phụ kiện + map relight + hands.json v2)
+│  ├─ hands/         (bộ sprite tay: young_female/ = 12 tư thế/khung + 5 mức cánh tay + mask móng + phụ kiện + map relight + hands.json v3)
 │  ├─ fonts/         (font số trên vành đinh)
 │  └─ audio/         (nhạc nền / tiếng "tách" khi móc chỉ, tuỳ chọn)
 ├─ src/stringart/

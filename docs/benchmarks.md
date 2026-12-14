@@ -372,3 +372,27 @@ Khung 1080 × 1920 (`topdown_wood_vertical`), tay `pinch` cỡ 301 × 773 px (82
   Relight đạt ±10°; ánh sáng nướng sẵn quay theo tay.
 - Ảnh: `outputs/hand_relight/turns.png` (hàng trên relight, hàng dưới nướng sẵn, xoay −90…+90°).
 
+## Task 5.9: mức với tới + chuỗi khung (2026-12-14)
+
+Phần cánh tay kéo dài bằng lặp hàng pixel mà **thấy được trong khung**, đo trên mọi đinh (200 đinh, tư thế kéo):
+
+| Preset | Trước (v2) | Sau (v3) |
+|---|---|---|
+| `topdown_wood_vertical` | 532 px | 18 px (vai dời (1340, 1900) → (1390, 1250)) |
+| `topdown_wood_landscape` | 209 px | 32 px |
+| `horizontal_wood` | 344 px | 14 px (vai dời (2150, 1150) → (2200, 850)) |
+| `minimal_bg` | 159 px | 0 px |
+
+- Đạt nghiệm thu (≤ 40 px).
+- Với điểm vai cũ, preset dọc vẫn còn 371 px và horizontal 176 px: cánh tay thẳng (đầu ngón → vai) chỉ dài khoảng 1080–1150 px ở cỡ khung, ngắn hơn khoảng cách tới đinh xa nhất.
+- Dung lượng `assets/hands/young_female/`: 8,0 → 11 MB, gồm 12 tư thế / khung, 5 mức cánh tay và map relight.
+- Relight của cánh tay khớp beauty 1,7–2,3/255.
+- `HandRig.draw` (1080 × 1920, relight bật, 600 frame, đinh ngẫu nhiên mỗi 0,05 s):
+  - v2 (một mảnh): 2,5–3,1 ms trung vị;
+  - v3 (hai lớp): 5,4–5,5 ms trung vị, tức thêm khoảng 2,5 ms cho lần warp, relight và ghép lớp cánh tay.
+  - Máy đang chậm hơn khoảng 2 lần so với lúc đo task 5.8: bộ test nhanh lúc này mất 114 s cả khi chưa có thay đổi.
+- Video `--preview`: 14 s, 40 đường, render ở 20 fps.
+- Ảnh:
+  - `outputs/hand_layers/contact_gesture.png`: 40 frame liên tiếp của một cử chỉ kéo → quấn;
+  - `outputs/hand_layers/contact_full.png`: một frame mỗi 0,5 s, video 40 đường;
+  - `outputs/compose_check.png`: lớp bàn tay ghép trên 3 mức cánh tay.

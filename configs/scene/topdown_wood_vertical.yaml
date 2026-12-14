@@ -20,7 +20,7 @@ hands:                             # craftsman threading hand (docs/04 §5)
   model: young_female
   style: { nails: nude_pink, bracelet: silver_chain, ring: true }
   handedness: right
-  shoulder_anchors: { right: [1340, 1900] }
+  shoulder_anchors: { right: [1390, 1250] }
   scale: 0.15
   spool_anchor: [1180, 2100]
   spring_tau_s: 0.1

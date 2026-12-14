@@ -35,11 +35,21 @@ def _rig(scene: SceneConfig, **hands: object) -> HandRig:
 
 
 def _arm_angle_error(rig: HandRig, pl) -> float:
-    """Angle between the drawn wrist -> arm-exit direction and the fingertip -> shoulder direction
-    (the arm is anchored on the shared forearm, docs/04 §5.3)."""
+    """Angle between the drawn arm and the fingertip -> shoulder direction. One-piece sprites: the
+    wrist -> arm-exit direction (the arm is anchored on the shared forearm, docs/04 §5.3); layered
+    sets: the reference pose's fingertip -> the reach level's shoulder (task 5.9)."""
     spr = rig.sprite(pl.side, pl.pose)
-    ex, wr = apply_affine(pl.matrix, spr.arm_exit), apply_affine(pl.matrix, spr.wrist)
-    sx, sy = rig.cfg.shoulder_anchors[pl.side]
+    sx, sy = rig.shoulder(pl.side, pl.fingertip, pl.scale)
+    if pl.arm is not None:
+        ref = rig.with_pose(pl, "rest")
+        arm = rig.arm_sprite(pl.side, pl.arm)
+        m = rig.arm_world(pl, pl.arm)
+        wr, ex = (
+            apply_affine(ref.matrix, rig.sprite(pl.side, "rest").fingertip),
+            apply_affine(m, arm.shoulder),
+        )
+    else:
+        ex, wr = apply_affine(pl.matrix, spr.arm_exit), apply_affine(pl.matrix, spr.wrist)
     a = math.degrees(math.atan2(ex[1] - wr[1], ex[0] - wr[0]))
     b = math.degrees(math.atan2(sy - pl.fingertip[1], sx - pl.fingertip[0]))
     return abs(wrap_deg(a - b))
@@ -128,10 +138,14 @@ def test_arm_reaches_the_frame_edge(scene: SceneConfig) -> None:
             > 100
         )
         # walk from the arm exit along the extended upper arm (sprite +y): skin up to the frame border
-        d = np.array([pl.matrix[0, 1], pl.matrix[1, 1]])
+        if pl.arm is not None:  # layered: the reach level's upper arm cut
+            m = rig.arm_world(pl, pl.arm)
+            exit_xy = rig.arm_sprite("right", pl.arm).arm_exit
+        else:
+            m, exit_xy = pl.matrix, rig.sprite("right", "pinch").arm_exit
+        d = np.array([m[0, 1], m[1, 1]])
         d /= np.linalg.norm(d)
-        spr = rig.sprite("right", "pinch")
-        start = np.array(apply_affine(pl.matrix, spr.arm_exit))
+        start = np.array(apply_affine(m, exit_xy))
         covered = []
         p = start.copy()
         while 0 <= p[0] < w and 0 <= p[1] < h:

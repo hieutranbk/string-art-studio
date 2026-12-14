@@ -12,8 +12,13 @@ For every pose it writes raw top-down orthographic renders (transparent film) in
   <pose>.passes.npz, <pose>.acc_<name>.passes.npz   render passes of the beauty / accessory renders
                       (float16, Position float32; linear): diffuse / glossy colour + light, emission,
                       environment, normal (world), ambient occlusion, position; for relighting (task 5.7)
-and raw.json with the projected anchor points. `pack_hand_sprites.py` (project venv) turns these into
-the runtime sprite set in assets/hands/.
+  arm_<k>.beauty.png + arm_<k>.passes.npz   reach level k (task 5.9): the whole arm up to the shoulder
+                      with the elbow bent by ARM_LEVELS[k] (the forearm is the one shared by all poses),
+                      camera rolled so that the upper arm leaves the image through its bottom edge,
+                      half resolution
+and raw.json with the projected anchor points. Poses named in SEQUENCES between two key poses are
+interpolated (finger frames of the wrap and tug phases, task 5.9). `pack_hand_sprites.py` (project
+venv) turns these into the runtime sprite set in assets/hands/.
 
 Image convention: the upper arm enters from the bottom edge pointing straight up (+Y world = up in
 the image), the right hand is palm down, light comes from the upper left like the rest of the scene.
@@ -98,7 +103,28 @@ POSES: dict[str, dict] = {
         "thumb": "index_side",
     },
 }
+# finger frames (task 5.9): (from pose, to pose, u, index hook); the wrap sequence hooks the index
+# finger around the pin on its way from wrap_a to wrap_b, the tug cocks the wrist back from pinch
+TWEENS: dict[str, tuple[str, str, float, float]] = {
+    "wrap_1": ("wrap_a", "wrap_b", 0.2, 0.6),
+    "wrap_2": ("wrap_a", "wrap_b", 0.4, 0.95),
+    "wrap_3": ("wrap_a", "wrap_b", 0.6, 0.95),
+    "wrap_4": ("wrap_a", "wrap_b", 0.8, 0.6),
+    "tug_1": ("pinch", "tug", 1 / 3, 0.0),
+    "tug_2": ("pinch", "tug", 2 / 3, 0.0),
+}
+HOOK_CURL = (6.0, 12.0, 8.0)  # extra index curl at full hook, degrees per joint
+SEQUENCES = {
+    "wrap": ("wrap_a", "wrap_1", "wrap_2", "wrap_3", "wrap_4", "wrap_b"),
+    "tug": ("pinch", "tug_1", "tug_2", "tug"),
+}
 UPPER_ARM_DIR = (0.0, 1.0, -0.22)
+# reach levels (task 5.9): elbow bend away from a straight arm, degrees; the elbow points outwards
+# (clockwise of the forearm in the image), the upper arm keeps UPPER_ARM_DIR's slope towards the shoulder
+ARM_LEVELS = {"arm_0": 105.0, "arm_1": 80.0, "arm_2": 58.0, "arm_3": 36.0, "arm_4": 14.0}
+ARM_HAND_POSE = "rest"  # hand of the arm renders (hidden by the hand layer at runtime)
+ARM_PX_PER_UNIT = 1800.0  # arms are smooth: half the hand resolution
+ARM_CUT = 0.25  # the arm sprite ends this fraction of the upper arm before the shoulder joint
 LIGHT_DIR = (0.45, -0.55, -1.0)  # world direction the sun light travels (from the upper left)
 # one shared forearm for every pose: the arm part of all sprites coincides, only the hand differs, so
 # the renderer can anchor sprites on the arm and cross-fade poses without a double arm (task 3.3)
@@ -110,11 +136,33 @@ SPREAD = {2: 4.0, 3: 0.0, 4: -5.0, 5: -10.0}  # local Z on the proximal phalanx,
 ACCESSORIES = ("silver_chain", "gold_bangle", "pearl_beads", "red_string", "ring")
 
 
+def _tween(a: str, b: str, u: float, hook: float) -> dict:
+    """Pose spec between key poses a and b (linear), the index finger hooked by `hook` x sin."""
+    pa, pb = POSES[a], POSES[b]
+    hand = tuple(x + (y - x) * u for x, y in zip(pa["hand"], pb["hand"], strict=True))
+    fingers = {
+        f: tuple(x + (y - x) * u for x, y in zip(pa["fingers"][f], pb["fingers"][f], strict=True))
+        for f in pa["fingers"]
+    }
+    fingers[2] = tuple(c + hook * h for c, h in zip(fingers[2], HOOK_CURL, strict=True))
+    thumb = pa["thumb"] if pa["thumb"] == pb["thumb"] else {"between": (pa["thumb"], pb["thumb"]), "w": u}
+    return {"hand": hand, "fingers": fingers, "thumb": thumb}
+
+
+POSES.update({name: _tween(*spec) for name, spec in TWEENS.items()})
+
+
+def upper_arm_dir(bend_deg: float) -> tuple[float, float, float]:
+    """Shoulder -> elbow direction for an elbow bent by `bend_deg` (0 = straight along the forearm)."""
+    phi = math.atan2(FOREARM_DIR[1], FOREARM_DIR[0]) - math.radians(bend_deg)
+    return (math.cos(phi), math.sin(phi), UPPER_ARM_DIR[2] / math.hypot(*UPPER_ARM_DIR[:2]))
+
+
 def _args() -> tuple[Path, list[str]]:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     if not argv:
-        raise SystemExit("usage: blender -b --python blender_hand.py -- <raw_out_dir> [pose ...]")
-    return Path(argv[0]).resolve(), (argv[1:] or list(POSES))
+        raise SystemExit("usage: blender -b --python blender_hand.py -- <raw_out_dir> [pose | arm ...]")
+    return Path(argv[0]).resolve(), (argv[1:] or [*POSES, *ARM_LEVELS])
 
 
 def _principled(
@@ -185,19 +233,26 @@ class HandModel:
         nodes["bodygroup"].inputs["Roughness"].default_value = SKIN_ROUGHNESS
 
     def _keep_right_arm(self) -> None:
-        keep = self.body.vertex_groups.new(name="keep_arm")
         names = {g.index: g.name for g in self.body.vertex_groups}
-        for v in self.body.data.vertices:
-            w = sum(
-                g.weight
-                for g in v.groups
-                if names[g.group].endswith(".R")
-                and (names[g.group] in ARM_BONES or names[g.group].startswith(ARM_GROUPS_PREFIX))
-            )
-            if w > 0.5:
-                keep.add([v.index], 1.0, "REPLACE")
+        for group, bones in (("keep_arm", ARM_BONES), ("keep_arm_full", (*ARM_BONES, "upperarm01.R"))):
+            keep = self.body.vertex_groups.new(name=group)
+            for v in self.body.data.vertices:
+                w = sum(
+                    g.weight
+                    for g in v.groups
+                    if g.group in names
+                    and names[g.group].endswith(".R")
+                    and (names[g.group] in bones or names[g.group].startswith(ARM_GROUPS_PREFIX))
+                )
+                if w > 0.5:
+                    keep.add([v.index], 1.0, "REPLACE")
         m = self.body.modifiers.new("keep_arm", "MASK")
         m.vertex_group = "keep_arm"
+
+    def full_arm(self, on: bool) -> None:
+        """Keep the whole upper arm (arm renders) or only its lower half (hand poses)."""
+        self.body.modifiers["keep_arm"].vertex_group = "keep_arm_full" if on else "keep_arm"
+        self._update()
 
     def _nail_slot(self) -> None:
         g = self.body.vertex_groups["fingernails"].index
@@ -277,6 +332,21 @@ class HandModel:
         b.matrix = Matrix.LocRotScale(m.translation, q @ m.to_quaternion(), m.to_scale())
         self._update()
 
+    def _x_axis(self, bone: str) -> Vector:
+        return (self.rig.matrix_world.to_3x3() @ self.pb[bone].matrix.col[0].xyz).normalized()
+
+    def _match_roll(self, bone: str, target_x: Vector) -> None:
+        """Twist `bone` about its own axis so that its x axis points along `target_x` (projected)."""
+        for _ in range(3):
+            axis = (self.world(bone, True) - self.world(bone)).normalized()
+            cur = self._x_axis(bone)
+            cp = (cur - axis * cur.dot(axis)).normalized()
+            tp = (target_x - axis * target_x.dot(axis)).normalized()
+            ang = math.degrees(math.atan2(axis.dot(cp.cross(tp)), cp.dot(tp)))
+            if abs(ang) < 0.05:
+                break
+            self.aim(bone, axis, ang)
+
     def _palm_down(self) -> None:
         """Twist the forearm so that the back of the hand faces the camera (+Z)."""
         for _ in range(3):
@@ -299,11 +369,17 @@ class HandModel:
                 b.constraints.remove(c)
         self._update()
 
-    def pose(self, spec: dict) -> None:
+    def pose(self, spec: dict, upper=UPPER_ARM_DIR) -> None:
         self.reset_pose()
-        self.aim("upperarm01.R", UPPER_ARM_DIR)
-        self.aim("upperarm02.R", UPPER_ARM_DIR)
+        self.aim("upperarm01.R", upper)
+        self.aim("upperarm02.R", upper)
         self.aim("lowerarm01.R", FOREARM_DIR)
+        # the forearm roll depends on the upper arm's orientation: pin it to the reference arm's, so
+        # every reach level has the same forearm as the hand poses (task 5.9)
+        if upper == UPPER_ARM_DIR:
+            self.forearm_x = self._x_axis("lowerarm01.R")
+        elif getattr(self, "forearm_x", None) is not None:
+            self._match_roll("lowerarm01.R", self.forearm_x)
         self.aim("lowerarm02.R", FOREARM_DIR)
         self._palm_down()
         hand = Vector(spec["hand"]).normalized()
@@ -321,15 +397,13 @@ class HandModel:
                 )
         self._update()
         thumb = spec["thumb"]
-        if isinstance(thumb, str):
+        if isinstance(thumb, (str, dict)):
             back = Vector((0, 0, 1))
-            if thumb == "index_tip":
-                target = self.world("finger2-3.R", True)
-            elif thumb == "index_mid":
-                target = self.world("finger2-2.R")
-            else:  # relaxed thumb resting beside the index finger
-                side = (self.world("metacarpal1.R", True) - self.world("metacarpal4.R", True)).normalized()
-                target = self.world("finger2-1.R", True) + side * 0.016 - back * 0.004
+            if isinstance(thumb, dict):  # tween: between two targets
+                a, b = (self._thumb_target(k) for k in thumb["between"])
+                target = a.lerp(b, thumb["w"])
+            else:
+                target = self._thumb_target(thumb)
             empty = bpy.data.objects.get("thumb_target") or bpy.data.objects.new("thumb_target", None)
             if empty.name not in bpy.context.scene.collection.objects:
                 bpy.context.scene.collection.objects.link(empty)
@@ -344,6 +418,15 @@ class HandModel:
                 b.rotation_mode = "XYZ"
                 b.rotation_euler = (math.radians(c), 0.0, 0.0)
         self._update()
+
+    def _thumb_target(self, kind: str) -> Vector:
+        if kind == "index_tip":
+            return self.world("finger2-3.R", True)
+        if kind == "index_mid":
+            return self.world("finger2-2.R")
+        # relaxed thumb resting beside the index finger
+        side = (self.world("metacarpal1.R", True) - self.world("metacarpal4.R", True)).normalized()
+        return self.world("finger2-1.R", True) + side * 0.016 - Vector((0, 0, 1)) * 0.004
 
     # -- accessories (rebuilt per pose, in posed world space)
 
@@ -532,24 +615,34 @@ def setup_scene() -> bpy.types.Object:
     return cam
 
 
-def frame_camera(cam: bpy.types.Object, model: HandModel, margin: float = 0.03) -> None:
+def frame_camera(
+    cam: bpy.types.Object,
+    model: HandModel,
+    margin: float = 0.03,
+    roll: float = 0.0,
+    px_per_unit: float = PX_PER_UNIT,
+) -> None:
+    """Top-down orthographic camera around the posed body, rolled by `roll` radians about z."""
     deps = bpy.context.evaluated_depsgraph_get()
     ev = model.body.evaluated_get(deps)
     mesh = ev.to_mesh()
     pts = [ev.matrix_world @ v.co for v in mesh.vertices]
     ev.to_mesh_clear()
-    xs = [p.x for p in pts]
-    ys = [p.y for p in pts]
+    cx = Vector((math.cos(roll), math.sin(roll), 0.0))
+    cy = Vector((-math.sin(roll), math.cos(roll), 0.0))
+    xs = [p.dot(cx) for p in pts]
+    ys = [p.dot(cy) for p in pts]
     zs = [p.z for p in pts]
     x0, x1, y0, y1 = min(xs) - margin, max(xs) + margin, min(ys) - margin, max(ys) + margin
     w, h = x1 - x0, y1 - y0
     scene = bpy.context.scene
-    scene.render.resolution_x = int(round(w * PX_PER_UNIT))
-    scene.render.resolution_y = int(round(h * PX_PER_UNIT))
+    scene.render.resolution_x = int(round(w * px_per_unit))
+    scene.render.resolution_y = int(round(h * px_per_unit))
     scene.render.resolution_percentage = 100
     cam.data.ortho_scale = max(w, h)
-    cam.location = ((x0 + x1) / 2, (y0 + y1) / 2, max(zs) + 1.0)
-    cam.rotation_euler = (0, 0, 0)
+    mid = cx * ((x0 + x1) / 2) + cy * ((y0 + y1) / 2)
+    cam.location = (mid.x, mid.y, max(zs) + 1.0)
+    cam.rotation_euler = (0, 0, roll)
 
 
 def project(cam: bpy.types.Object, p: Vector) -> list[float]:
@@ -632,6 +725,36 @@ def render_with_passes(png: Path, npz: Path) -> None:
     exr.unlink()
 
 
+def render_arm(model: HandModel, cam: bpy.types.Object, name: str, out: Path, meta: dict) -> None:
+    """Reach level `name`: beauty + passes of the whole arm, upper arm leaving through the bottom."""
+    up = upper_arm_dir(ARM_LEVELS[name])
+    if getattr(model, "forearm_x", None) is None:
+        model.pose(POSES[ARM_HAND_POSE])  # records the reference forearm roll
+    model.full_arm(True)
+    model.pose(POSES[ARM_HAND_POSE], upper=up)
+    for objs in model.accessories.values():
+        for o in objs:
+            o.hide_render = True
+    roll = math.atan2(up[1], up[0]) - math.pi / 2  # camera up = shoulder -> elbow
+    frame_camera(cam, model, roll=roll, px_per_unit=ARM_PX_PER_UNIT)
+    render_with_passes(out / f"{name}.beauty.png", out / f"{name}.passes.npz")
+    model.full_arm(False)
+    w = model.world
+    shoulder, elbow = w("upperarm01.R"), w("lowerarm01.R")
+    meta["arms"][name] = {
+        "size": [bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y],
+        "bend_deg": ARM_LEVELS[name],
+        "px_per_unit": ARM_PX_PER_UNIT,
+        "cam_x": [math.cos(roll), math.sin(roll), 0.0],
+        "cam_y": [-math.sin(roll), math.cos(roll), 0.0],
+        "wrist": project(cam, w("wrist.R")),
+        "elbow": project(cam, elbow),
+        "shoulder": project(cam, shoulder),
+        "arm_cut": project(cam, shoulder + (elbow - shoulder) * ARM_CUT),
+        "light_dir": list(LIGHT_DIR),
+    }
+
+
 def main() -> None:
     out, poses = _args()
     out.mkdir(parents=True, exist_ok=True)
@@ -646,7 +769,13 @@ def main() -> None:
     raw_path = out / "raw.json"
     if raw_path.exists():
         meta = json.loads(raw_path.read_text())
-    for name in poses:
+    meta.setdefault("arms", {})
+    for name in [p for p in poses if p in ARM_LEVELS]:
+        render_arm(model, cam, name, out, meta)
+        raw_path.write_text(json.dumps(meta, indent=1))
+        print("arm done", name, meta["arms"][name]["size"])
+    meta["sequences"] = {k: list(v) for k, v in SEQUENCES.items()}
+    for name in [p for p in poses if p not in ARM_LEVELS]:
         model.pose(POSES[name])
         model.build_accessories()
         frame_camera(cam, model)
@@ -687,6 +816,8 @@ def main() -> None:
             "index_knuckle": project(cam, w("finger2-1.R")),
             "pinky_knuckle": project(cam, w("finger5-1.R")),
             "light_dir": list(LIGHT_DIR),
+            "cam_x": [1.0, 0.0, 0.0],
+            "cam_y": [0.0, 1.0, 0.0],
             "pinch_height": pinch.z - min(w("finger2-3.R", True).z, w("finger1-3.R", True).z),
         }
         raw_path.write_text(json.dumps(meta, indent=1))

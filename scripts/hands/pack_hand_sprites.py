@@ -4,7 +4,11 @@
 
 Input: the files written by `blender_hand.py` (<pose>.beauty/.nails/.nailtip/.acc_*.png + raw.json).
 Output (all PNG straight alpha, sRGB):
-  <pose>.png               hand + arm, cut across the upper arm at the bottom edge
+  <pose>.png               hand + arm, cut across the upper arm at the bottom edge; with reach levels
+                           (task 5.9) only the hand and the wrist half of the forearm, faded out
+                           along the forearm (FOREARM_FADE) over the arm layer drawn below it
+  arm_<k>.png              reach level k: the arm from the forearm (ARM_FROM) up to the shoulder cut,
+                           leaving through the bottom edge (task 5.9)
   <pose>.nails.png         R = polish shading (white gloss render), G = French-tip mask,
                            B = finger id (51 * (1..5), thumb..little finger), A = nail coverage
   <pose>.<accessory>.png   accessory layer, cropped; `offset` in hands.json places it on the hand
@@ -12,7 +16,8 @@ Output (all PNG straight alpha, sRGB):
                            accessory layer (format: `stringart.render.relight`), from the
                            `*.passes.npz` render passes (task 5.7)
   hands.json               v2: anchors in sprite pixels (see `stringart.render.hand.HandPose`),
-                           `relightable`, per-material `shading` coefficients fitted here
+                           `relightable`, per-material `shading` coefficients fitted here;
+                           v3 (task 5.9): + `arms` (reach levels) and `sequences` (finger frames)
 """
 
 from __future__ import annotations
@@ -39,10 +44,14 @@ from stringart.render.relight import (
 
 PAD = 4
 FIT_SAMPLES = 400_000  # pixels per material for the shading fit
+# task 5.9, positions along the forearm as a fraction wrist (0) -> elbow (1): the hand layer fades out
+# over FOREARM_FADE, the arm layer starts at ARM_FROM (under the hand layer's opaque part)
+FOREARM_FADE = (0.35, 0.5)
+ARM_FROM = 0.30
 
 
 def _load(path: Path) -> np.ndarray:
-    return np.asarray(Image.open(path).convert("RGBA"))
+    return np.array(Image.open(path).convert("RGBA"))
 
 
 def _bbox(alpha: np.ndarray, thr: int = 0) -> tuple[int, int, int, int] | None:
@@ -59,7 +68,14 @@ def _srgb_to_linear(v: np.ndarray) -> np.ndarray:
 class Passes:
     """Render passes of one layer (`*.passes.npz` from blender_hand.py), un-premultiplied."""
 
-    def __init__(self, path: Path, blur_px: float = NORMAL_BLUR_PX) -> None:
+    def __init__(
+        self,
+        path: Path,
+        blur_px: float = NORMAL_BLUR_PX,
+        cam_x: tuple[float, float, float] = (1.0, 0.0, 0.0),
+        cam_y: tuple[float, float, float] = (0.0, 1.0, 0.0),
+    ) -> None:
+        """`cam_x` / `cam_y`: world directions of the image x / up axes (rolled arm cameras)."""
         d = np.load(path)
         a = d["Combined"][..., 3].astype(np.float32)
         self.alpha = a
@@ -75,7 +91,8 @@ class Passes:
         den = cv2.GaussianBlur(solid, (0, 0), 2.0)
         self.z = np.where(solid > 0, z, num / np.maximum(den, 1e-6))
         # world (x right, y up, z to camera) -> sprite (x right, y down, z to camera); masked blur
-        n = d["Normal"].astype(np.float32) * np.array([1.0, -1.0, 1.0], np.float32)
+        rot = np.array([cam_x, [-v for v in cam_y], [0.0, 0.0, 1.0]], np.float32)
+        n = d["Normal"].astype(np.float32) @ rot.T
         w = np.clip(a, 0.0, 1.0)
         nb = cv2.GaussianBlur(n * w[..., None], (0, 0), blur_px) if blur_px > 0 else n * w[..., None]
         nb /= np.maximum(np.linalg.norm(nb, axis=-1, keepdims=True), 1e-6)
@@ -143,6 +160,24 @@ class FitData:
         return fit_shading(*cols, light=light)
 
 
+def sprite_light(light_world: list[float], cam_x: list[float], cam_y: list[float]) -> np.ndarray:
+    """World light travel direction -> sprite space, towards the light."""
+    lw = -np.asarray(light_world, float)
+    return unit((lw @ np.asarray(cam_x), -(lw @ np.asarray(cam_y)), lw[2]))
+
+
+def forearm_t(shape: tuple[int, int], wrist: list[float], elbow: list[float]) -> np.ndarray:
+    """Position of every pixel along the forearm: 0 at the wrist, 1 at the elbow."""
+    h, w = shape
+    d = np.subtract(elbow, wrist)
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+    return ((xs - wrist[0]) * d[0] + (ys - wrist[1]) * d[1]) / float(d @ d)
+
+
+def _fade(alpha: np.ndarray, f: np.ndarray) -> np.ndarray:
+    return np.clip(np.rint(alpha.astype(np.float32) * f), 0, 255).astype(np.uint8)
+
+
 def pack_pose(
     raw: Path,
     out: Path,
@@ -151,17 +186,40 @@ def pack_pose(
     accessories: list[str],
     fits: dict[str, FitData],
     px_per_unit: float,
+    layered: bool = False,
 ) -> dict:
+    """One pose; `layered`: hand layer over the reach-level arms (faded along the forearm)."""
     beauty = _load(raw / f"{name}.beauty.png")
-    cut = int(math.floor(m["upper_arm_cut"][1]))
-    beauty = beauty[:cut]
-    x0, y0, x1, _ = _bbox(beauty[..., 3])
+    fade = np.ones(beauty.shape[:2], np.float32)
+    if layered:
+        t = forearm_t(beauty.shape[:2], m["wrist"], m["elbow"])
+        a0, a1 = FOREARM_FADE
+        fade = np.clip((a1 - t) / (a1 - a0), 0.0, 1.0)
+        solid = beauty[..., 3] > 128
+        band = solid & (np.abs(t - ARM_FROM) < 0.01)
+        arm_width = int(round(float(band.sum()) / (0.02 * math.dist(m["wrist"], m["elbow"]))))
+        beauty[..., 3] = _fade(beauty[..., 3], fade)
+        cut = beauty.shape[0]
+    else:
+        cut = int(math.floor(m["upper_arm_cut"][1]))
+    beauty, fade = beauty[:cut], fade[:cut]
+    x0, y0, x1, y1 = _bbox(beauty[..., 3])
     x0, y0, x1 = max(x0 - PAD, 0), max(y0 - PAD, 0), min(x1 + PAD, beauty.shape[1])
+    if layered:
+        cut = min(y1 + PAD, cut)
+        beauty = beauty[:cut]
+        fade = fade[:cut]
     hand = beauty[y0:, x0:x1].copy()
-    last = hand[-1, :, 3]
-    cols = np.nonzero(last > 128)[0]
-    if len(cols) < 10 or (np.diff(cols) > 1).any():
-        raise ValueError(f"{name}: the cut row is not a single arm cross-section")
+    if layered:
+        w_ex, e_ex = np.asarray(m["wrist"]), np.asarray(m["elbow"])
+        ex = w_ex + (e_ex - w_ex) * FOREARM_FADE[1] - (x0, y0)
+        exit_pt, exit_width = [round(float(ex[0]), 2), round(float(ex[1]), 2)], arm_width
+    else:
+        last = hand[-1, :, 3]
+        cols = np.nonzero(last > 128)[0]
+        if len(cols) < 10 or (np.diff(cols) > 1).any():
+            raise ValueError(f"{name}: the cut row is not a single arm cross-section")
+        exit_pt, exit_width = [round(float(cols.mean()), 2), float(hand.shape[0] - 1)], int(len(cols))
     Image.fromarray(hand).save(out / f"{name}.png", optimize=True)
     ys, xs = slice(y0, cut), slice(x0, x1)
     passes = Passes(raw / f"{name}.passes.npz")
@@ -191,7 +249,9 @@ def pack_pose(
 
     acc_info = {}
     for acc in accessories:
-        img = _load(raw / f"{name}.acc_{acc}.png")[:cut, x0:x1][y0:]
+        img = _load(raw / f"{name}.acc_{acc}.png")[:cut]
+        img[..., 3] = _fade(img[..., 3], fade)
+        img = img[:, x0:x1][y0:]
         b = _bbox(img[..., 3])
         if b is None:
             continue
@@ -209,7 +269,6 @@ def pack_pose(
             fits.setdefault(acc, FitData()).add(amaps, layer)
 
     h, w = hand.shape[:2]
-    exit_pt = [round(float(cols.mean()), 2), float(h - 1)]
     tipp = shift(m["fingertip"])
     ik, pk = shift(m["index_knuckle"]), shift(m["pinky_knuckle"])
     return {
@@ -219,7 +278,8 @@ def pack_pose(
         "thread_exit": shift(m["thread_exit"]),
         "wrist": shift(m["wrist"]),
         "arm_exit": exit_pt,
-        "arm_exit_width": int(len(cols)),
+        "arm_exit_width": exit_width,
+        **({"elbow": shift(m["elbow"])} if layered else {}),
         "arm_direction_deg": round(math.degrees(math.atan2(exit_pt[1] - tipp[1], exit_pt[0] - tipp[0])), 2),
         "hand_width_px": round(1.35 * math.dist(ik, pk), 2),
         "height_range_px": round(top, 1),
@@ -227,6 +287,45 @@ def pack_pose(
         "accessories": acc_info,
         "relight": relight,
     }
+
+
+def pack_arm(raw: Path, out: Path, name: str, m: dict, hand_ppu: float) -> tuple[dict, RelightMaps]:
+    """Reach level `name`: the arm from ARM_FROM along the forearm to the shoulder cut (bottom edge)."""
+    beauty = _load(raw / f"{name}.beauty.png")
+    t = forearm_t(beauty.shape[:2], m["wrist"], m["elbow"])
+    beauty[..., 3] = _fade(beauty[..., 3], np.clip((t - ARM_FROM) * 50.0 + 1.0, 0.0, 1.0))
+    cut = int(math.floor(m["arm_cut"][1]))
+    beauty = beauty[:cut]
+    x0, y0, x1, _ = _bbox(beauty[..., 3])
+    x0, y0, x1 = max(x0 - PAD, 0), max(y0 - PAD, 0), min(x1 + PAD, beauty.shape[1])
+    arm = beauty[y0:, x0:x1].copy()
+    cols = np.nonzero(arm[-1, :, 3] > 128)[0]
+    if len(cols) < 10 or (np.diff(cols) > 1).any():
+        raise ValueError(f"{name}: the cut row is not a single arm cross-section")
+    Image.fromarray(arm).save(out / f"{name}.png", optimize=True)
+    ppu = float(m["px_per_unit"])
+    passes = Passes(raw / f"{name}.passes.npz", NORMAL_BLUR_PX * ppu / hand_ppu, m["cam_x"], m["cam_y"])
+    z_ref = float(passes.z[:cut][passes.alpha[:cut] >= 0.99].min())
+    maps, top = relight_maps(passes, slice(y0, cut), slice(x0, x1), arm[..., 3], z_ref, ppu)
+    light = sprite_light(m["light_dir"], m["cam_x"], m["cam_y"])
+
+    def shift(p: list[float]) -> list[float]:
+        return [round(p[0] - x0, 2), round(p[1] - y0, 2)]
+
+    h, w = arm.shape[:2]
+    return {
+        "file": f"{name}.png",
+        "size": [w, h],
+        "bend_deg": m["bend_deg"],
+        "wrist": shift(m["wrist"]),
+        "elbow": shift(m["elbow"]),
+        "shoulder": shift(m["shoulder"]),
+        "arm_exit": [round(float(cols.mean()), 2), float(h - 1)],
+        "arm_exit_width": int(len(cols)),
+        "light_dir": [round(float(v), 5) for v in light],
+        "height_range_px": round(top, 1),
+        "relight": save_maps(out, name, maps),
+    }, maps
 
 
 def check_relight(out: Path, info: dict, light: tuple[float, float, float]) -> dict[str, float]:
@@ -251,6 +350,13 @@ def check_relight(out: Path, info: dict, light: tuple[float, float, float]) -> d
             errs[f"{name}/{mat}"] = float(
                 np.abs(relit[..., :3].astype(np.float32) - beauty[..., :3])[sel].mean()
             )
+    for name, arm in info.get("arms", {}).items():
+        rl = arm["relight"]
+        maps = RelightMaps(*(_load(out / rl[k]) for k in ("albedo", "normal", "surface")), rl["height_scale"])
+        beauty = _load(out / arm["file"])
+        relit = shade(maps, shading_from_json(sh["hand"]), tuple(arm["light_dir"]))
+        sel = beauty[..., 3] >= 250
+        errs[f"{name}/arm"] = float(np.abs(relit[..., :3].astype(np.float32) - beauty[..., :3])[sel].mean())
     return errs
 
 
@@ -261,14 +367,19 @@ def main() -> None:
     accessories = sorted({p.name.split(".acc_")[1][:-4] for p in raw.glob("*.acc_*.png")})
     fits: dict[str, FitData] = {}
     ppu = float(meta["px_per_unit"])
-    poses = {name: pack_pose(raw, out, name, m, accessories, fits, ppu) for name, m in meta["poses"].items()}
+    layered = bool(meta.get("arms"))
+    poses = {
+        name: pack_pose(raw, out, name, m, accessories, fits, ppu, layered)
+        for name, m in meta["poses"].items()
+    }
+    arms = {name: pack_arm(raw, out, name, m, ppu)[0] for name, m in sorted(meta.get("arms", {}).items())}
     # light direction: world travel direction (x right, y up) -> sprite space towards the light
     lw = next(iter(meta["poses"].values()))["light_dir"]
     light = tuple(float(v) for v in np.round(unit((-lw[0], lw[1], -lw[2])), 5))
     rng = np.random.default_rng(0)
     models = {mat: fd.fit(np.array(light), rng) for mat, fd in fits.items()}
     info = {
-        "version": 2,
+        "version": 3 if layered else 2,
         "name": out.name,
         "hand": "right",
         "source": "MakeHuman / MPFB2 (CC0), rendered by scripts/hands/blender_hand.py",
@@ -284,11 +395,15 @@ def main() -> None:
         },
         "poses": poses,
     }
+    if layered:
+        info["arms"] = arms
+        info["sequences"] = meta["sequences"]
     for mat, model in sorted(models.items()):
         print(f"shading {mat}: shininess {model.shininess:g}, fit error {model.fit_error:.2f}/255")
     (out / "hands.json").write_bytes((json.dumps(info, indent=1) + "\n").encode("utf-8"))
     total = sum(p.stat().st_size for p in out.glob("*.png"))
-    print(f"{len(poses)} poses, {len(list(out.glob('*.png')))} png, {total / 1e6:.1f} MB -> {out}")
+    n_png = len(list(out.glob("*.png")))
+    print(f"{len(poses)} poses, {len(arms)} arms, {n_png} png, {total / 1e6:.1f} MB -> {out}")
     for key, err in check_relight(out, info, light).items():
         print(f"relight check {key}: {err:.2f}/255")
 

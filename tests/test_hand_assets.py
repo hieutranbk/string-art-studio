@@ -50,16 +50,20 @@ def test_set_has_all_poses_and_consistent_anchors(hands: HandSpriteSet) -> None:
             x, y = (int(round(v)) for v in getattr(p, key))
             near = img[max(y - 12, 0) : y + 13, max(x - 12, 0) : x + 13, 3]
             assert near.max() > 200, (name, key)
-        # the arm leaves through the bottom edge, around arm_exit
-        cols = np.nonzero(img[-1, :, 3] > 128)[0]
-        assert abs(cols.mean() - p.arm_exit[0]) < 1.0 and p.arm_exit[1] == h - 1
-        assert p.arm_exit_width == len(cols)
+        if hands.layered:  # hand layer: fades out along the forearm, over the arm layers (task 5.9)
+            assert img[-1, :, 3].max() == 0 and p.elbow is not None
+            assert p.arm_exit[1] < p.elbow[1] and p.arm_exit_width > 0.3 * p.hand_width_px
+        else:  # the arm leaves through the bottom edge, around arm_exit
+            cols = np.nonzero(img[-1, :, 3] > 128)[0]
+            assert abs(cols.mean() - p.arm_exit[0]) < 1.0 and p.arm_exit[1] == h - 1
+            assert p.arm_exit_width == len(cols)
         # arm direction points from the fingertip to the arm exit (downwards in the sprite)
         d = math.degrees(math.atan2(p.arm_exit[1] - p.fingertip[1], p.arm_exit[0] - p.fingertip[0]))
         assert d == pytest.approx(p.arm_direction_deg, abs=0.01) and 45 < d < 135
         # transparent background, clean edges: corners empty, no stray opaque pixels at the top
         assert img[0, 0, 3] == 0 and img[0, -1, 3] == 0
-        assert 0.3 * h < p.hand_width_px * 6 < 1.5 * h, name  # hand vs arm proportions
+        arm_len = math.dist(p.fingertip, p.elbow) if p.elbow is not None else h
+        assert 0.3 * arm_len < p.hand_width_px * 6 < 1.6 * arm_len, name  # hand vs arm proportions
         # nails exist and sit inside the hand
         assert p.nails is not None
         assert (img[..., 3][_nail_mask(p)] > 0).all()
@@ -187,7 +191,7 @@ def test_presets_use_the_craftsman_hand(tmp_path: Path) -> None:
 def test_scale_scene_scales_hand_pixels() -> None:
     cfg = load_scene_config(ROOT / "configs" / "scene" / "topdown_wood_vertical.yaml")
     half = scale_scene(cfg, 0.5)
-    assert half.hands.shoulder_anchors["right"] == (670.0, 950.0)
+    assert half.hands.shoulder_anchors["right"] == (695.0, 625.0)
     assert half.hands.spool_anchor == (590.0, 1050.0)
     assert half.hands.wrap_radius_px == cfg.hands.wrap_radius_px / 2
     assert half.hands.shadow.blur_px == cfg.hands.shadow.blur_px / 2

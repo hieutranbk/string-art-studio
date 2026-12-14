@@ -82,7 +82,7 @@ Mỗi dây `p_i → p_{i+1}` (thời lượng `d` lấy từ timeline) gồm ba 
 |---|---|---|---|
 | 1. Giật căng | 0–15% | Từ đinh `p_i` vừa vòng xong, giật ngắn theo hướng dây mới để chỉ ôm sát đinh; tay vẫn thấp | `tug` → `pinch` |
 | 2. Kéo | 15–75% | Ngón cái + trỏ kẹp chỉ, tay **nhấc lên** khỏi mặt khung, kéo sợi chỉ căng băng qua mặt tranh tới **điểm tiếp cận** ngoài vành, cạnh `p_{i+1}` | `pinch` / `pinch_reach` |
-| 3. Vòng đinh | 75–100% | Tay **hạ thấp**, đi một cung 180–270° bên ngoài vòng đinh quanh `p_{i+1}`, vòng chỉ qua mặt ngoài đinh; hết pha này thì dây `p_i → p_{i+1}` được commit (đúng `line_end` của timeline) và bắt đầu rung (§3.2) | `wrap_a` → `wrap_b` |
+| 3. Vòng đinh | 75–100% | Tay **hạ thấp**, đi một cung 180–270° bên ngoài vòng đinh quanh `p_{i+1}`, vòng chỉ qua mặt ngoài đinh; hết pha này thì dây `p_i → p_{i+1}` được commit (đúng `line_end` của timeline) và bắt đầu rung (§3.2) | `wrap_a` → `wrap_b` (bộ v3: chuỗi `wrap_a`, `wrap_1`…`wrap_4`, `wrap_b`) |
 
 - Chiều vòng quanh đinh **cùng phía với `tangent_offset`** (§3.2): chỉ quấn mặt ngoài đinh, phía ngoài lòng chữ V, nên hình học dây và cử chỉ tay khớp nhau.
 - **Biến thiên kiểu người:** mỗi dây lệch tỉ lệ các pha ±10%, độ cong đường kéo random, nhiễu vị trí 1–2 px, xoay ±1,5°, "thở" scale ±0,5%; thỉnh thoảng (tuỳ chọn) dừng rất ngắn trước khi kéo. Tất cả seed theo `hands.seed`. Mốc commit vẫn do timeline quyết định.
@@ -132,8 +132,9 @@ Cài đặt mở đầu, kết thúc và tay thứ hai (task 3.7, `render/hand.p
 - **Cách sinh ra** (hướng dẫn cài ở docs/06 §9):
   1. `scripts/hands/blender_hand.py` chạy trong Blender: tạo người, chỉ giữ cánh tay phải, gắn rig `default` (có xương từng đốt ngón), úp bàn tay và uốn ngón theo từng tư thế. **Mọi tư thế dùng chung một cẳng tay** (`FOREARM_DIR`), chỉ cổ tay và ngón thay đổi, để renderer neo sprite theo cánh tay (§5.3). Ngón cái dùng IK để chạm đầu ngón trỏ. Render nhìn từ trên xuống, ánh sáng từ trên-trái, nền trong suốt.
   2. `scripts/hands/pack_hand_sprites.py` chạy trong venv: cắt ngang bắp tay ở mép dưới, cắt gọn ảnh và ghi `hands.json`.
+  3. (Task 5.9, bộ v3) Blender render thêm 5 **mức với tới** `arm_0`…`arm_4`: cả cánh tay tới vai, khuỷu gập 105° → 14° so với tay thẳng (IK; cẳng tay vẫn là `FOREARM_DIR`, roll cẳng tay khoá theo tư thế tham chiếu). Camera xoay để bắp tay đi ra ở mép dưới; nửa độ phân giải. Thêm các khung nội suy `wrap_1`…`wrap_4` (wrap_a → wrap_b, ngón trỏ móc thêm) và `tug_1`, `tug_2` (pinch → tug). Packer cắt lớp bàn tay ở giữa cẳng tay: alpha mờ dần từ 0,35 tới 0,5 của đoạn cổ tay → khuỷu (`FOREARM_FADE`); lớp cánh tay bắt đầu từ 0,30 (`ARM_FROM`), nằm dưới phần đục của lớp bàn tay.
 
-Tư thế (6 sprite, cùng một bàn tay, cùng ánh sáng):
+Tư thế (6 sprite chính, cùng một bàn tay, cùng ánh sáng; bộ v3 thêm 6 khung nội suy cho pha vòng và pha giật):
 
 | `pose` | Dùng khi |
 |---|---|
@@ -152,6 +153,7 @@ Mỗi tư thế gồm các file:
 | `<pose>.nails.png` | Mask móng: R = bóng sáng của lớp sơn bóng trắng, G = vùng đầu móng (French tip), B = số thứ tự ngón × 51 (ngón cái 51 … ngón út 255), A = độ phủ. Dùng để tô sơn lúc chạy, giữ nguyên bóng sáng 3D |
 | `<pose>.<phụ kiện>.png` | `silver_chain`, `gold_bangle`, `pearl_beads`, `red_string`, `ring`. Render với bàn tay che đúng chỗ (holdout), cắt gọn, đặt theo `offset` |
 | `<lớp>.albedo.png`, `.normal.png`, `.surface.png` | (bộ v2, task 5.7) map để relight cho tư thế và từng lớp phụ kiện: albedo + độ phủ; normal + độ cao; √spec + AO. Định dạng và mô hình shading ở `render/relight.py`, docs/09 §B.4 |
+| `arm_<k>.png` (+ map relight) | (bộ v3, task 5.9) mức với tới k: cánh tay từ giữa cẳng tay tới chỗ cắt gần vai, đi ra ở mép dưới. Ở bộ v3, `<pose>.png` chỉ còn bàn tay và nửa cẳng tay phía cổ tay, mờ dần dọc cẳng tay |
 
 Chỉ có bộ tay phải; tay trái là ảnh lật gương, các điểm neo cũng lật theo (`HandSpriteSet.left()`). `hands.json` mô tả bộ tay (toạ độ pixel của sprite, x sang phải, y xuống dưới):
 ```json
@@ -165,6 +167,14 @@ Chỉ có bộ tay phải; tay trái là ảnh lật gương, các điểm neo c
     "accessories": { "ring": { "file": "pinch.ring.png", "offset": [x, y] } } } } }
 ```
 Bộ v2 (task 5.7) thêm `"version": 2`, `"relightable": true`, `"shading": {"light_dir", "normal_blur_px", "hand", "accessories"}` (hệ số đã fit), và `"relight": {"albedo", "normal", "surface", "height_scale"}` ở mỗi tư thế và mỗi lớp phụ kiện. Loader vẫn đọc bộ v1.
+
+Bộ v3 (task 5.9) thêm:
+- `"version": 3`;
+- `"elbow"` ở mỗi tư thế, có thể nằm ngoài ảnh; cùng `wrist` dùng để căn lớp bàn tay lên lớp cánh tay;
+- `"arms": {"arm_0": {"file", "size", "bend_deg", "wrist", "elbow", "shoulder", "arm_exit", "arm_exit_width", "light_dir", "height_range_px", "relight"}}`, trong đó `light_dir` là hướng sáng lúc render trong hệ toạ độ của chính sprite cánh tay (camera đã xoay), còn `shoulder` là khớp vai, nằm dưới chỗ cắt;
+- `"sequences": {"wrap": [...], "tug": [...]}`.
+
+Bộ v1/v2 không có `sequences`, nên mặc định là `wrap = [wrap_a, wrap_b]`, `tug = [tug]`.
 - `fingertip`: điểm kẹp chỉ (trung điểm đầu ngón cái và đầu ngón trỏ), nơi dây căng gắn vào.
 - `thread_exit`: kẽ giữa ngón cái và ngón trỏ, nơi đoạn chỉ tự do rời bàn tay về phía cuộn.
 - `arm_exit`: tâm mặt cắt bắp tay ở mép dưới.
@@ -188,6 +198,13 @@ Muốn thêm kiểu tay hoặc phụ kiện thì sửa `MACRO`, `HAND_TARGETS`, 
 ### 5.3 Đặt tay trong khung hình
 - **Tay thuận cố định** (`handedness: right | left`) vươn tới mọi đinh, như người thợ thật. Tuỳ chọn `switch_hands: true` thì đổi tay theo nửa khung của đinh đích, có vùng trễ `switch_hysteresis_deg` và chỉ đổi lúc đang ở pha vòng đinh, khi tay thấp.
 - **Neo vai** ngoài frame (`shoulder_anchors`). Sprite xoay quanh `fingertip` sao cho hướng cẳng tay trỏ về vai. Góc xoay đi qua bộ lọc và giới hạn tốc độ góc (`max_turn_deg_s`, mặc định 240°/s), nên không bao giờ lật hay nhảy góc.
+- **Bộ v3 (task 5.9), cánh tay thật:** lớp cánh tay (mức với tới) vẽ dưới lớp bàn tay.
+  - **Chọn mức với tới:** lấy mức ngắn nhất mà khớp vai của nó (tính theo đầu ngón của tư thế `rest`) vẫn tới được điểm vai. Không mức nào đủ dài thì lấy mức dài nhất. Có vùng trễ: chỉ đổi xuống mức ngắn hơn khi mức đó dư ≥ 4% (`ARM_DOWN_MARGIN`). Đổi mức thì crossfade 0,1 s (`ARM_CROSSFADE_S`).
+  - **Góc xoay:** đặt sao cho đường đầu ngón → khớp vai của mức đang dùng trỏ đúng về vai. Bộ lọc góc lọc trực tiếp góc sprite, nên khi đổi mức tay vẫn xoay trong giới hạn tốc độ.
+  - **Căn hai lớp:** lớp cánh tay khớp lớp bàn tay qua phép đồng dạng hai điểm (cổ tay, khuỷu) và dựng trên tư thế tham chiếu, nên không xê dịch khi đổi tư thế bàn tay.
+  - **Kéo dài:** chỉ đầu bắp tay của lớp cánh tay còn kéo dài bằng `BORDER_REPLICATE`; lớp bàn tay dùng biên trong suốt.
+  - **Vai lùi:** khi đầu ngón tới gần vai hơn mức với tới ngắn nhất (đo theo hướng tâm khung → vai), vai lùi ra xa đúng phần chênh (`HandRig.shoulder`), như người ngả ra sau. Nhờ vậy lúc rút tay ra khỏi khung, cánh tay không quay ngược vào khung.
+  - **Điều kiện với vai:** cánh tay thẳng chỉ dài khoảng 8 lần bề ngang bàn tay. Muốn không thấy phần kéo dài thì điểm vai phải nằm ngoài khung, đồng thời cách đinh xa nhất không quá tầm với đó. Hai preset `topdown_wood_vertical` và `horizontal_wood` đã dời vai cho đạt điều kiện này (task 5.9).
 - Xa vai thì dùng `pinch_reach` và scale 1,0–1,05; gần vai dùng `pinch` và scale 0,95–1,0. Đổi sprite qua crossfade 2–3 frame.
 - **Độ cao tay `h ∈ [0, 1]`** (0 = sát mặt khung khi vòng đinh, 1 = nhấc cao khi kéo; dạng `sin` theo pha). Độ cao ảnh hưởng tới:
   - scale: thêm `+4%·h`;
@@ -226,6 +243,7 @@ Cài đặt (task 3.3, `render/hand.py`):
   - Trước dây đầu: tư thế `rest`, cạnh đinh đầu tiên.
   - Sau dây cuối: tư thế `rest` tại điểm kết thúc cung vòng cuối (thắt nút và rút tay ở task 3.7).
   - Tư thế theo pha: `tug` → `pinch`/`pinch_reach` (mức vươn của đinh đích > 0,65) → `wrap_a` (nửa đầu cung) → `wrap_b`. Crossfade 0,05 s; dài hơn thì thấy hai bàn tay chồng nhau.
+  - Bộ v3 (task 5.9, `HandMotion(sequences=…)`): pha vòng đi lần lượt qua chuỗi `wrap`, mỗi khung chiếm một phần bằng nhau của pha. Pha giật đi theo độ kéo `sin²` của `LineGesture.position`: cổ tay ngả dần tới khung cuối (`tug`) ở đỉnh rồi trả về `pinch`. Mỗi lần đổi khung đều crossfade 0,05 s từ khung trước.
   - Biến thiên (seed `hands.seed`): tỉ lệ pha ±10% (chuẩn hoá lại để tổng bằng 1), phình đường kéo, bán kính vòng. Rung tay là tổng 3 sin 0,7/1,3/2,1 Hz: vị trí ±1,5 px, xoay ±1,5°, scale ±0,5%; còn 40% trong pha vòng.
   - Gesture được cache theo thứ tự dây, giữ tối đa 64 dây trong bộ nhớ.
 - **`HandAnimator(cfg, geometry, frame_size, sequence, line_start, line_end)`:** gom `HandMotion` và `HandRig`. `place(t)` trả về trạng thái và vị trí đặt tay; `draw(frame, t)` vẽ, có crossfade. Chỉ cho đổi tay trong pha vòng.
@@ -337,7 +355,7 @@ hands:
   handedness: right            # right | left
   switch_hands: false          # true: change hand by board half (hysteresis)
   switch_hysteresis_deg: 20
-  shoulder_anchors: { left: [-260, 1900], right: [1340, 1900] }
+  shoulder_anchors: { left: [-260, 1900], right: [1340, 1900] }  # v3 sprites: keep within arm reach (§5.3)
   scale: 0.15                  # hand width / board diameter
   relight: true                # v2 sprites: relight for the scene light (opposite shadow.offset), task 5.8
   max_turn_deg_s: 240

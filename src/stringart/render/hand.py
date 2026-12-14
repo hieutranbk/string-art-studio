@@ -17,6 +17,13 @@ has albedo / normal / surface maps and `shading` holds the fitted coefficients
 (`stringart.render.relight`); version 1 sets (no maps) still load. The upper arm leaves the sprite
 through its bottom edge (`arm_exit`), so the arm is lengthened by repeating the last row
 (cv2 BORDER_REPLICATE) so it always reaches the frame edge.
+
+Version 3 sets (task 5.9) are layered: the poses hold only the hand and the wrist half of the
+forearm (faded out along it) and `arms` holds reach levels, the whole arm up to the shoulder rendered
+with the elbow bent by different amounts (Blender IK, one shared forearm). The rig picks the level
+whose shoulder reaches the configured shoulder anchor and draws the hand over it, aligned on the
+wrist and elbow; only the level's upper arm end is still extended by BORDER_REPLICATE. `sequences`
+lists finger frames that the motion steps through by phase progress (wrap, tug).
 """
 
 from __future__ import annotations
@@ -28,6 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -51,6 +59,8 @@ from stringart.render.relight import (
 from stringart.render.scene import SceneGeometry
 
 REQUIRED_POSES = ("pinch", "pinch_reach", "wrap_a", "wrap_b", "tug", "rest")
+# finger frames per phase when the set has no `sequences` (v1 / v2): the old two-pose wrap
+DEFAULT_SEQUENCES: dict[str, tuple[str, ...]] = {"wrap": ("wrap_a", "wrap_b"), "tug": ("tug",)}
 
 # polish colours (sRGB hex); "pastel" is per finger, thumb .. little finger
 NAIL_COLORS: dict[str, tuple[str, ...]] = {
@@ -121,13 +131,28 @@ class _PoseMeta(_Meta):
     arm_direction_deg: float
     hand_width_px: float = Field(gt=0)
     height_range_px: float | None = None
+    elbow: tuple[float, float] | None = None  # v3: aligns the hand layer on the arm layers
     nails: _Layer | None = None
     accessories: dict[str, _Layer] = Field(default_factory=dict)
     relight: _RelightMeta | None = None
 
 
+class _ArmMeta(_Meta):
+    file: str
+    size: tuple[int, int]
+    bend_deg: float
+    wrist: tuple[float, float]
+    elbow: tuple[float, float]
+    shoulder: tuple[float, float]
+    arm_exit: tuple[float, float]
+    arm_exit_width: int = Field(gt=0)
+    light_dir: tuple[float, float, float]
+    height_range_px: float | None = None
+    relight: _RelightMeta | None = None
+
+
 class _SetMeta(_Meta):
-    version: int = Field(default=1, ge=1, le=2)
+    version: int = Field(default=1, ge=1, le=3)
     name: str
     hand: str
     source: str
@@ -137,6 +162,8 @@ class _SetMeta(_Meta):
     relightable: bool = False
     shading: _ShadingSetMeta | None = None
     poses: dict[str, _PoseMeta]
+    arms: dict[str, _ArmMeta] = Field(default_factory=dict)
+    sequences: dict[Literal["wrap", "tug"], list[str]] = Field(default_factory=dict)
 
 
 @dataclass
@@ -157,6 +184,7 @@ class HandPose:
     accessories: dict[str, tuple[np.ndarray, tuple[int, int]]] = field(default_factory=dict)
     relight: RelightMaps | None = None  # v2 sets: maps of the main image
     accessory_relight: dict[str, RelightMaps] = field(default_factory=dict)  # same grid as the layer
+    elbow: tuple[float, float] | None = None  # v3 (layered): elbow joint, usually outside the image
 
     @property
     def size(self) -> tuple[int, int]:
@@ -189,6 +217,43 @@ class HandPose:
             accessories={k: flip_layer(a, o) for k, (a, o) in self.accessories.items()},
             relight=None if self.relight is None else self.relight.mirrored(),
             accessory_relight={k: m.mirrored() for k, m in self.accessory_relight.items()},
+            elbow=None if self.elbow is None else fx(self.elbow),
+        )
+
+
+@dataclass
+class HandArm:
+    """One reach level of a layered (v3) set: the arm from mid forearm to the shoulder cut, leaving
+    through the bottom edge. Anchors in its own pixels; `light_dir` is the render light in them."""
+
+    name: str
+    image: np.ndarray  # straight uint8 RGBA
+    bend_deg: float
+    wrist: tuple[float, float]
+    elbow: tuple[float, float]
+    shoulder: tuple[float, float]
+    arm_exit: tuple[float, float]
+    light_dir: tuple[float, float, float]
+    relight: RelightMaps | None = None
+
+    def mirrored(self) -> HandArm:
+        """Left arm: flip horizontally."""
+        w = self.image.shape[1]
+
+        def fx(p: tuple[float, float]) -> tuple[float, float]:
+            return (w - 1 - p[0], p[1])
+
+        lx, ly, lz = self.light_dir
+        return HandArm(
+            self.name,
+            self.image[:, ::-1].copy(),
+            self.bend_deg,
+            fx(self.wrist),
+            fx(self.elbow),
+            fx(self.shoulder),
+            fx(self.arm_exit),
+            (-lx, ly, lz),
+            None if self.relight is None else self.relight.mirrored(),
         )
 
 
@@ -237,12 +302,16 @@ class HandSpriteSet:
         accessories: list[str],
         license: str,
         shading: SetShading | None = None,
+        arms: dict[str, HandArm] | None = None,
+        sequences: dict[str, tuple[str, ...]] | None = None,
     ) -> None:
         self.name = name
         self.poses = poses
         self.accessories = accessories
         self.license = license
         self.shading = shading
+        self.arms = arms or {}  # v3: reach levels (task 5.9)
+        self.sequences = {**DEFAULT_SEQUENCES, **(sequences or {})}
         # task 5.8: packed relight data per (side, pose, style, size), filled by HandRig
         self.relight_cache: dict[tuple, PackedRelight] = {}
 
@@ -250,6 +319,11 @@ class HandSpriteSet:
     def relightable(self) -> bool:
         """True for v2 sets with relighting maps on every pose."""
         return self.shading is not None
+
+    @property
+    def layered(self) -> bool:
+        """True for v3 sets: hand layers drawn over reach-level arm layers."""
+        return bool(self.arms)
 
     @classmethod
     def load(cls, directory: Path) -> HandSpriteSet:
@@ -279,6 +353,11 @@ class HandSpriteSet:
                 )
             except ValueError as e:
                 raise HandAssetError(f"{meta_path}: {e}") from e
+        layered = bool(meta.arms)
+        for seq, names in meta.sequences.items():
+            unknown = [n for n in names if n not in meta.poses]
+            if not names or unknown:
+                raise HandAssetError(f"{meta_path}: sequence {seq!r} has unknown or no poses {unknown}")
         poses = {}
         for name, pm in meta.poses.items():
             img = _read_png(directory / pm.file)
@@ -288,7 +367,9 @@ class HandSpriteSet:
             for key in ("fingertip", "thread_exit", "wrist", "arm_exit"):
                 if not _inside(getattr(pm, key), w, h):
                     raise HandAssetError(f"{name}: {key} {getattr(pm, key)} outside the {w}x{h} sprite")
-            if img[-1, :, 3].max() < 128:
+            if layered and pm.elbow is None:
+                raise HandAssetError(f"{name}: a layered set needs the elbow of every pose")
+            if not layered and img[-1, :, 3].max() < 128:
                 raise HandAssetError(f"{name}: the arm must leave the sprite through the bottom edge")
             nails, noff = None, (0, 0)
             if pm.nails is not None:
@@ -321,8 +402,37 @@ class HandSpriteSet:
                 accessories=accs,
                 relight=relight,
                 accessory_relight=acc_relight,
+                elbow=None if pm.elbow is None else tuple(pm.elbow),
             )
-        return cls(meta.name, poses, list(meta.accessories), meta.license, shading)
+        arms = {}
+        for name, am in meta.arms.items():
+            img = _read_png(directory / am.file)
+            h, w = img.shape[:2]
+            if (w, h) != tuple(am.size):
+                raise HandAssetError(f"{name}: image is {w}x{h}, hands.json says {am.size}")
+            for key in ("elbow", "arm_exit"):  # the wrist lies under the hand layer, outside
+                if not _inside(getattr(am, key), w, h):
+                    raise HandAssetError(f"{name}: {key} {getattr(am, key)} outside the {w}x{h} sprite")
+            if img[-1, :, 3].max() < 128:
+                raise HandAssetError(f"{name}: the arm must leave the sprite through the bottom edge")
+            relight = None
+            if shading is not None:
+                if am.relight is None:
+                    raise HandAssetError(f"{meta_path}: relightable set with arm {name} missing its maps")
+                relight = _read_relight(directory, am.relight, (w, h), name)
+            arms[name] = HandArm(
+                name,
+                img,
+                am.bend_deg,
+                tuple(am.wrist),
+                tuple(am.elbow),
+                tuple(am.shoulder),
+                tuple(am.arm_exit),
+                tuple(am.light_dir),
+                relight,
+            )
+        sequences = {k: tuple(v) for k, v in meta.sequences.items()}
+        return cls(meta.name, poses, list(meta.accessories), meta.license, shading, arms, sequences)
 
     def left(self) -> HandSpriteSet:
         """The same set mirrored into a left hand."""
@@ -332,6 +442,8 @@ class HandSpriteSet:
             self.accessories,
             self.license,
             None if self.shading is None else self.shading.mirrored(),
+            {k: a.mirrored() for k, a in self.arms.items()},
+            self.sequences,
         )
 
     def styled(self, style: HandStyleConfig) -> dict[str, np.ndarray]:
@@ -426,6 +538,16 @@ def relight_layer(
     return RelightLayer(k_sun, k_half, normal, shin, styled[..., 3].astype(np.float32) / 255.0)
 
 
+def arm_relight_layer(arm: HandArm, shading: SetShading) -> RelightLayer:
+    """Full-resolution light coefficients of an arm layer (skin: the hand's shading model)."""
+    if arm.relight is None:
+        raise HandAssetError(f"arm {arm.name} has no relight maps")
+    k_sun, k_half = light_coefficients(arm.relight, shading.hand)
+    normal = arm.relight.normals()
+    shin = np.full(normal.shape[:2], shading.hand.shininess, np.float32)
+    return RelightLayer(k_sun, k_half, normal, shin, arm.image[..., 3].astype(np.float32) / 255.0)
+
+
 def apply_nails(
     image: np.ndarray, nails: np.ndarray, offset: tuple[int, int], style: HandStyleConfig
 ) -> None:
@@ -500,6 +622,8 @@ LIFT_SCALE = 0.04  # +4% * h
 REACH_POSE_ON = 0.70  # normalized reach above which the carry pose becomes pinch_reach ...
 REACH_POSE_OFF = 0.60  # ... and below which it returns to pinch (hysteresis)
 ANGLE_SMOOTH_S = 0.05  # first-order smoothing of the arm angle before the rate limit
+ARM_CROSSFADE_S = 0.1  # layered sets: cross-fade between reach levels
+ARM_DOWN_MARGIN = 1.04  # a shorter reach level is taken once it reaches 4% past the shoulder
 
 
 def wrap_deg(a: float) -> float:
@@ -566,6 +690,19 @@ class PreparedSprite:
     arm_direction_deg: float
     scale: float  # frame px per prepared px at zoom 1 (1 / detail)
     relight: PackedRelight | None = None  # task 5.8: per-frame relighting data (None: baked light)
+    elbow: tuple[float, float] | None = None  # layered sets: aligns the arm layers
+
+
+@dataclass(frozen=True)
+class PreparedArm:
+    """A reach level pre-scaled like the hand sprites (premultiplied uint8 RGBA), anchors scaled."""
+
+    image: np.ndarray
+    wrist: tuple[float, float]
+    elbow: tuple[float, float]
+    shoulder: tuple[float, float]
+    arm_exit: tuple[float, float]
+    relight: PackedRelight | None = None
 
 
 @dataclass(frozen=True)
@@ -581,6 +718,9 @@ class HandPlacement:
     thread_exit: tuple[float, float]  # frame px
     heading_deg: float = 0.0  # filtered direction fingertip -> shoulder (image coordinates)
     anchor: tuple[float, float] = (0.0, 0.0)  # frame position of the arm exit (shared by all poses)
+    arm: str | None = None  # layered sets: reach level drawn under the hand
+    arm_from: str | None = None  # reach level being faded out
+    arm_blend: float = 1.0  # weight of `arm` (1 - arm_blend for arm_from)
 
 
 def placement_matrix(
@@ -592,6 +732,17 @@ def placement_matrix(
     lin = np.array([[c, -s], [s, c]])
     off = np.asarray(dst, float) - lin @ np.asarray(src, float)
     return np.hstack([lin, off[:, None]])
+
+
+def similarity(
+    a0: tuple[float, float], a1: tuple[float, float], b0: tuple[float, float], b1: tuple[float, float]
+) -> np.ndarray:
+    """2x3 rotation + uniform scale + translation taking a0 -> b0 and a1 -> b1."""
+    va, vb = np.subtract(a1, a0), np.subtract(b1, b0)
+    k = float(np.hypot(*vb) / max(np.hypot(*va), 1e-12))
+    r = float(np.arctan2(vb[1], vb[0]) - np.arctan2(va[1], va[0]))
+    lin = np.array([[np.cos(r), -np.sin(r)], [np.sin(r), np.cos(r)]]) * k
+    return np.hstack([lin, (np.asarray(b0, float) - lin @ np.asarray(a0, float))[:, None]])
 
 
 def apply_affine(m: np.ndarray, p: tuple[float, float]) -> tuple[float, float]:
@@ -616,6 +767,25 @@ def _over_into(dst: np.ndarray, src: np.ndarray, opacity: float) -> None:
                 if v > 255.0:
                     v = 255.0
                 dst[y, x, c] = np.uint8(v + 0.5)
+
+
+@njit(cache=True, parallel=True)
+def _under_into(top: np.ndarray, below: np.ndarray) -> None:
+    """top (premultiplied uint8 RGBA) <- top over `below` (premultiplied), in place."""
+    h, w = top.shape[0], top.shape[1]
+    for y in prange(h):
+        for x in range(w):
+            b = below[y, x, 3]
+            if b == 0:
+                continue
+            k = 1.0 - top[y, x, 3] / 255.0
+            if k <= 0.0:
+                continue
+            for c in range(4):
+                v = top[y, x, c] + below[y, x, c] * k
+                if v > 255.0:
+                    v = 255.0
+                top[y, x, c] = np.uint8(v + 0.5)
 
 
 @njit(cache=True, parallel=True)
@@ -674,6 +844,12 @@ class HandRig:
         self.selector = HandSelector(cfg, geometry)
         self._filters = {s: AngleFilter(cfg.max_turn_deg_s) for s in ("left", "right")}
         self._reaching = {"left": False, "right": False}
+        # task 5.9, layered sets: reach level per side (current, fading out, switch time)
+        self.layered = self.sprites.layered
+        self._arm_state: dict[str, tuple[str | None, str | None, float]] = {}
+        self._arms_prepared: dict[tuple[str, str, int], PreparedArm] = {}
+        self._arm_maps: dict[tuple[str, str, str, int], np.ndarray] = {}
+        self._arm_geoms: dict[tuple[str, str], tuple[float, float]] = {}
         self._sets: dict[str, HandSpriteSet] = {"right": self.sprites}
         self._styled: dict[str, dict[str, np.ndarray]] = {}
         self._prepared: dict[tuple[str, str, int], PreparedSprite] = {}
@@ -693,8 +869,7 @@ class HandRig:
         Placements are always expressed in level-0 sprite pixels."""
         key = (side, pose, level)
         if key not in self._prepared:
-            if side not in self._sets:
-                self._sets[side] = self.sprites.left() if side == "left" else self.sprites
+            self._set(side)
             if side not in self._styled:
                 self._styled[side] = self._sets[side].styled(self.cfg.style)
             src = self._styled[side][pose]
@@ -708,7 +883,8 @@ class HandRig:
             def sc(p: tuple[float, float]) -> tuple[float, float]:
                 return ((p[0] + 0.5) * kx - 0.5, (p[1] + 0.5) * ky - 0.5)
 
-            tip, ex = sc(meta.fingertip), (sc(meta.arm_exit)[0], nh - 1.0)
+            tip = sc(meta.fingertip)
+            ex = sc(meta.arm_exit) if self.layered else (sc(meta.arm_exit)[0], nh - 1.0)
             img.setflags(write=False)
             relight = None
             shading = self._sets[side].shading
@@ -729,15 +905,108 @@ class HandRig:
                 arm_direction_deg=float(np.degrees(np.arctan2(ex[1] - tip[1], ex[0] - tip[0]))),
                 scale=1.0,
                 relight=relight,
+                elbow=None if meta.elbow is None else sc(meta.elbow),
             )
         return self._prepared[key]
+
+    def _set(self, side: str) -> HandSpriteSet:
+        if side not in self._sets:
+            self._sets[side] = self.sprites.left() if side == "left" else self.sprites
+        return self._sets[side]
+
+    def arm_sprite(self, side: str, name: str, level: int = 0) -> PreparedArm:
+        """Reach level `name` scaled like the hand sprites of `level` (cached); relit like them."""
+        key = (side, name, level)
+        if key not in self._arms_prepared:
+            hs = self._set(side)
+            arm, ref = hs.arms[name], hs.poses[REF_POSE]
+            if ref.elbow is None:
+                raise HandAssetError(f"pose {REF_POSE} has no elbow anchor")
+            ratio = float(
+                np.hypot(*np.subtract(ref.elbow, ref.wrist)) / np.hypot(*np.subtract(arm.elbow, arm.wrist))
+            )
+            k = self.base_scale * ratio * (self.detail if level else 1.0)
+            src = np.clip(np.rint(to_premultiplied(arm.image) * 255.0), 0, 255).astype(np.uint8)
+            nw, nh = max(1, int(round(src.shape[1] * k))), max(1, int(round(src.shape[0] * k)))
+            img = cv2.resize(src, (nw, nh), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR)
+            kx, ky = nw / src.shape[1], nh / src.shape[0]
+
+            def sc(p: tuple[float, float]) -> tuple[float, float]:
+                return ((p[0] + 0.5) * kx - 0.5, (p[1] + 0.5) * ky - 0.5)
+
+            img.setflags(write=False)
+            relight = None
+            if self.light_world is not None and hs.shading is not None and arm.relight is not None:
+                ck = (side, "arm", name, nw, nh)
+                relight = self.sprites.relight_cache.get(ck)
+                if relight is None:
+                    full = arm_relight_layer(arm, hs.shading)
+                    relight = PackedRelight.build(resize_layer(full, (nw, nh)), img, arm.light_dir)
+                    self.sprites.relight_cache[ck] = relight
+            self._arms_prepared[key] = PreparedArm(
+                img, sc(arm.wrist), sc(arm.elbow), sc(arm.shoulder), (sc(arm.arm_exit)[0], nh - 1.0), relight
+            )
+        return self._arms_prepared[key]
+
+    def arm_to_hand(self, side: str, pose: str, name: str, level: int = 0) -> np.ndarray:
+        """2x3 affine: reach level `name` (level px) -> level-0 px of the hand sprite `pose`, aligned
+        on the wrist and the elbow (the forearm both renders share)."""
+        key = (side, pose, name, level)
+        m = self._arm_maps.get(key)
+        if m is None:
+            hand, arm = self.sprite(side, pose), self.arm_sprite(side, name, level)
+            if hand.elbow is None:
+                raise HandAssetError(f"pose {pose} has no elbow anchor")
+            m = similarity(arm.wrist, arm.elbow, hand.wrist, hand.elbow)
+            self._arm_maps[key] = m
+        return m
+
+    def arm_geometry(self, side: str, name: str) -> tuple[float, float]:
+        """(length, direction in degrees) from the reference pose's fingertip to the shoulder of reach
+        level `name`, in level-0 sprite px."""
+        key = (side, name)
+        if key not in self._arm_geoms:
+            ref = self.sprite(side, REF_POSE)
+            sh = apply_affine(self.arm_to_hand(side, REF_POSE, name), self.arm_sprite(side, name).shoulder)
+            v = np.subtract(sh, ref.fingertip)
+            self._arm_geoms[key] = (float(np.hypot(*v)), float(np.degrees(np.arctan2(v[1], v[0]))))
+        return self._arm_geoms[key]
+
+    def _choose_arm(self, side: str, need: float, t: float) -> tuple[str, str | None, float]:
+        """Reach level for a fingertip `need` level-0 px from the shoulder: the shortest one that
+        reaches it (else the longest), with hysteresis; cross-fades over ARM_CROSSFADE_S."""
+        reach = {a: self.arm_geometry(side, a)[0] for a in self._set(side).arms}
+        order = sorted(reach, key=lambda a: reach[a])
+        fits = [a for a in order if reach[a] >= need]
+        best = fits[0] if fits else order[-1]
+        cur, prev, t0 = self._arm_state.get(side, (None, None, 0.0))
+        if cur is None:
+            cur, prev = best, None
+        elif best != cur and (reach[best] > reach[cur] or reach[best] >= need * ARM_DOWN_MARGIN):
+            prev, cur, t0 = cur, best, t
+        blend = 1.0 if prev is None else float(np.clip((t - t0) / ARM_CROSSFADE_S, 0.0, 1.0))
+        if blend >= 1.0:
+            prev = None
+        self._arm_state[side] = (cur, prev, t0)
+        return cur, prev, blend
+
+    def arm_world(self, placement: HandPlacement, name: str, level: int = 0) -> np.ndarray:
+        """2x3 affine: reach level `name` (level px) -> frame px. Built on the reference pose, which
+        shares the placement's arm anchor, rotation and size, so the arm stays put when the hand
+        pose changes."""
+        ref = self.sprite(placement.side, REF_POSE)
+        m = placement_matrix(ref.arm_exit, placement.anchor, placement.angle_deg, placement.scale * ref.scale)
+        return compose_affine(m, self.arm_to_hand(placement.side, REF_POSE, name, level))
 
     def light_in_sprite(self, placement: HandPlacement) -> tuple[float, float, float] | None:
         """Scene light turned into the sprite's own frame (towards the light), azimuth rounded to
         `LIGHT_STEP_DEG`; None without relighting."""
+        return self._light_for(placement.matrix)
+
+    def _light_for(self, m: np.ndarray) -> tuple[float, float, float] | None:
+        """Scene light in the frame of a sprite drawn with the 2x3 sprite -> world affine `m`."""
         if self.light_world is None:
             return None
-        m = placement.matrix
         phi = np.arctan2(m[1, 0], m[0, 0])  # sprite -> world rotation (y down)
         lx, ly, lz = self.light_world
         c, s = np.cos(phi), np.sin(phi)
@@ -749,22 +1018,51 @@ class HandRig:
     def sprite_image(self, placement: HandPlacement, level: int = 0) -> np.ndarray:
         """The prepared sprite of `placement`, relit for the scene light when available (cached)."""
         spr = self.sprite(placement.side, placement.pose, level)
-        light = self.light_in_sprite(placement)
-        if spr.relight is None or light is None:
-            return spr.image
+        return self._lit_image(
+            spr.image, spr.relight, placement.matrix, (placement.side, placement.pose, level)
+        )
+
+    def arm_image(self, placement: HandPlacement, name: str, level: int = 0) -> np.ndarray:
+        """Reach level `name` of `placement`, relit for the scene light when available (cached)."""
+        spr = self.arm_sprite(placement.side, name, level)
+        m = self.arm_world(placement, name)
+        return self._lit_image(spr.image, spr.relight, m, (placement.side, f"arm:{name}", level))
+
+    def _lit_image(
+        self, image: np.ndarray, relight: PackedRelight | None, m: np.ndarray, key: tuple
+    ) -> np.ndarray:
+        light = self._light_for(m)
+        if relight is None or light is None:
+            return image
         az = int(round(np.degrees(np.arctan2(light[1], light[0]))))
-        key = (placement.side, placement.pose, level, az)
-        img = self._lit.get(key)
+        k = (*key, az)
+        img = self._lit.get(k)
         if img is None:
-            img = spr.relight.render(light)
-            self._lit[key] = img
+            img = relight.render(light)
+            self._lit[k] = img
             if len(self._lit) > LIT_CACHE:
                 self._lit.popitem(last=False)
         else:
-            self._lit.move_to_end(key)
+            self._lit.move_to_end(k)
         return img
 
     # ------------------------------------------------------------ placement
+
+    def shoulder(self, side: str, xy: tuple[float, float], scale: float = 1.0) -> tuple[float, float]:
+        """Shoulder for a fingertip at xy. Layered sets have a real arm length: when the fingertip
+        comes closer to the anchor than the most bent reach level (measured along the board centre ->
+        anchor direction), the shoulder moves back by the difference, as a person leans back; so a
+        hand leaving the frame past its shoulder anchor keeps its arm pointing away from the board."""
+        sx, sy = self.cfg.shoulder_anchors[side]
+        if not self.layered:
+            return float(sx), float(sy)
+        v = np.array([sx, sy], float) - np.asarray(self.geometry.center, float)
+        v /= max(float(np.hypot(*v)), 1e-12)
+        shortest = min(self.arm_geometry(side, a)[0] for a in self._set(side).arms)
+        dmin = shortest * scale * self.sprite(side, REF_POSE).scale
+        along = float((np.array([sx, sy]) - np.asarray(xy, float)) @ v)
+        push = max(dmin - along, 0.0)
+        return float(sx + v[0] * push), float(sy + v[1] * push)
 
     def reach(self, side: str, xy: tuple[float, float]) -> float:
         """0 at the pin nearest the shoulder, 1 at the farthest pin."""
@@ -801,14 +1099,24 @@ class HandRig:
         While cross-fading from `blend_from` (weight 1 - blend), the arm anchor is placed so that the
         blended fingertip is at xy; at blend = 1 the pose's fingertip is exactly at xy."""
         side = side or self.selector.side
-        sx, sy = self.cfg.shoulder_anchors[side]
-        heading = self._filters[side].update(float(np.degrees(np.arctan2(sy - xy[1], sx - xy[0]))), t)
         lift = 1.0 + LIFT_SCALE * float(np.clip(height, 0.0, 1.0))
         s = (REACH_SCALE[0] + (REACH_SCALE[1] - REACH_SCALE[0]) * self.reach(side, xy)) * lift * scale_mul
         ref = self.sprite(side, REF_POSE)
-        ref_dir = float(
-            np.degrees(np.arctan2(ref.arm_exit[1] - ref.wrist[1], ref.arm_exit[0] - ref.wrist[0]))
-        )
+        sx, sy = self.shoulder(side, xy, s)
+        raw = float(np.degrees(np.arctan2(sy - xy[1], sx - xy[0])))
+        arm, arm_from, arm_blend = None, None, 1.0
+        if self.layered:  # the reach level whose shoulder lies on the line to the shoulder anchor
+            need = float(np.hypot(sx - xy[0], sy - xy[1])) / (s * ref.scale)
+            arm, arm_from, arm_blend = self._choose_arm(side, need, t)
+            ref_dir = self.arm_geometry(side, arm)[1]
+            # one filter on the sprite angle: a level change turns the hand within the rate limit too
+            base = self._filters[side].update(wrap_deg(raw - ref_dir), t)
+            heading = wrap_deg(base + ref_dir)
+        else:
+            ref_dir = float(
+                np.degrees(np.arctan2(ref.arm_exit[1] - ref.wrist[1], ref.arm_exit[0] - ref.wrist[0]))
+            )
+            heading = self._filters[side].update(raw, t)
         angle = wrap_deg(heading - ref_dir + angle_offset_deg)
         offs = (
             [(pose, 1.0)]
@@ -823,7 +1131,9 @@ class HandRig:
         k = s * ref.scale
         rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]) * k
         anchor = np.asarray(xy, float) - rot @ o
-        return self._placement(side, pose, (float(xy[0]), float(xy[1])), heading, angle, s, anchor)
+        return self._placement(
+            side, pose, (float(xy[0]), float(xy[1])), heading, angle, s, anchor, arm, arm_from, arm_blend
+        )
 
     def _placement(
         self,
@@ -834,6 +1144,9 @@ class HandRig:
         angle: float,
         s: float,
         anchor: np.ndarray,
+        arm: str | None = None,
+        arm_from: str | None = None,
+        arm_blend: float = 1.0,
     ) -> HandPlacement:
         spr = self.sprite(side, pose)
         m = placement_matrix(spr.arm_exit, (float(anchor[0]), float(anchor[1])), angle, s * spr.scale)
@@ -847,13 +1160,25 @@ class HandRig:
             apply_affine(m, spr.thread_exit),
             heading,
             (float(anchor[0]), float(anchor[1])),
+            arm,
+            arm_from,
+            arm_blend,
         )
 
     def with_pose(self, placement: HandPlacement, pose: str) -> HandPlacement:
         """The same arm placement (anchor, rotation, size) drawn with another pose; no filter update."""
         p = placement
         return self._placement(
-            p.side, pose, p.fingertip, p.heading_deg, p.angle_deg, p.scale, np.asarray(p.anchor)
+            p.side,
+            pose,
+            p.fingertip,
+            p.heading_deg,
+            p.angle_deg,
+            p.scale,
+            np.asarray(p.anchor),
+            p.arm,
+            p.arm_from,
+            p.arm_blend,
         )
 
     def reset(self) -> None:
@@ -861,6 +1186,7 @@ class HandRig:
         for f in self._filters.values():
             f.reset()
         self._reaching = {"left": False, "right": False}
+        self._arm_state = {}
 
     # ------------------------------------------------------------ drawing
 
@@ -880,12 +1206,22 @@ class HandRig:
             m = compose_affine(camera, m)
         return m, spr
 
-    def _roi(self, m: np.ndarray, spr: PreparedSprite) -> tuple[int, int, int, int] | None:
-        h, w = spr.image.shape[:2]
+    def _arm_matrix(
+        self, placement: HandPlacement, name: str, level: int, camera: np.ndarray | None
+    ) -> np.ndarray:
+        """Affine level-`level` arm px -> output px."""
+        m = self.arm_world(placement, name, level)
+        return m if camera is None else compose_affine(camera, m)
+
+    def _roi(self, m: np.ndarray, image: np.ndarray, extend: bool = True) -> tuple[int, int, int, int] | None:
+        """Output rectangle covered by `image` warped by `m`; `extend`: plus its bottom edge repeated
+        down to the frame border (BORDER_REPLICATE)."""
+        h, w = image.shape[:2]
         corners = [apply_affine(m, p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
         down = np.array([m[0, 1], m[1, 1]])
         down = down / max(float(np.hypot(*down)), 1e-12) * float(np.hypot(self.w, self.h))
-        pts = np.array(corners + [(c[0] + down[0], c[1] + down[1]) for c in corners[2:]])
+        tail = [(c[0] + down[0], c[1] + down[1]) for c in corners[2:]] if extend else []
+        pts = np.array(corners + tail)
         x0, y0 = (int(v) - 1 for v in np.floor(pts.min(axis=0)))
         x1, y1 = (int(v) + 2 for v in np.ceil(pts.max(axis=0)))
         x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, self.w), min(y1, self.h)
@@ -912,7 +1248,21 @@ class HandRig:
             return
         level = 1 if (self.detail > 1.0 and zoom >= HIRES_MIN_ZOOM) else 0
         warps = [(*self._level_matrix(p, level, camera), w, p) for p, w in layers]
-        rois = [r for r in (self._roi(m, spr) for m, spr, _, _ in warps) if r is not None]
+        arms: dict[tuple, list] = {}  # layered sets: the arm warps, merged when identical
+        if self.layered:
+            for p, w in layers:
+                for name, wa in ((p.arm, w * p.arm_blend), (p.arm_from, w * (1.0 - p.arm_blend))):
+                    if name is None or wa <= 1e-4:
+                        continue
+                    m = self._arm_matrix(p, name, level, camera)
+                    key = (name, *np.round(m, 3).ravel())
+                    if key in arms:
+                        arms[key][1] += wa
+                    else:
+                        arms[key] = [m, wa, p, name]
+        rois = [self._roi(m, spr.image, not self.layered) for m, spr, _, _ in warps]
+        rois += [self._roi(m, self.arm_sprite(p.side, n, level).image) for m, _, p, n in arms.values()]
+        rois = [r for r in rois if r is not None]
         if not rois:
             return
         x0, y0 = min(r[0] for r in rois), min(r[1] for r in rois)
@@ -921,29 +1271,43 @@ class HandRig:
             pad = int(np.ceil(np.hypot(*shadow.offset) + 3 * shadow.sigma)) + 2
             x0, y0 = max(x0 - pad, 0), max(y0 - pad, 0)
             x1, y1 = min(x1 + pad, self.w), min(y1 + pad, self.h)
+        hand_border = cv2.BORDER_CONSTANT if self.layered else cv2.BORDER_REPLICATE
+        acc = self._warp_mean(
+            [(self.sprite_image(p, level), m, w) for m, _, w, p in warps], (x0, y0, x1, y1), hand_border
+        )
+        if acc is None:
+            return
+        if arms:  # the hand layer over its arm
+            arm_acc = self._warp_mean(
+                [(self.arm_image(p, n, level), m, w) for m, w, p, n in arms.values()],
+                (x0, y0, x1, y1),
+                cv2.BORDER_REPLICATE,
+            )
+            if arm_acc is not None:
+                _under_into(acc, arm_acc)
+        roi = frame[y0:y1, x0:x1]
+        if shadow is not None and shadow.opacity > 0:
+            _shadow_into(roi, self._shadow_mask(acc[..., 3], shadow), float(min(shadow.opacity, 1.0)))
+        _over_into(roi, acc, float(min(opacity, 1.0)))
+
+    @staticmethod
+    def _warp_mean(
+        items: list[tuple[np.ndarray, np.ndarray, float]], roi: tuple[int, int, int, int], border: int
+    ) -> np.ndarray | None:
+        """Weighted mean of images warped into `roi` (x0, y0, x1, y1) by their output affines."""
+        x0, y0, x1, y1 = roi
         acc: np.ndarray | None = None
         total = 0.0
-        for m, _, w, p in warps:
+        for img, m, w in items:
             mm = m.copy()
             mm[:, 2] -= (x0, y0)
-            warped = cv2.warpAffine(
-                self.sprite_image(p, level),
-                mm,
-                (x1 - x0, y1 - y0),
-                flags=cv2.INTER_LINEAR,
-                borderMode=cv2.BORDER_REPLICATE,
-            )
+            warped = cv2.warpAffine(img, mm, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=border)
             if acc is None:
                 acc, total = warped, w
             else:  # running weighted mean, uint8 SIMD
                 acc = cv2.addWeighted(acc, total / (total + w), warped, w / (total + w), 0.0)
                 total += w
-        if acc is None:
-            return
-        roi = frame[y0:y1, x0:x1]
-        if shadow is not None and shadow.opacity > 0:
-            _shadow_into(roi, self._shadow_mask(acc[..., 3], shadow), float(min(shadow.opacity, 1.0)))
-        _over_into(roi, acc, float(min(opacity, 1.0)))
+        return acc
 
     @staticmethod
     def _shadow_mask(alpha: np.ndarray, shadow: ShadowSpec) -> np.ndarray:
@@ -1030,7 +1394,7 @@ SHADOW_BASE = 0.5  # shadow offset factor at height 0 (x shadow.offset), + heigh
 SHADOW_BLUR_LIFT = 0.5  # blur grows by this fraction at height 1
 SHADOW_BLUR_DOWNSCALE = 2  # the shadow is blurred at 1/2 resolution (speed)
 LIGHT_STEP_DEG = 1.0  # relit sprites are cached per this much light azimuth (task 5.8)
-LIT_CACHE = 64  # relit sprites kept (LRU)
+LIT_CACHE = 128  # relit sprites kept (LRU; hand frames and arm levels)
 
 
 def _tremor_wake(q: float) -> float:
@@ -1211,8 +1575,10 @@ class HandMotion:
         offstage_xy: tuple[float, float] | None = None,
         spool_xy: tuple[float, float] | None = None,
         rest_share: np.ndarray | None = None,
+        sequences: dict[str, tuple[str, ...]] | None = None,
     ) -> None:
         """`rest_share[k]`: share of line k spent resting (relaxed hand, still) before its gesture.
+        `sequences`: finger frames of the wrap and tug phases (`HandSpriteSet.sequences`).
         With `offstage_xy` (a point outside the frame, towards the shoulder) the hand enters and ties a
         knot on the first pin during [intro_start, first line start], and after the last line ties off,
         cuts the thread and leaves the frame, keeping >= CLEAN_HOLD_S clean before `outro_end`."""
@@ -1224,6 +1590,7 @@ class HandMotion:
         self.k = len(self.line_end)
         self.px_unit = geometry.outer_radius / PX_UNIT_RADIUS
         self.carry_pose_of = carry_pose_of or (lambda xy: "pinch")
+        self.sequences = {**DEFAULT_SEQUENCES, **(sequences or {})}
         self.noise = noise
         rng = np.random.default_rng(cfg.seed)
         n = max(self.k, 1)
@@ -1408,13 +1775,34 @@ class HandMotion:
             return "pinch", g.t0
         full = d >= FULL_GESTURE_S
         if t < g.t_tug:
-            return ("tug" if full else self._carry_pose(k)), g.t0
+            return self._tug_frame(g, t) if full else (self._carry_pose(k), g.t0)
         if t < g.t_carry:
             return self._carry_pose(k), (g.t_tug if full else g.t0)
         if not full:
             return "wrap_a", g.t_carry
-        mid = (g.t_carry + g.t1) / 2
-        return ("wrap_a", g.t_carry) if t < mid else ("wrap_b", mid)
+        # the wrap steps through its finger frames in equal shares of the phase
+        seq = self.sequences["wrap"]
+        span = (g.t1 - g.t_carry) / len(seq)
+        i = min(int((t - g.t_carry) / max(span, 1e-12)), len(seq) - 1)
+        return seq[i], g.t_carry + i * span
+
+    def _tug_frame(self, g: LineGesture, t: float) -> tuple[str, float]:
+        """Tug frame following the pull (`LineGesture.position`'s bump): the wrist cocks back to the
+        last frame at the peak and relaxes again; returns the frame and when it started."""
+        seq = self.sequences["tug"]
+        n = len(seq)
+        if n == 1:
+            return seq[0], g.t0
+        dur = max(g.t_tug - g.t0, 1e-9)
+        q = min(max((t - g.t0) / dur, 0.0), 1.0)
+        q2 = 1.0 - (1.0 - q) ** TUG_EASE_POWER
+        i = int(round(float(np.sin(np.pi * q2)) ** 2 * (n - 1)))
+        if q2 <= 0.5 or i == n - 1:  # rising: frame i began where the bump crossed (i - 1/2) / (n - 1)
+            q2s = float(np.arcsin(np.sqrt(np.clip((i - 0.5) / (n - 1), 0.0, 1.0)))) / np.pi if i else 0.0
+        else:  # falling: where it dropped below (i + 1/2) / (n - 1)
+            q2s = 1.0 - float(np.arcsin(np.sqrt(min((i + 0.5) / (n - 1), 1.0)))) / np.pi
+        qs = 1.0 - (1.0 - q2s) ** (1.0 / TUG_EASE_POWER)
+        return seq[i], g.t0 + qs * dur
 
     def line_at(self, t: float) -> int:
         """Line being strung at time t (-1 before the first, K after the last)."""
@@ -1600,6 +1988,7 @@ class HandAnimator:
             offstage_xy=offstage,
             spool_xy=cfg.spool_anchor,
             rest_share=rest,
+            sequences=self.rig.sprites.sequences,
         )
         self.center = np.asarray(geometry.center, float)
         self.rim_radius = geometry.pin_circle_radius + cfg.wrap_radius_px

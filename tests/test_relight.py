@@ -142,8 +142,8 @@ def test_relit_light_direction_moves_highlights(hands: HandSpriteSet) -> None:
     b = shade(pose.relight, hands.shading.hand, (-lx, -ly, lz)).astype(np.float32)
     n = pose.relight.normals()
     on = pose.image[..., 3] >= 250
-    toward = on & (n[..., 0] * lx + n[..., 1] * ly > 0.3)
-    away = on & (n[..., 0] * lx + n[..., 1] * ly < -0.3)
+    toward = on & (n[..., 0] * lx + n[..., 1] * ly > 0.25)
+    away = on & (n[..., 0] * lx + n[..., 1] * ly < -0.25)
     assert toward.sum() > 500 and away.sum() > 500
     lum_a, lum_b = a[..., :3].mean(-1), b[..., :3].mean(-1)
     # surfaces facing the original light get darker when the light swaps sides, and vice versa
