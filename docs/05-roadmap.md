@@ -81,7 +81,7 @@ Ba hướng ưu tiên (người dùng chọn 2026-12-13), nghiên cứu và thi�
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
 | [x] 5.1 | `linear.py`: ma trận A' miền log (rasterize numba, `scipy.sparse` CSC float32), tỉa ứng viên, ước lượng bộ nhớ | `exp(−A'x)` khớp `render_brightness` (< 1e-6); 200 đinh dựng < 10 s, < 200 MB |
-| 5.2 | Giải nới lỏng projected gradient / FISTA (numba); `scipy.sparse.linalg.lsmr` làm mốc so sánh | Lỗi giảm đơn điệu; lỗi trong 1% so với LSMR đã cắt về [0, 1]; 200 đinh < 30 s |
+| [x] 5.2 | Giải nới lỏng projected gradient / FISTA (numba); `scipy.sparse.linalg.lsmr` làm mốc so sánh | Lỗi giảm đơn điệu; lỗi trong 1% so với LSMR đã cắt về [0, 1]; 200 đinh < 30 s |
 | 5.3 | `refine.py`: nhị phân hoá top-K + tìm kiếm cục bộ thêm / bỏ / đổi trên mô hình nhân (dùng được cho greedy) | Lỗi không tăng; đo SSIM khi áp lên greedy v1 |
 | 5.4 | `euler.py`: liên thông + ghép đỉnh lẻ bằng dây cầu nối (chi phí Δlỗi) + Hierholzer | Mọi cạnh đi đúng một lần; số cầu nối được ghi và đo ΔSSIM |
 | 5.5 | Tích hợp `algorithm: linear` (config, CLI, UI, stats) + benchmark v2 vs greedy (7 ảnh, 200/400 đinh) | Bảng trong `benchmarks.md`; chọn thuật toán mặc định theo số đo |

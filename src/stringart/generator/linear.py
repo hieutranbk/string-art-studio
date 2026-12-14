@@ -1,4 +1,5 @@
-"""Generator v2, part 1 (task 5.1): candidate lines and the log-domain line matrix. Spec: docs/09 §0, §A.
+"""Generator v2 (tasks 5.1, 5.2): candidate lines, log-domain line matrix, relaxed solve.
+Spec: docs/09 §0, §A.
 
 The shared darkness model B_i = prod_j (1 - a_ij)^{x_j}, a_ij = thread_cover(alpha, c_ij), is exactly
 linear after taking logs:
@@ -18,8 +19,10 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
+import numba
 import numpy as np
 import scipy.sparse as sp
 from numba import njit, prange
@@ -229,6 +232,180 @@ def build_line_matrix(
     )
 
 
+# ---------------------------------------------------------------- relaxed solve (task 5.2)
+
+
+@njit(cache=True, parallel=True)
+def _matvec(
+    indptr: np.ndarray, indices: np.ndarray, data: np.ndarray, x: np.ndarray, n_rows: int, n_chunks: int
+) -> np.ndarray:
+    """y = A x for CSC A: columns split in `n_chunks` chunks, each accumulating into its own buffer."""
+    n_cols = indptr.shape[0] - 1
+    bufs = np.zeros((n_chunks, n_rows), dtype=np.float64)
+    step = (n_cols + n_chunks - 1) // n_chunks
+    for c in prange(n_chunks):
+        buf = bufs[c]
+        for j in range(c * step, min((c + 1) * step, n_cols)):
+            xj = x[j]
+            if xj != 0.0:
+                for k in range(indptr[j], indptr[j + 1]):
+                    buf[indices[k]] += data[k] * xj
+    out = np.zeros(n_rows, dtype=np.float64)
+    for i in prange(n_rows):
+        s = 0.0
+        for c in range(n_chunks):
+            s += bufs[c, i]
+        out[i] = s
+    return out
+
+
+@njit(cache=True, parallel=True)
+def _rmatvec(indptr: np.ndarray, indices: np.ndarray, data: np.ndarray, r: np.ndarray) -> np.ndarray:
+    """g = A^T r for CSC A (one dot product per column)."""
+    n_cols = indptr.shape[0] - 1
+    g = np.empty(n_cols, dtype=np.float64)
+    for j in prange(n_cols):
+        s = 0.0
+        for k in range(indptr[j], indptr[j + 1]):
+            s += data[k] * r[indices[k]]
+        g[j] = s
+    return g
+
+
+class _Op:
+    """A' x and A'^T r through the numba kernels (the CSC arrays are shared, not copied)."""
+
+    def __init__(self, lm: LineMatrix) -> None:
+        m = lm.matrix
+        self.indptr, self.indices, self.data = m.indptr, m.indices, m.data
+        self.n_rows = m.shape[0]
+
+    def mv(self, x: np.ndarray) -> np.ndarray:
+        return _matvec(self.indptr, self.indices, self.data, x, self.n_rows, numba.get_num_threads())
+
+    def rmv(self, r: np.ndarray) -> np.ndarray:
+        return _rmatvec(self.indptr, self.indices, self.data, r)
+
+
+def lipschitz(lm: LineMatrix, weights: np.ndarray, iters: int = 30, seed: int = 0) -> float:
+    """L = ||W^{1/2} A'||_2^2 (largest eigenvalue of A'^T W A') by power iteration, + 2% margin."""
+    op = _Op(lm)
+    w = np.asarray(weights, dtype=np.float64).ravel()
+    v = np.random.default_rng(seed).random(lm.num_lines) + 0.1  # positive start: A' >= 0
+    lam = 0.0
+    for _ in range(iters):
+        u = op.rmv(w * op.mv(v))
+        lam = float(np.linalg.norm(u))
+        if lam == 0.0:
+            return 1.0
+        v = u / lam
+    return 1.02 * lam
+
+
+@dataclass(frozen=True)
+class RelaxedResult:
+    """Box-constrained least squares solution 0 <= x <= upper."""
+
+    x: np.ndarray  # (M,) float64
+    objective: np.ndarray  # f(x_k) per iteration, k = 0 (x = 0) .. iterations
+    iterations: int
+    restarts: int
+    lipschitz: float
+    elapsed_s: float
+
+    @property
+    def final(self) -> float:
+        """f at the solution."""
+        return float(self.objective[-1])
+
+
+def objective(lm: LineMatrix, x: np.ndarray, target: np.ndarray, weights: np.ndarray) -> float:
+    """f(x) = 1/2 sum_i w_i (A'x - t)_i^2."""
+    r = _Op(lm).mv(np.asarray(x, dtype=np.float64)) - np.asarray(target, dtype=np.float64).ravel()
+    return 0.5 * float(np.dot(np.asarray(weights, dtype=np.float64).ravel() * r, r))
+
+
+def solve_relaxed(
+    lm: LineMatrix,
+    target: np.ndarray,
+    weights: np.ndarray,
+    max_iter: int = 300,
+    tol: float = 1e-6,
+    upper: float = 1.0,
+    x0: np.ndarray | None = None,
+    seed: int = 0,
+    callback: Callable[[int, float], None] | None = None,
+) -> RelaxedResult:
+    """min_x 1/2 ||W^{1/2}(A'x - t)||^2 subject to 0 <= x <= upper (docs/09 §A.2, task 5.2).
+
+    FISTA with a monotone restart: A'y is combined from the stored A'x_k, A'x_{k-1} (two sparse
+    products per iteration). When a step raises f, it is discarded, the momentum is reset and a plain
+    projected-gradient step is taken from x_k instead (that step never raises f for 1/L steps), so
+    the objective history never increases. Stops after `max_iter` iterations or when the relative
+    decrease over the last 10 iterations is below `tol`."""
+    t0 = time.perf_counter()
+    op = _Op(lm)
+    t = np.asarray(target, dtype=np.float64).ravel()
+    w = np.asarray(weights, dtype=np.float64).ravel()
+    if t.shape[0] != op.n_rows or w.shape[0] != op.n_rows:
+        raise ValueError(f"target / weights must have {op.n_rows} pixels")
+    L = lipschitz(lm, w, seed=seed)
+    step = 1.0 / L
+    x = np.zeros(lm.num_lines) if x0 is None else np.clip(np.asarray(x0, dtype=np.float64), 0.0, upper)
+    ax = op.mv(x)
+    f = 0.5 * float(np.dot(w * (ax - t), ax - t))
+    hist = [f]
+    x_prev, ax_prev, mom = x.copy(), ax.copy(), 1.0
+    restarts = 0
+    it = 0
+    for it in range(1, max_iter + 1):
+        mom_next = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * mom * mom))
+        beta = (mom - 1.0) / mom_next
+        y = x + beta * (x - x_prev)
+        ay = ax + beta * (ax - ax_prev)
+        x_new = np.clip(y - step * op.rmv(w * (ay - t)), 0.0, upper)
+        ax_new = op.mv(x_new)
+        f_new = 0.5 * float(np.dot(w * (ax_new - t), ax_new - t))
+        if f_new > f:  # restart: projected gradient step from x (monotone)
+            restarts += 1
+            mom_next = 1.0
+            x_new = np.clip(x - step * op.rmv(w * (ax - t)), 0.0, upper)
+            ax_new = op.mv(x_new)
+            f_new = min(0.5 * float(np.dot(w * (ax_new - t), ax_new - t)), f)
+            if f_new >= f:  # no progress possible at this precision
+                x_new, ax_new = x, ax
+        x_prev, ax_prev, x, ax, mom, f = x, ax, x_new, ax_new, mom_next, f_new
+        hist.append(f)
+        if callback is not None:
+            callback(it, f)
+        if it >= 10 and hist[-11] - f <= tol * max(abs(hist[-11]), 1e-30):
+            break
+    return RelaxedResult(
+        x=x,
+        objective=np.asarray(hist),
+        iterations=it,
+        restarts=restarts,
+        lipschitz=L,
+        elapsed_s=time.perf_counter() - t0,
+    )
+
+
+def lsmr_baseline(
+    lm: LineMatrix, target: np.ndarray, weights: np.ndarray, upper: float = 1.0, maxiter: int = 500
+) -> tuple[np.ndarray, float]:
+    """Reference point: unconstrained weighted LS by scipy LSMR (at most `maxiter` iterations; the
+    default min(m, n) would take tens of minutes at 600 px), clipped to [0, upper].
+
+    Returns (x, f(x)); a box-feasible point the relaxed solver must match or beat."""
+    from scipy.sparse.linalg import lsmr
+
+    sw = np.sqrt(np.asarray(weights, dtype=np.float64).ravel())
+    a = sp.diags_array(sw) @ lm.matrix.astype(np.float64)
+    x = lsmr(a, sw * np.asarray(target, dtype=np.float64).ravel(), maxiter=maxiter)[0]
+    x = np.clip(x, 0.0, upper)
+    return x, objective(lm, x, target, weights)
+
+
 # ---------------------------------------------------------------- target
 
 
@@ -255,6 +432,11 @@ def matrix_for_config(cfg, target, pairs: np.ndarray | None = None) -> LineMatri
 
 __all__ = [
     "LineMatrix",
+    "RelaxedResult",
+    "lipschitz",
+    "lsmr_baseline",
+    "objective",
+    "solve_relaxed",
     "build_line_matrix",
     "candidate_pairs",
     "estimate_bytes",

@@ -155,6 +155,25 @@ Cài đặt task 5.1 (`generator/linear.py`, config `linear:`):
 
   Trên chuỗi greedy thật (Tesla, 4000 dây), `exp(−A'x)` lệch `render_brightness` tối đa 1,4e-8.
 
+Cài đặt task 5.2 (giải nới lỏng, `generator/linear.py`):
+- **Bài toán:** `min f(x) = ½ Σ_i w_i (A'x − t)_i²`, với `0 ≤ x ≤ upper` (mặc định 1: mỗi dây dùng tối đa một lần như greedy). `w` = importance map (0 ngoài vòng tròn), `t = log_target`.
+- **Phép nhân ma trận:** kernel numba song song trên CSC, dùng chung mảng với `scipy.sparse`, không copy.
+  - `A'x`: chia cột thành `numba.get_num_threads()` khối, mỗi khối cộng vào bộ đệm riêng rồi gộp, để tránh tranh chấp ghi.
+  - `A'ᵀr`: song song theo cột.
+  - Số luồng truyền vào kernel như một tham số, để numba cache được bản biên dịch.
+- **Hằng số Lipschitz** `L = ‖W^{1/2}A'‖²`: power iteration 30 vòng từ vector dương có seed, nhân thêm 2%. Bước = 1/L.
+- **FISTA có restart đơn điệu** (`solve_relaxed`):
+  - `A'y` lấy bằng tổ hợp `A'x_k`, `A'x_{k−1}` đã có, nên mỗi vòng chỉ 2 phép nhân ma trận.
+  - Nếu bước FISTA làm f tăng: bỏ bước đó, reset momentum, đi một bước gradient chiếu từ x_k (với bước 1/L không làm f tăng). Lịch sử f vì vậy không bao giờ tăng.
+  - Dừng khi đủ `linear.max_iter` (300) hoặc khi f giảm tương đối < `linear.tol` (1e-6) sau 10 vòng. Có `x0` để khởi động ấm và `callback(k, f)` để báo tiến độ.
+- **Mốc so sánh** `lsmr_baseline`: `scipy.sparse.linalg.lsmr` trên `(W^{1/2}A', W^{1/2}t)`, không ràng buộc, tối đa 500 vòng (mặc định min(m, n) vòng mất hàng chục phút), rồi cắt về [0, upper].
+- **Đo** (`benchmarks.md`, Tesla / Einstein, preset portrait):
+  - 200 đinh: 80–89 vòng, 4,5 s; f thấp hơn LSMR đã cắt 6–10%.
+  - 400 đinh: 238 vòng, 19 s, f bằng 21% của LSMR đã cắt.
+  - 600 đinh: chạm 300 vòng, 31 s, f bằng 4% của LSMR đã cắt. Cắt nghiệm không ràng buộc về [0, 1] hỏng rất nặng khi nhiều đinh.
+  - Lịch sử f giảm đơn điệu ở mọi lần chạy, không cần restart.
+- **Nhận xét cho 5.3:** nghiệm nới lỏng có Σx ≈ 6300–9800, nhiều hơn `max_lines` (4500–8500), và 18–31% số dây có 0 < x < 1. Bước nhị phân hoá phải chọn K dây và tinh chỉnh trên mô hình nhân chính xác.
+
 ## 6. Đánh giá chất lượng (`metrics.py`)
 
 - Render kết quả ở độ phân giải R (mô hình §3), chuyển cả kết quả và target sang **độ sáng sRGB** (cái mắt thấy) rồi **blur Gaussian σ = 1,25 px** (mô phỏng mắt nhìn từ xa).

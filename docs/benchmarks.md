@@ -226,3 +226,18 @@ Video 1000 đinh: `outputs/pins_exp/tesla_1000.mp4` (đầu đinh ~1 px, nhãn m
 
 Độ khớp với mô hình renderer: `exp(−A'x)` so với `render_brightness` trên `outputs/presets/default/Tesla.stringart.json` (200 đinh, 4000 dây): sai lệch tối đa 1,4e-8 (ngưỡng nghiệm thu 1e-6).
 
+## Task 5.2: giải nới lỏng FISTA (2026-12-14)
+
+`solve_relaxed` (FISTA có restart đơn điệu, `max_iter` 300, `tol` 1e-6) so với `lsmr_baseline` (LSMR 500 vòng, cắt về [0, 1]). Preset portrait, 600 px, importance map của preprocess. "f" là lỗi bình phương có trọng số trong miền log (giá trị đầu là f tại x = 0).
+
+| Ảnh, số đinh | Dây ứng viên | FISTA: vòng / thời gian | f: đầu → FISTA | f LSMR đã cắt (thời gian) | FISTA / LSMR | Σx (max_lines) | Dây có 0 < x < 1 |
+|---|---|---|---|---|---|---|---|
+| Tesla, 200 | 17.100 | 89 / 4,6 s | 1.721.988 → 316.574 | 336.173 (3,4 s) | 0,942 | 6321 (4500) | 31% |
+| Einstein, 200 | 17.100 | 80 / 4,5 s | 2.255.701 → 445.052 | 492.520 (3,6 s) | 0,904 | 8207 (4500) | 18% |
+| Tesla, 400 | 68.200 | 238 / 18,7 s | 2.232.512 → 221.676 | 1.036.219 (87 s) | 0,214 | 8485 (6500) | 24% |
+| Tesla, 600 | 153.300 | 300 (chạm giới hạn) / 31,2 s | 2.232.512 → 190.216 | 4.991.548 (137 s) | 0,038 | 9842 (8500) | 18% |
+
+- Lịch sử f giảm đơn điệu ở cả 4 lần chạy, 0 lần restart.
+- Một vòng (200 đinh) khoảng 50 ms: `A'x` 25 ms, `A'ᵀr` 6 ms.
+- Ảnh: `outputs/linear/<ảnh>_compare.png` (đích | nghiệm FISTA | LSMR đã cắt, độ sáng `exp(−A'x)` với x liên tục).
+

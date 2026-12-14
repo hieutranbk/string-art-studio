@@ -75,6 +75,8 @@ class LinearConfig(_Strict):
     )
     memory_limit_mb: float = Field(2048.0, gt=0, description="refuse to build a larger line matrix")
     log_eps: float = Field(1e-3, gt=0, lt=1, description="target brightness floor before taking -log")
+    max_iter: int = Field(300, ge=1, description="relaxed solve: FISTA iterations at most")
+    tol: float = Field(1e-6, ge=0, description="relaxed solve: stop when the relative decrease is below")
 
 
 class GeneratorConfig(_Strict):
