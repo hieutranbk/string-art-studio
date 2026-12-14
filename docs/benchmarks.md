@@ -418,3 +418,23 @@ Preset `tilted_wood_34` (1920 × 1080, nghiêng 35°, fov 20°), đo trên cả 
   - `tilt40.mp4` (nghiêng), `flat40.mp4` (top-down cùng bố cục);
   - `compare_topdown_vs_tilt.png`, `stills.png`;
   - `contact_full.png` (một frame mỗi 0,5 s), `contact_gesture.png` (40 frame liên tiếp, đổi góc phương vị liền mạch).
+
+## Task 5.11: chế độ cinematic, tay Blender từng frame (2026-12-15)
+
+`tesla40` (40 dây), preset `topdown_wood_landscape` (1920 × 1080, 30 fps), intro 2 s = 60 frame, EEVEE 32 mẫu (nails / nailtip 8 mẫu), Blender 5.3:
+
+| Chỉ số | Giá trị |
+|---|---|
+| Cả intro trong Blender (không tính ~12 s nạp model) | 100 s, 1,67 s/frame |
+| Frame có tay (52) | trung vị 1,81 s, nhỏ nhất 1,40 s, lớn nhất 2,31 s |
+| Frame tay ngoài khung (8) | 0,6–1 s (chỉ đặt tư thế) |
+| Kích thước render | trung vị 0,75 Mpx, lớn nhất 1,0 Mpx (1 px render / px output, zoom 1,0–2,5×) |
+| Sai số khoảng với vai sau khi giải khuỷu | 0,00 px (độ gập 90–103°) |
+| Render video có ghép | 29,8 s, 24 fps (chỉ sprite: 23,6 s, 30 fps) |
+
+- Ước lượng plan 0,3–1 s/frame: thực tế khoảng 1,8 s vì mỗi frame có 3 lượt render.
+- So với sprite (`compare_sprite_vs_cinematic.png`, frame 12 / 24 / 40 / 56, trái sprite, phải Blender):
+  - cùng vị trí, hướng, cỡ tay, đầu ngón đúng đinh;
+  - Blender: khuỷu gập liên tục, ánh sáng không cần relight, chi tiết da và nếp khuỷu rõ hơn.
+- Chỗ chuyển frame 59 (Blender) → 60 (sprite) không thấy nhảy.
+- Ảnh / video trong `outputs/cinematic/`: `cine40.mp4` (intro Blender), `sprite40.mp4`, `compare_sprite_vs_cinematic.png`.

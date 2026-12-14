@@ -122,12 +122,15 @@ def draw_hand_layers(
     t: float,
     camera: CameraRig | None = None,
     view: TiltView | None = None,
+    image: tuple[np.ndarray | None, np.ndarray | None] | None = None,
 ) -> None:
     """Layers 7, 9, 10 with the hand (docs/04 §5.6-5.7), drawn on the camera's output frame (in place):
     free thread to the spool, taut thread from the last hooked pin to the fingertip, the hand's soft
     shadow, then the (motion-blurred) hand. Threads and sprites go through the camera matrix, so they
     stay sharp while the camera zooms (the hand uses its high-detail sprites). `view` (tilted scenes):
-    `canvas` / `hands` work on the plane canvas, everything goes through the table homography."""
+    `canvas` / `hands` work on the plane canvas, everything goes through the table homography.
+    `image` (cinematic mode, task 5.11): (premultiplied RGBA, 2x3 image -> layout px) drawn instead of
+    the main hand's sprites; `(None, None)` hides the main hand for this frame."""
     import numpy as np
 
     from stringart.render.hand import FREE_OPACITY, free_thread_points, knot_ring
@@ -159,33 +162,41 @@ def draw_hand_layers(
     if holding and st.phase != "enter":
         taut = canvas.taut_path(st.line, st.xy, wrapping=st.phase == "wrap")
         canvas.draw_strand(frame, out(taut), min(canvas.line_alpha(st.line) * zoom * fade, 1.0))
-    hands.render_samples(frame, samples, cam, zoom)
+    if image is not None:
+        hands.render_image(frame, st, image[0], image[1], cam, zoom)
+    else:
+        hands.render_samples(frame, samples, cam, zoom)
 
 
-def render_video(
-    sequence_file: Path,
-    scene: SceneConfig,
-    output: Path,
-    progress: Callable[[int, int], None] | None = None,
-) -> RenderOutput:
-    """Render a Level 1 making-of video (threads appear on the board) to `output` (.mp4).
+@dataclass
+class RenderSetup:
+    """Everything `render_video` builds before the frame loop (shared with the cinematic hand track,
+    task 5.11, which must replay exactly the same hand animation)."""
 
-    Also writes `<output stem>.thumb.png` (last frame) and `<output stem>.markers.json`.
-    """
+    seq: np.ndarray
+    n_pins: int
+    numbering: object
+    resolution: int
+    view: TiltView | None
+    plane: SceneConfig
+    layers: object
+    canvas: ThreadCanvas
+    timeline: Timeline
+    camera: CameraRig
+    hands: HandAnimator | None
+
+
+def build_render(sequence_file: Path, scene: SceneConfig) -> RenderSetup:
+    """Load the sequence and build layers, thread canvas, timeline, camera and hands for `scene`."""
     import numpy as np
-    from PIL import Image
 
     from stringart.generator.export import load_sequence_file
-    from stringart.geometry.pins import indices_to_labels
     from stringart.render.camera import CameraRig
     from stringart.render.canvas import ThreadCanvas
-    from stringart.render.compositor import Overlay, PostFx
-    from stringart.render.encoder import VideoEncoder
     from stringart.render.scene import build_static_layers, pin_radius
-    from stringart.render.timeline import build_timeline, write_markers
+    from stringart.render.timeline import build_timeline
     from stringart.render.view import TiltView
 
-    t0 = time.perf_counter()
     doc = load_sequence_file(Path(sequence_file))
     seq = doc.indices()
     n_pins, numbering = doc.board.num_pins, doc.board.pin_numbering
@@ -247,6 +258,46 @@ def render_video(
             line_rest=timeline.line_rest,
             view=view,
         )
+    return RenderSetup(
+        seq, n_pins, numbering, resolution, view, plane, layers, canvas, timeline, camera, hands
+    )
+
+
+def render_video(
+    sequence_file: Path,
+    scene: SceneConfig,
+    output: Path,
+    progress: Callable[[int, int], None] | None = None,
+    hand_frames: Path | None = None,
+) -> RenderOutput:
+    """Render a Level 1 making-of video (threads appear on the board) to `output` (.mp4).
+
+    Also writes `<output stem>.thumb.png` (last frame) and `<output stem>.markers.json`.
+    `hand_frames`: directory of Blender-rendered hand frames (cinematic mode, task 5.11) drawn instead
+    of the sprites on the frames they cover.
+    """
+    import numpy as np
+    from PIL import Image
+
+    from stringart.geometry.pins import indices_to_labels
+    from stringart.render.compositor import Overlay, PostFx
+    from stringart.render.encoder import VideoEncoder
+    from stringart.render.scene import build_static_layers
+    from stringart.render.timeline import write_markers
+
+    t0 = time.perf_counter()
+    rs = build_render(sequence_file, scene)
+    seq, n_pins, numbering, resolution = rs.seq, rs.n_pins, rs.numbering, rs.resolution
+    view, plane, layers, canvas = rs.view, rs.plane, rs.layers, rs.canvas
+    timeline, camera, hands = rs.timeline, rs.camera, rs.hands
+    th = scene.thread
+    cine = None
+    if hand_frames is not None:
+        from stringart.render.cinematic import CinematicFrames
+
+        if hands is None:
+            raise ValueError("--hand-frames needs a scene with hands enabled")
+        cine = CinematicFrames.load(Path(hand_frames), scene, timeline.n_frames)
     zoom = scene.camera.intro_zoom
     if camera.enabled and zoom > 1 and timeline.intro_s > 0:
         # sharp close-up: the static scene (no thread yet during the intro) rendered at zoom x
@@ -289,7 +340,8 @@ def render_video(
             else:
                 shown = frame if view is None else view.warp(frame, shown_buf)
             if hands is not None:  # after the camera: sharp hand and threads at any zoom
-                draw_hand_layers(shown, canvas, hands, plane, t, camera, view)
+                image = None if cine is None else cine.image(f)
+                draw_hand_layers(shown, canvas, hands, plane, t, camera, view, image)
             post.apply(shown, f)
             if overlay.enabled:  # screen space, after the post effects: crisp, not moved by the camera
                 overlay.apply(shown, t, int(timeline.committed[f]))

@@ -153,6 +153,11 @@ python scripts/hands/pack_hand_sprites.py cache/hands_raw assets/hands/young_fem
 # bộ nghiêng cho cảnh 3/4 (~6 phút: 12 góc × 17 tư thế / mức), cần bộ top-down ở trên
 & $B -b --python scripts/hands/blender_hand.py -- cache/hands_tilt35 --tilt 35
 python scripts/hands/pack_hand_sprites.py --tilt cache/hands_tilt35 assets/hands/young_female/tilt35 assets/hands/young_female
+# chế độ cinematic (task 5.11, thử nghiệm): tay Blender từng frame cho intro, rồi ghép vào video
+python -m stringart cinematic-track outputs/p1/portrait1.stringart.json --preset topdown_wood_landscape -o cache/cine
+& $B -b --python scripts/hands/blender_cinematic.py -- cache/cine
+python -m stringart render outputs/p1/portrait1.stringart.json --preset topdown_wood_landscape --hand-frames cache/cine
 ```
+- Cinematic: `cinematic-track` và `render` phải cùng cảnh và tuỳ chọn (`--preview`, `--duration`…); sai kích thước / fps / phụ kiện thì `render` báo lỗi. `--start` / `--end` chọn đoạn khác intro. Blender chạy lại thì bỏ qua frame đã có (`--force` để render lại).
 - Nếu không có `--online-mode`, Blender báo "Online access required" và không tải được extension.
 - Script Blender dùng Python của Blender (`bpy`, `bl_ext.blender_org.mpfb`); không import gì từ venv của dự án.

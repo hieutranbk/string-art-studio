@@ -60,6 +60,7 @@ stringart-studio/
 │  │  ├─ scene.py               ← dựng cảnh: bàn, khung, đinh, số
 │  │  ├─ hand.py                ← tay người thợ: đặt tay, cử chỉ đi chỉ, chỉ tự do
 │  │  ├─ relight.py             ← map relight của sprite tay (albedo / normal / AO / spec / độ cao), mô hình shading
+│  │  ├─ cinematic.py           ← chế độ cinematic (thử nghiệm): xuất quỹ đạo tay cho Blender, ghép frame Blender (task 5.11)
 │  │  ├─ hand_tilt.py           ← tay trong cảnh nghiêng 3/4: bộ sprite theo góc phương vị, vẽ qua homography (task 5.10)
 │  │  ├─ view.py                ← camera nghiêng 3/4: canvas mặt phẳng, homography mặt bàn → màn hình (task 5.10)
 │  │  ├─ camera.py              ← zoom/pan/shake

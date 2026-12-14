@@ -141,7 +141,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 | [x] 5.8 | Relight lúc chạy (numba) theo hướng sáng của cảnh; nail / phụ kiện relight cùng | Test: hướng gradient sáng trên mu bàn tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
 | [x] 5.9 | Mở rộng tư thế: các mức với tới bằng IK thật, chuỗi khung hình cho quấn đinh / giật căng; chọn theo tiến độ pha | Không còn kéo dài cánh tay quá X px (chốt X = 40 px); video preset nhìn liền mạch (contact sheet); `test_hand_*` xanh |
 | [x] 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Bố cục nghiêng mới render đúng phối cảnh |
-| 5.11 | (thử nghiệm) Chế độ cinematic: xuất quỹ đạo → Blender IK → EEVEE từng frame → ghép | Intro 2 s render được; đo s/frame; so sánh với sprite |
+| [x] 5.11 | (thử nghiệm) Chế độ cinematic: xuất quỹ đạo → Blender IK → EEVEE từng frame → ghép | Intro 2 s render được; đo s/frame; so sánh với sprite |
 
 ### B.4 Cài đặt task 5.7 (2026-12-14)
 - **Blender** (`blender_hand.py`): bật các pass của view layer (diffuse / glossy color + light, emission, environment, normal, AO, position). Render beauty và từng phụ kiện ra EXR multilayer (Blender 5: `media_type = MULTI_LAYER_IMAGE`), lưu PNG từ cùng lần render (`save_render`), rồi đọc EXR bằng OpenImageIO (có sẵn trong Blender) và ghi `<layer>.passes.npz` (float16; Position float32). EEVEE gộp toàn bộ ánh sáng vào kênh "Diffuse/Glossy Direct". Sprite beauty giữ nguyên so với bộ cũ (sai khác ≤ 2/255, phần lớn trùng bit).
@@ -224,6 +224,35 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
   - Tay trái: soi gương bộ tay phải (ảnh, anchor và `ground`).
 - **Kết quả** (`benchmarks.md` §Task 5.10): đầu ngón trên đinh 0,00 px; hai lớp khớp ≤ 0,5 px; điểm neo cao lệch hình chiếu thật trung vị 15 px (bàn tay) / 9 px (cánh tay) với fov 20°. Phần lệch chủ yếu do lệch góc phương vị (≤ 15°) và vì sprite chỉ render ở một góc nghiêng (góc nghiêng thật trong khung 25–45°). Vẽ tay 2,7 ms/frame (top-down 2,1 ms); asset +22 MB.
 - **Giới hạn:** cảnh nghiêng dùng bộ nghiêng gần nhất trong ±10°, ngoài khoảng đó báo lỗi (cần render thêm); không relight theo hướng sáng tuỳ chỉnh; nhìn từ phía người thợ nên vai phải nằm ngoài đáy khung (preset đặt sẵn).
+
+### B.8 Cài đặt task 5.11 (2026-12-15, thử nghiệm)
+- **Luồng 3 bước** (04 §5.9):
+  1. `stringart cinematic-track` phát lại đúng animation tay của lần render (cùng `build_render`, cùng chuỗi lời gọi `HandAnimator.samples`) và ghi `track.json`.
+  2. `blender_cinematic.py` render từng frame bằng rig MPFB của `blender_hand.py`.
+  3. `stringart render --hand-frames` ghép frame Blender thay cho sprite của tay chính.
+- **"IK" ở đây là gì:** cẳng tay và bàn tay của rig không đổi theo độ gập khuỷu (cùng cẳng tay chung với sprite), nên khuỷu chỉ còn một bậc tự do.
+  - Một lần đặt tư thế cho ra vector khuỷu → đầu ngón. Tìm độ gập khuỷu (0–150°) sao cho vai cách đầu ngón đúng khoảng cách tới điểm neo vai (tìm lưới rồi golden-section), rồi đặt tư thế lần hai.
+  - Ngón cái vẫn dùng IK constraint như sprite.
+  - Thay cho 5 mức cánh tay rời rạc trộn mờ: khuỷu gập liên tục, sai số khoảng với 0 px.
+- **Tư thế:** trộn 3D thật giữa tư thế đang tắt và tư thế mới (nội suy góc khớp và đích ngón cái), thay cho trộn mờ hai sprite.
+- **Camera:**
+  - Trực giao từ trên xuống, xoay theo hướng đầu ngón → vai của track.
+  - Tỉ lệ = `px_per_unit` của sprite (3600 × `base_scale` × scale đặt tay) × zoom camera của frame: 1 px render = 1 px output, nên intro zoom 2,5× vẫn nét.
+  - Chỉ render phần cánh tay nằm trong khung nhìn (cộng lề bóng): 0,3–1 Mpx mỗi frame.
+- **Ánh sáng:** mặt trời theo hướng sáng cảnh (cùng hướng relight của sprite, ngược offset bóng), xoay cùng camera.
+- **Mỗi frame 3 lượt render:** beauty (móng tự nhiên + vòng / nhẫn của cảnh), nails (sơn trắng), nailtip. Python sơn móng bằng đúng hàm của sprite (`apply_nails`, `pack_nails` dùng chung với packer). Bóng tay và độ mờ như sprite; chỉ, vòng chỉ, tay đỡ vẫn theo animation 2D.
+- **Kết quả** (`benchmarks.md` §Task 5.11): intro 2 s (60 frame, 1920 × 1080) render trong 100 s.
+  - 1,8 s cho mỗi frame có tay (trung vị), beauty 32 mẫu chiếm phần lớn; cộng ~12 s nạp model MPFB mỗi lần chạy.
+  - Ghép vào video: 24 fps (sprite: 30 fps).
+  - So với sprite: cùng vị trí và hình dáng (đầu ngón trên đinh).
+  - Khác biệt nhìn thấy: khuỷu gập liên tục, ánh sáng đúng hướng không cần relight, nếp khuỷu rõ hơn.
+- **Giới hạn:**
+  - Không motion blur (sprite trung bình tới 5 mẫu trong một frame).
+  - Chỉ tay chính; tay đỡ vẫn là sprite.
+  - Chỉ cảnh nhìn từ trên xuống.
+  - Tay vươn quá tầm thì cánh tay thẳng và đầu vai có thể lộ trong khung (sprite kéo dài bằng lặp hàng pixel).
+  - Track và `render` phải cùng cảnh và tuỳ chọn, sai thì báo lỗi.
+  - Mỗi frame tạo lại vật liệu phụ kiện: đoạn dài (hàng nghìn frame) nên chia nhiều lần chạy (Blender bỏ qua frame đã có).
 
 ## C. Nhiều màu chỉ
 

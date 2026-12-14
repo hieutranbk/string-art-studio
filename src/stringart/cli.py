@@ -138,6 +138,18 @@ def _resolve_scene(scene: Path | None, preset: str | None) -> Path:
     )
 
 
+def _timing_overrides(duration: float | None, lines_per_second: float | None) -> dict[str, object]:
+    """Scene overrides of --duration / --lines-per-second (render and cinematic-track)."""
+    if duration is not None and lines_per_second is not None:
+        raise typer.BadParameter("use either --duration or --lines-per-second", param_hint="--duration")
+    overrides: dict[str, object] = {}
+    if duration is not None:
+        overrides |= {"timing.mode": "target_duration", "timing.target_duration_s": duration}
+    if lines_per_second is not None:
+        overrides |= {"timing.mode": "lines_per_second", "timing.lines_per_second": lines_per_second}
+    return overrides
+
+
 def _default_video_path(sequence: Path, preview: bool) -> Path:
     stem = sequence.name.removesuffix(".json").removesuffix(".stringart")
     return sequence.with_name(stem + (".preview.mp4" if preview else ".mp4"))
@@ -156,6 +168,12 @@ def render(
     duration: float | None = typer.Option(None, "--duration", help="Target total duration (s)"),
     lines_per_second: float | None = typer.Option(None, "--lines-per-second", help="Cruise speed (lines/s)"),
     preview: bool = typer.Option(False, "--preview", help="Half resolution, 15 fps"),
+    hand_frames: Path | None = typer.Option(
+        None,
+        "--hand-frames",
+        file_okay=False,
+        help="Cinematic hand frames rendered by Blender (scripts/hands/blender_cinematic.py)",
+    ),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="No progress bar"),
 ) -> None:
     """Render a making-of video from a sequence file."""
@@ -165,13 +183,7 @@ def render(
     from stringart.render import preview_scene, render_video, unsupported_features
     from stringart.render.encoder import EncoderError
 
-    if duration is not None and lines_per_second is not None:
-        raise typer.BadParameter("use either --duration or --lines-per-second", param_hint="--duration")
-    overrides: dict[str, object] = {}
-    if duration is not None:
-        overrides |= {"timing.mode": "target_duration", "timing.target_duration_s": duration}
-    if lines_per_second is not None:
-        overrides |= {"timing.mode": "lines_per_second", "timing.lines_per_second": lines_per_second}
+    overrides = _timing_overrides(duration, lines_per_second)
     scene_path = _resolve_scene(scene, preset)
     try:
         cfg = load_scene_config(scene_path, overrides)
@@ -193,7 +205,7 @@ def render(
             bar.update(done - bar.n)
 
     try:
-        res = render_video(sequence, cfg, out_path, progress)
+        res = render_video(sequence, cfg, out_path, progress, hand_frames)
     except (ValueError, OSError, EncoderError) as err:
         typer.echo(f"Error: {err}", err=True)
         raise typer.Exit(2) from err
@@ -209,6 +221,45 @@ def render(
     )
     for p in (res.video, res.thumbnail, res.markers):
         typer.echo(f"  {p}")
+
+
+@app.command("cinematic-track")
+def cinematic_track(
+    sequence: Path = typer.Argument(..., exists=True, dir_okay=False, help="*.stringart.json"),
+    out_dir: Path = typer.Option(..., "-o", "--out", file_okay=False, help="Track / hand frames directory"),
+    scene: Path | None = typer.Option(None, "-s", "--scene", help="Scene YAML"),
+    preset: str | None = typer.Option(None, "--preset", help="Scene preset name in configs/scene/"),
+    start: float = typer.Option(0.0, "--start", help="First second (video time)"),
+    end: float | None = typer.Option(None, "--end", help="End second (default: end of the intro)"),
+    detail: float = typer.Option(1.0, "--detail", min=0.25, max=4.0, help="Render px per output px"),
+    duration: float | None = typer.Option(None, "--duration", help="As render --duration"),
+    lines_per_second: float | None = typer.Option(None, "--lines-per-second", help="As render"),
+    preview: bool = typer.Option(False, "--preview", help="Half resolution, 15 fps (as render --preview)"),
+) -> None:
+    """Export the hand track for Blender cinematic frames (experimental, task 5.11).
+
+    Then: blender -b --python scripts/hands/blender_cinematic.py -- <out_dir>, and
+    stringart render ... --hand-frames <out_dir> (same scene and options)."""
+    from stringart.config import ConfigError, load_scene_config
+    from stringart.render import preview_scene
+    from stringart.render.cinematic import export_track
+
+    try:
+        cfg = load_scene_config(_resolve_scene(scene, preset), _timing_overrides(duration, lines_per_second))
+    except ConfigError as err:
+        typer.echo(f"Error: {err}", err=True)
+        raise typer.Exit(2) from err
+    if preview:
+        cfg = preview_scene(cfg)
+    try:
+        path = export_track(sequence, cfg, out_dir, start, end, detail)
+    except (ValueError, OSError) as err:
+        typer.echo(f"Error: {err}", err=True)
+        raise typer.Exit(2) from err
+    import json
+
+    n = len(json.loads(path.read_text(encoding="utf-8"))["frames"])
+    typer.echo(f"{n} hand frames -> {path}")
 
 
 @app.command()

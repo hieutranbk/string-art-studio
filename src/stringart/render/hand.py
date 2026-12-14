@@ -2248,6 +2248,26 @@ class HandAnimator:
         sh = self.shadow_spec(st.height, camera, zoom, pl.fingertip)
         self.rig.draw(frame, layers, self._opacity, camera, zoom, sh)
 
+    def render_image(
+        self,
+        frame: np.ndarray,
+        st: HandState,
+        image: np.ndarray | None,
+        m: np.ndarray | None,
+        camera: np.ndarray | None = None,
+        zoom: float = 1.0,
+    ) -> None:
+        """Cinematic mode (task 5.11): draw a Blender-rendered hand frame (premultiplied RGBA, `m` 2x3
+        image -> layout px) instead of the main hand's sprites; the support hand and the shadow as in
+        `render`. `image` None: the main hand is out of view."""
+        from stringart.render.cinematic import draw_image
+
+        self._draw_support(frame, camera, zoom)
+        if image is None or m is None or not st.visible:
+            return
+        mm = m if camera is None else compose_affine(camera, m)
+        draw_image(frame, image, mm, self._opacity, self.shadow_spec(st.height, camera, zoom, st.xy))
+
     def render_samples(
         self,
         frame: np.ndarray,

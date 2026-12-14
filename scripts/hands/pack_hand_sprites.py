@@ -44,6 +44,7 @@ import numpy as np
 from PIL import Image
 
 from stringart.generator.darkness import linear_to_srgb, srgb_to_linear
+from stringart.render.cinematic import pack_nails
 from stringart.render.relight import (
     NORMAL_BLUR_PX,
     RelightMaps,
@@ -248,13 +249,8 @@ def pack_pose(
     # nails: shading + tip + finger id + coverage, cropped
     nails = _load(raw / f"{name}.nails.png")[:cut, x0:x1][y0:]
     tip = _load(raw / f"{name}.nailtip.png")[:cut, x0:x1][y0:]
-    cov = nails[..., 3]
-    shade = (nails[..., :3].astype(np.float32) @ np.array([0.2126, 0.7152, 0.0722])).clip(0, 255)
-    fid_lin = _srgb_to_linear(tip[..., 1].astype(np.float32) / 255.0)
-    fid = np.clip(np.rint(fid_lin / 0.2), 0, 5).astype(np.uint8)
-    packed = np.dstack([shade.astype(np.uint8), tip[..., 0], (fid * 51).astype(np.uint8), cov])
-    packed[cov == 0] = 0
-    nb = _bbox(cov)
+    packed = pack_nails(nails, tip)
+    nb = _bbox(packed[..., 3])
     nail_info = None
     if nb is not None:
         nx0, ny0, nx1, ny1 = nb

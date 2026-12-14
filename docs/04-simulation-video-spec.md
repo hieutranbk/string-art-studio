@@ -387,6 +387,28 @@ Camera: `camera.intro_focus_first_pin: true` (mặc định). Khi có tay, intro
 
 `sheet:` và `hands.second_hand_on_sheet` đã bỏ khỏi config và preset (task 3.1); config cũ có các key này sẽ báo lỗi. Khi chạy `--preview`, `scale_scene` scale cả các kích thước px của tay (neo vai, cuộn chỉ, bán kính vòng, bóng).
 
+### 5.9 Chế độ cinematic (thử nghiệm, task 5.11, `render/cinematic.py`)
+Thay sprite tay chính bằng frame render từng cái trong Blender, cho đoạn ngắn cần cận cảnh đẹp (mặc định: intro). Chỉ cảnh nhìn từ trên xuống.
+1. `stringart cinematic-track <json> -s <scene> -o <dir> [--start s] [--end s] [--detail k]` phát lại animation tay của lần render và ghi `track.json`. Mỗi frame gồm:
+   - đầu ngón (px bố cục), hướng và khoảng cách tới vai;
+   - tư thế + tư thế đang tắt + trọng số;
+   - px bố cục mỗi đơn vị Blender, zoom camera × `detail`;
+   - 4 góc khung nhìn (tương đối đầu ngón, có lề cho bóng), hướng sáng cảnh;
+   - tay trái: các giá trị đã soi gương (rig là tay phải).
+2. `blender -b --python scripts/hands/blender_cinematic.py -- <dir> [--samples 32] [--force]`, mỗi frame:
+   - trộn tư thế ngón 3D;
+   - giải độ gập khuỷu sao cho vai đúng khoảng cách (cẳng tay và bàn tay như sprite);
+   - camera trực giao xoay theo hướng tay, 1 px render / px output, chỉ phần trong khung nhìn; mặt trời theo ánh sáng cảnh;
+   - ghi `f<frame>.beauty/.nails/.nailtip.png` + `frames.json` (pixel đầu ngón, zoom, thời gian).
+3. `stringart render ... --hand-frames <dir>`: frame có trong `frames.json` vẽ ảnh Blender:
+   - sơn móng như sprite, bóng tay như §5.7, qua ma trận camera;
+   - frame tay ngoài khung: không vẽ tay chính;
+   - frame khác: sprite.
+   - Chỉ, vòng chỉ và tay đỡ không đổi.
+   - Kích thước, fps hay phụ kiện của track khác cảnh thì báo lỗi.
+
+Chi phí đo ở `benchmarks.md` §Task 5.11 (khoảng 1,8 s mỗi frame có tay).
+
 ## 6. Camera
 
 | Pha | Hành vi |
