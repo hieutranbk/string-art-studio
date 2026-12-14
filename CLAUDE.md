@@ -4,7 +4,7 @@ Phần mềm sinh **string art tròn** từ ảnh (thứ tự nối đinh) và x
 Người dùng giao tiếp bằng **tiếng Việt**; trả lời bằng tiếng Việt, còn code, comment, tên biến và commit message viết bằng tiếng Anh.
 
 ## Trạng thái hiện tại
-Giai đoạn 0–3 xong; giai đoạn 4 **tạm dừng sau task 4.1** (Gradio UI); giai đoạn 5A (generator v2, 5.1–5.5) xong, mặc định mới greedy + refine; 5B: 5.7–5.9 xong (sprite tay relight theo hướng sáng cảnh; `hands.json` v3 hai lớp: cánh tay theo mức với tới + chuỗi khung), tiếp theo 5.10 (tuỳ chọn) hoặc 5C. Phiên mới: đọc `docs/08-handoff.md` trước (trạng thái, bản đồ code, cách kiểm thử UI, các bẫy đã gặp, việc tiếp theo 4.2–4.5).
+Giai đoạn 0–3 xong; giai đoạn 4 **tạm dừng sau task 4.1** (Gradio UI); giai đoạn 5A (generator v2, 5.1–5.5) xong, mặc định mới greedy + refine; 5B: 5.7–5.10 xong (sprite tay relight theo hướng sáng cảnh; `hands.json` v3 hai lớp: cánh tay theo mức với tới + chuỗi khung; cảnh nghiêng 3/4 `view.tilt_deg` + bộ sprite `tilt35`), tiếp theo 5C (5.11 tuỳ chọn). Phiên mới: đọc `docs/08-handoff.md` trước (trạng thái, bản đồ code, cách kiểm thử UI, các bẫy đã gặp, việc tiếp theo 4.2–4.5).
 
 ## Tài liệu nguồn (đọc trước khi code)
 - `docs/08-handoff.md`: **trạng thái, bàn giao, việc tiếp theo**
@@ -60,5 +60,5 @@ python -m pytest -q -m ""                # cả test slow (ffmpeg / render)
 - Khi sửa spec (thay đổi thiết kế), cập nhật file trong `docs/` tương ứng trong cùng thay đổi.
 - Lỗi numba khó đọc: chạy lại với `NUMBA_DISABLE_JIT=1` để debug bằng Python thuần.
 - UI: logic đặt trong `src/stringart/ui/logic.py` (không import Gradio, có test); `ui/app.py` chỉ dựng widget. Kiểm thử UI thật qua `gradio_client` hoặc Chrome headless + DevTools Protocol (`docs/08-handoff.md` §5). Bẫy Gradio 6.33 (`gr.HTML` props, `gr.Progress`, `.input` vs `.change`): `docs/08-handoff.md` §6.
-- File YAML trong `configs/scene/` ngoài 4 preset có sẵn, và trong `configs/scene/speed/` ngoài `tung_doan_vi_du`, là preset người dùng lưu từ UI: không sửa / commit khi chưa hỏi.
+- File YAML trong `configs/scene/` ngoài 5 preset có sẵn (`horizontal_wood`, `minimal_bg`, `tilted_wood_34`, `topdown_wood_landscape`, `topdown_wood_vertical`), và trong `configs/scene/speed/` ngoài `tung_doan_vi_du`, là preset người dùng lưu từ UI: không sửa / commit khi chưa hỏi.
 - Bash trên Windows: heredoc dài dễ hỏng ký tự `'` / `\n`; vá nhiều dòng thì ghi script Python ra file tạm rồi chạy, hoặc dùng công cụ Edit.

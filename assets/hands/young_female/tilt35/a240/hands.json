@@ -1,0 +1,1403 @@
+{
+ "version": 3,
+ "name": "hands_tilt35_pack/a240",
+ "hand": "right",
+ "source": "MakeHuman / MPFB2 (CC0), rendered by scripts/hands/blender_hand.py",
+ "license": "CC0-1.0",
+ "light_from": "upper-left",
+ "accessories": [
+  "gold_bangle",
+  "pearl_beads",
+  "red_string",
+  "ring",
+  "silver_chain"
+ ],
+ "relightable": false,
+ "view": {
+  "tilt_deg": 35.0,
+  "azimuth_deg": 240.0
+ },
+ "poses": {
+  "pinch": {
+   "file": "pinch.png",
+   "size": [
+    443,
+    497
+   ],
+   "fingertip": [
+    72.81,
+    467.75
+   ],
+   "thread_exit": [
+    182.16,
+    315.22
+   ],
+   "wrist": [
+    237.54,
+    202.97
+   ],
+   "arm_exit": [
+    401.58,
+    44.61
+   ],
+   "arm_exit_width": 93,
+   "elbow": [
+    565.62,
+    -113.74
+   ],
+   "arm_direction_deg": -52.15,
+   "hand_width_px": 145.66,
+   "height_range_px": null,
+   "nails": {
+    "file": "pinch.nails.png",
+    "offset": [
+     4,
+     354
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "pinch.gold_bangle.png",
+     "offset": [
+      232,
+      121
+     ]
+    },
+    "pearl_beads": {
+     "file": "pinch.pearl_beads.png",
+     "offset": [
+      211,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "pinch.red_string.png",
+     "offset": [
+      216,
+      161
+     ]
+    },
+    "ring": {
+     "file": "pinch.ring.png",
+     "offset": [
+      56,
+      304
+     ]
+    },
+    "silver_chain": {
+     "file": "pinch.silver_chain.png",
+     "offset": [
+      224,
+      149
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.333369,
+     0.577286,
+     41.135322
+    ],
+    [
+     -0.472907,
+     -0.27299,
+     538.111888
+    ]
+   ],
+   "lift": {
+    "fingertip": 74.701,
+    "thread_exit": 284.266,
+    "wrist": 302.949,
+    "elbow": 385.429
+   }
+  },
+  "pinch_reach": {
+   "file": "pinch_reach.png",
+   "size": [
+    479,
+    477
+   ],
+   "fingertip": [
+    73.03,
+    447.49
+   ],
+   "thread_exit": [
+    198.11,
+    311.1
+   ],
+   "wrist": [
+    274.2,
+    203.39
+   ],
+   "arm_exit": [
+    438.32,
+    44.96
+   ],
+   "arm_exit_width": 93,
+   "elbow": [
+    602.43,
+    -113.47
+   ],
+   "arm_direction_deg": -47.78,
+   "hand_width_px": 145.85,
+   "height_range_px": null,
+   "nails": {
+    "file": "pinch_reach.nails.png",
+    "offset": [
+     4,
+     323
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "pinch_reach.gold_bangle.png",
+     "offset": [
+      268,
+      120
+     ]
+    },
+    "pearl_beads": {
+     "file": "pinch_reach.pearl_beads.png",
+     "offset": [
+      248,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "pinch_reach.red_string.png",
+     "offset": [
+      253,
+      162
+     ]
+    },
+    "ring": {
+     "file": "pinch_reach.ring.png",
+     "offset": [
+      73,
+      282
+     ]
+    },
+    "silver_chain": {
+     "file": "pinch_reach.silver_chain.png",
+     "offset": [
+      261,
+      150
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.333426,
+     0.577535,
+     46.51791
+    ],
+    [
+     -0.473129,
+     -0.273129,
+     514.176721
+    ]
+   ],
+   "lift": {
+    "fingertip": 61.169,
+    "thread_exit": 269.414,
+    "wrist": 302.961,
+    "elbow": 385.444
+   }
+  },
+  "wrap_a": {
+   "file": "wrap_a.png",
+   "size": [
+    371,
+    560
+   ],
+   "fingertip": [
+    75.18,
+    504.78
+   ],
+   "thread_exit": [
+    146.69,
+    330.44
+   ],
+   "wrist": [
+    165.65,
+    202.99
+   ],
+   "arm_exit": [
+    329.68,
+    44.65
+   ],
+   "arm_exit_width": 94,
+   "elbow": [
+    493.7,
+    -113.7
+   ],
+   "arm_direction_deg": -61.05,
+   "hand_width_px": 153.1,
+   "height_range_px": null,
+   "nails": {
+    "file": "wrap_a.nails.png",
+    "offset": [
+     5,
+     394
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "wrap_a.gold_bangle.png",
+     "offset": [
+      159,
+      120
+     ]
+    },
+    "pearl_beads": {
+     "file": "wrap_a.pearl_beads.png",
+     "offset": [
+      139,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "wrap_a.red_string.png",
+     "offset": [
+      144,
+      161
+     ]
+    },
+    "ring": {
+     "file": "wrap_a.ring.png",
+     "offset": [
+      24,
+      347
+     ]
+    },
+    "silver_chain": {
+     "file": "wrap_a.silver_chain.png",
+     "offset": [
+      152,
+      149
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.33324,
+     0.577171,
+     54.372092
+    ],
+    [
+     -0.472779,
+     -0.272966,
+     582.246081
+    ]
+   ],
+   "lift": {
+    "fingertip": 111.348,
+    "thread_exit": 261.551,
+    "wrist": 303.002,
+    "elbow": 385.497
+   }
+  },
+  "wrap_b": {
+   "file": "wrap_b.png",
+   "size": [
+    457,
+    435
+   ],
+   "fingertip": [
+    95.61,
+    405.83
+   ],
+   "thread_exit": [
+    173.06,
+    312.38
+   ],
+   "wrist": [
+    252.41,
+    203.18
+   ],
+   "arm_exit": [
+    416.47,
+    44.79
+   ],
+   "arm_exit_width": 94,
+   "elbow": [
+    580.54,
+    -113.6
+   ],
+   "arm_direction_deg": -48.37,
+   "hand_width_px": 147.98,
+   "height_range_px": null,
+   "nails": {
+    "file": "wrap_b.nails.png",
+    "offset": [
+     4,
+     357
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "wrap_b.gold_bangle.png",
+     "offset": [
+      246,
+      120
+     ]
+    },
+    "pearl_beads": {
+     "file": "wrap_b.pearl_beads.png",
+     "offset": [
+      226,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "wrap_b.red_string.png",
+     "offset": [
+      231,
+      162
+     ]
+    },
+    "ring": {
+     "file": "wrap_b.ring.png",
+     "offset": [
+      50,
+      279
+     ]
+    },
+    "silver_chain": {
+     "file": "wrap_b.silver_chain.png",
+     "offset": [
+      239,
+      150
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.33329,
+     0.577244,
+     51.653394
+    ],
+    [
+     -0.472887,
+     -0.272984,
+     490.325009
+    ]
+   ],
+   "lift": {
+    "fingertip": 0.0,
+    "thread_exit": 256.252,
+    "wrist": 303.028,
+    "elbow": 385.53
+   }
+  },
+  "tug": {
+   "file": "tug.png",
+   "size": [
+    470,
+    459
+   ],
+   "fingertip": [
+    61.49,
+    434.25
+   ],
+   "thread_exit": [
+    191.34,
+    298.87
+   ],
+   "wrist": [
+    265.18,
+    203.15
+   ],
+   "arm_exit": [
+    429.3,
+    44.72
+   ],
+   "arm_exit_width": 93,
+   "elbow": [
+    593.42,
+    -113.71
+   ],
+   "arm_direction_deg": -46.64,
+   "hand_width_px": 139.07,
+   "height_range_px": null,
+   "nails": {
+    "file": "tug.nails.png",
+    "offset": [
+     4,
+     360
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "tug.gold_bangle.png",
+     "offset": [
+      259,
+      120
+     ]
+    },
+    "pearl_beads": {
+     "file": "tug.pearl_beads.png",
+     "offset": [
+      239,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "tug.red_string.png",
+     "offset": [
+      244,
+      162
+     ]
+    },
+    "ring": {
+     "file": "tug.ring.png",
+     "offset": [
+      67,
+      271
+     ]
+    },
+    "silver_chain": {
+     "file": "tug.silver_chain.png",
+     "offset": [
+      252,
+      150
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.333493,
+     0.577626,
+     43.385019
+    ],
+    [
+     -0.473187,
+     -0.273172,
+     518.181625
+    ]
+   ],
+   "lift": {
+    "fingertip": 116.185,
+    "thread_exit": 308.257,
+    "wrist": 302.923,
+    "elbow": 385.396
+   }
+  },
+  "rest": {
+   "file": "rest.png",
+   "size": [
+    463,
+    518
+   ],
+   "fingertip": [
+    99.83,
+    486.04
+   ],
+   "thread_exit": [
+    201.07,
+    320.92
+   ],
+   "wrist": [
+    257.56,
+    203.04
+   ],
+   "arm_exit": [
+    421.59,
+    44.69
+   ],
+   "arm_exit_width": 94,
+   "elbow": [
+    585.63,
+    -113.67
+   ],
+   "arm_direction_deg": -53.91,
+   "hand_width_px": 148.28,
+   "height_range_px": null,
+   "nails": {
+    "file": "rest.nails.png",
+    "offset": [
+     4,
+     357
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "rest.gold_bangle.png",
+     "offset": [
+      251,
+      120
+     ]
+    },
+    "pearl_beads": {
+     "file": "rest.pearl_beads.png",
+     "offset": [
+      231,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "rest.red_string.png",
+     "offset": [
+      237,
+      162
+     ]
+    },
+    "ring": {
+     "file": "rest.ring.png",
+     "offset": [
+      73,
+      310
+     ]
+    },
+    "silver_chain": {
+     "file": "rest.silver_chain.png",
+     "offset": [
+      244,
+      149
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.333345,
+     0.577369,
+     57.384467
+    ],
+    [
+     -0.472949,
+     -0.273057,
+     567.130359
+    ]
+   ],
+   "lift": {
+    "fingertip": 103.374,
+    "thread_exit": 264.139,
+    "wrist": 302.911,
+    "elbow": 385.38
+   }
+  },
+  "wrap_1": {
+   "file": "wrap_1.png",
+   "size": [
+    387,
+    525
+   ],
+   "fingertip": [
+    71.82,
+    491.35
+   ],
+   "thread_exit": [
+    152.5,
+    329.13
+   ],
+   "wrist": [
+    182.32,
+    202.92
+   ],
+   "arm_exit": [
+    346.33,
+    44.59
+   ],
+   "arm_exit_width": 93,
+   "elbow": [
+    510.34,
+    -113.74
+   ],
+   "arm_direction_deg": -58.43,
+   "hand_width_px": 151.79,
+   "height_range_px": null,
+   "nails": {
+    "file": "wrap_1.nails.png",
+    "offset": [
+     5,
+     430
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "wrap_1.gold_bangle.png",
+     "offset": [
+      176,
+      120
+     ]
+    },
+    "pearl_beads": {
+     "file": "wrap_1.pearl_beads.png",
+     "offset": [
+      156,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "wrap_1.red_string.png",
+     "offset": [
+      162,
+      162
+     ]
+    },
+    "ring": {
+     "file": "wrap_1.ring.png",
+     "offset": [
+      29,
+      337
+     ]
+    },
+    "silver_chain": {
+     "file": "wrap_1.silver_chain.png",
+     "offset": [
+      169,
+      149
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.333194,
+     0.577093,
+     55.275648
+    ],
+    [
+     -0.472711,
+     -0.272934,
+     541.143979
+    ]
+   ],
+   "lift": {
+    "fingertip": 64.793,
+    "thread_exit": 260.134,
+    "wrist": 303.008,
+    "elbow": 385.504
+   }
+  },
+  "wrap_2": {
+   "file": "wrap_2.png",
+   "size": [
+    404,
+    492
+   ],
+   "fingertip": [
+    75.53,
+    466.84
+   ],
+   "thread_exit": [
+    157.14,
+    326.95
+   ],
+   "wrist": [
+    198.7,
+    202.98
+   ],
+   "arm_exit": [
+    362.7,
+    44.66
+   ],
+   "arm_exit_width": 93,
+   "elbow": [
+    526.71,
+    -113.66
+   ],
+   "arm_direction_deg": -55.78,
+   "hand_width_px": 150.53,
+   "height_range_px": null,
+   "nails": {
+    "file": "wrap_2.nails.png",
+    "offset": [
+     4,
+     416
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "wrap_2.gold_bangle.png",
+     "offset": [
+      193,
+      120
+     ]
+    },
+    "pearl_beads": {
+     "file": "wrap_2.pearl_beads.png",
+     "offset": [
+      172,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "wrap_2.red_string.png",
+     "offset": [
+      177,
+      162
+     ]
+    },
+    "ring": {
+     "file": "wrap_2.ring.png",
+     "offset": [
+      32,
+      326
+     ]
+    },
+    "silver_chain": {
+     "file": "wrap_2.silver_chain.png",
+     "offset": [
+      185,
+      149
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.333195,
+     0.577159,
+     49.567477
+    ],
+    [
+     -0.472807,
+     -0.272967,
+     527.709132
+    ]
+   ],
+   "lift": {
+    "fingertip": 36.988,
+    "thread_exit": 258.77,
+    "wrist": 302.958,
+    "elbow": 385.441
+   }
+  },
+  "wrap_3": {
+   "file": "wrap_3.png",
+   "size": [
+    420,
+    477
+   ],
+   "fingertip": [
+    82.05,
+    442.99
+   ],
+   "thread_exit": [
+    161.34,
+    323.9
+   ],
+   "wrist": [
+    215.31,
+    203.35
+   ],
+   "arm_exit": [
+    379.4,
+    44.95
+   ],
+   "arm_exit_width": 93,
+   "elbow": [
+    543.49,
+    -113.46
+   ],
+   "arm_direction_deg": -53.24,
+   "hand_width_px": 149.46,
+   "height_range_px": null,
+   "nails": {
+    "file": "wrap_3.nails.png",
+    "offset": [
+     4,
+     400
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "wrap_3.gold_bangle.png",
+     "offset": [
+      209,
+      121
+     ]
+    },
+    "pearl_beads": {
+     "file": "wrap_3.pearl_beads.png",
+     "offset": [
+      189,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "wrap_3.red_string.png",
+     "offset": [
+      194,
+      162
+     ]
+    },
+    "ring": {
+     "file": "wrap_3.ring.png",
+     "offset": [
+      36,
+      313
+     ]
+    },
+    "silver_chain": {
+     "file": "wrap_3.silver_chain.png",
+     "offset": [
+      202,
+      150
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.33335,
+     0.577365,
+     45.595482
+    ],
+    [
+     -0.472904,
+     -0.273074,
+     515.128121
+    ]
+   ],
+   "lift": {
+    "fingertip": 20.584,
+    "thread_exit": 257.674,
+    "wrist": 303.019,
+    "elbow": 385.519
+   }
+  },
+  "wrap_4": {
+   "file": "wrap_4.png",
+   "size": [
+    438,
+    457
+   ],
+   "fingertip": [
+    88.61,
+    422.44
+   ],
+   "thread_exit": [
+    166.11,
+    318.38
+   ],
+   "wrist": [
+    232.78,
+    202.81
+   ],
+   "arm_exit": [
+    396.76,
+    44.51
+   ],
+   "arm_exit_width": 93,
+   "elbow": [
+    560.75,
+    -113.8
+   ],
+   "arm_direction_deg": -50.81,
+   "hand_width_px": 148.46,
+   "height_range_px": null,
+   "nails": {
+    "file": "wrap_4.nails.png",
+    "offset": [
+     4,
+     379
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "wrap_4.gold_bangle.png",
+     "offset": [
+      226,
+      120
+     ]
+    },
+    "pearl_beads": {
+     "file": "wrap_4.pearl_beads.png",
+     "offset": [
+      206,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "wrap_4.red_string.png",
+     "offset": [
+      212,
+      162
+     ]
+    },
+    "ring": {
+     "file": "wrap_4.ring.png",
+     "offset": [
+      41,
+      296
+     ]
+    },
+    "silver_chain": {
+     "file": "wrap_4.silver_chain.png",
+     "offset": [
+      219,
+      149
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.333249,
+     0.5771,
+     45.313417
+    ],
+    [
+     -0.472709,
+     -0.272924,
+     501.334035
+    ]
+   ],
+   "lift": {
+    "fingertip": 8.175,
+    "thread_exit": 256.739,
+    "wrist": 302.962,
+    "elbow": 385.446
+   }
+  },
+  "tug_1": {
+   "file": "tug_1.png",
+   "size": [
+    451,
+    486
+   ],
+   "fingertip": [
+    68.16,
+    458.01
+   ],
+   "thread_exit": [
+    184.55,
+    310.7
+   ],
+   "wrist": [
+    246.22,
+    203.36
+   ],
+   "arm_exit": [
+    410.33,
+    44.93
+   ],
+   "arm_exit_width": 93,
+   "elbow": [
+    574.44,
+    -113.49
+   ],
+   "arm_direction_deg": -50.36,
+   "hand_width_px": 143.7,
+   "height_range_px": null,
+   "nails": {
+    "file": "tug_1.nails.png",
+    "offset": [
+     4,
+     387
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "tug_1.gold_bangle.png",
+     "offset": [
+      240,
+      121
+     ]
+    },
+    "pearl_beads": {
+     "file": "tug_1.pearl_beads.png",
+     "offset": [
+      220,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "tug_1.red_string.png",
+     "offset": [
+      225,
+      162
+     ]
+    },
+    "ring": {
+     "file": "tug_1.ring.png",
+     "offset": [
+      59,
+      294
+     ]
+    },
+    "silver_chain": {
+     "file": "tug_1.silver_chain.png",
+     "offset": [
+      233,
+      149
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.333475,
+     0.577538,
+     40.878729
+    ],
+    [
+     -0.473055,
+     -0.273136,
+     532.701578
+    ]
+   ],
+   "lift": {
+    "fingertip": 87.884,
+    "thread_exit": 291.918,
+    "wrist": 302.963,
+    "elbow": 385.447
+   }
+  },
+  "tug_2": {
+   "file": "tug_2.png",
+   "size": [
+    461,
+    473
+   ],
+   "fingertip": [
+    64.99,
+    446.67
+   ],
+   "thread_exit": [
+    188.24,
+    305.09
+   ],
+   "wrist": [
+    256.1,
+    203.27
+   ],
+   "arm_exit": [
+    420.23,
+    44.82
+   ],
+   "arm_exit_width": 93,
+   "elbow": [
+    584.37,
+    -113.64
+   ],
+   "arm_direction_deg": -48.52,
+   "hand_width_px": 141.51,
+   "height_range_px": null,
+   "nails": {
+    "file": "tug_2.nails.png",
+    "offset": [
+     4,
+     374
+    ]
+   },
+   "accessories": {
+    "gold_bangle": {
+     "file": "tug_2.gold_bangle.png",
+     "offset": [
+      250,
+      121
+     ]
+    },
+    "pearl_beads": {
+     "file": "tug_2.pearl_beads.png",
+     "offset": [
+      230,
+      149
+     ]
+    },
+    "red_string": {
+     "file": "tug_2.red_string.png",
+     "offset": [
+      235,
+      162
+     ]
+    },
+    "ring": {
+     "file": "tug_2.ring.png",
+     "offset": [
+      63,
+      283
+     ]
+    },
+    "silver_chain": {
+     "file": "tug_2.silver_chain.png",
+     "offset": [
+      243,
+      149
+     ]
+    }
+   },
+   "relight": null,
+   "ground": [
+    [
+     -0.333393,
+     0.577553,
+     42.217699
+    ],
+    [
+     -0.473128,
+     -0.273149,
+     525.892613
+    ]
+   ],
+   "lift": {
+    "fingertip": 101.782,
+    "thread_exit": 299.987,
+    "wrist": 303.001,
+    "elbow": 385.496
+   }
+  }
+ },
+ "arms": {
+  "arm_0": {
+   "file": "arm_0.png",
+   "size": [
+    221,
+    162
+   ],
+   "bend_deg": 105.0,
+   "wrist": [
+    -59.35,
+    47.78
+   ],
+   "elbow": [
+    168.7,
+    42.38
+   ],
+   "shoulder": [
+    168.7,
+    240.61
+   ],
+   "arm_exit": [
+    172.0,
+    161.0
+   ],
+   "arm_exit_width": 85,
+   "light_dir": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "ground": [
+    [
+     0.611455,
+     -0.05696,
+     -38.085175
+    ],
+    [
+     0.173011,
+     0.578913,
+     20.172151
+    ]
+   ],
+   "lift": {
+    "wrist": 151.581,
+    "elbow": 192.85,
+    "shoulder": 277.197
+   }
+  },
+  "arm_1": {
+   "file": "arm_1.png",
+   "size": [
+    215,
+    232
+   ],
+   "bend_deg": 80.0,
+   "wrist": [
+    -44.4,
+    -1.44
+   ],
+   "elbow": [
+    162.44,
+    94.34
+   ],
+   "shoulder": [
+    162.44,
+    323.18
+   ],
+   "arm_exit": [
+    166.5,
+    231.0
+   ],
+   "arm_exit_width": 82,
+   "light_dir": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "ground": [
+    [
+     0.557287,
+     -0.078383,
+     -47.022074
+    ],
+    [
+     0.176398,
+     0.627317,
+     23.676741
+    ]
+   ],
+   "lift": {
+    "wrist": 151.558,
+    "elbow": 192.821,
+    "shoulder": 277.155
+   }
+  },
+  "arm_2": {
+   "file": "arm_2.png",
+   "size": [
+    194,
+    286
+   ],
+   "bend_deg": 58.0,
+   "wrist": [
+    -26.65,
+    -23.36
+   ],
+   "elbow": [
+    137.4,
+    135.08
+   ],
+   "shoulder": [
+    137.4,
+    385.75
+   ],
+   "arm_exit": [
+    143.0,
+    285.0
+   ],
+   "arm_exit_width": 87,
+   "light_dir": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "ground": [
+    [
+     0.539649,
+     -0.084054,
+     -52.740263
+    ],
+    [
+     0.111808,
+     0.656927,
+     0.59414
+    ]
+   ],
+   "lift": {
+    "wrist": 151.541,
+    "elbow": 192.801,
+    "shoulder": 277.124
+   }
+  },
+  "arm_3": {
+   "file": "arm_3.png",
+   "size": [
+    157,
+    317
+   ],
+   "bend_deg": 36.0,
+   "wrist": [
+    -5.97,
+    -40.86
+   ],
+   "elbow": [
+    101.69,
+    160.09
+   ],
+   "shoulder": [
+    101.69,
+    420.88
+   ],
+   "arm_exit": [
+    102.5,
+    316.0
+   ],
+   "arm_exit_width": 88,
+   "light_dir": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "ground": [
+    [
+     0.549753,
+     -0.080903,
+     -52.676617
+    ],
+    [
+     0.027138,
+     0.657597,
+     -16.818574
+    ]
+   ],
+   "lift": {
+    "wrist": 151.519,
+    "elbow": 192.771,
+    "shoulder": 277.081
+   }
+  },
+  "arm_4": {
+   "file": "arm_4.png",
+   "size": [
+    110,
+    326
+   ],
+   "bend_deg": 14.0,
+   "wrist": [
+    16.16,
+    -54.59
+   ],
+   "elbow": [
+    55.55,
+    170.2
+   ],
+   "shoulder": [
+    55.55,
+    429.84
+   ],
+   "arm_exit": [
+    53.5,
+    325.0
+   ],
+   "arm_exit_width": 86,
+   "light_dir": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "ground": [
+    [
+     0.582707,
+     -0.069735,
+     -47.555804
+    ],
+    [
+     -0.041042,
+     0.63034,
+     -31.717215
+    ]
+   ],
+   "lift": {
+    "wrist": 151.526,
+    "elbow": 192.78,
+    "shoulder": 277.096
+   }
+  }
+ },
+ "sequences": {
+  "wrap": [
+   "wrap_a",
+   "wrap_1",
+   "wrap_2",
+   "wrap_3",
+   "wrap_4",
+   "wrap_b"
+  ],
+  "tug": [
+   "pinch",
+   "tug_1",
+   "tug_2",
+   "tug"
+  ]
+ }
+}

@@ -39,7 +39,13 @@ OUTPUT_ROOT = Path("outputs") / "ui"
 LIVE_PREVIEW_SIZE = 480
 CropMode = Literal["face", "center", "manual"]
 SpeedMode = Literal["preset", "duration", "seconds_per_line", "segments"]
-BUILTIN_SCENES = ("horizontal_wood", "minimal_bg", "topdown_wood_landscape", "topdown_wood_vertical")
+BUILTIN_SCENES = (
+    "horizontal_wood",
+    "minimal_bg",
+    "tilted_wood_34",
+    "topdown_wood_landscape",
+    "topdown_wood_vertical",
+)
 DEFAULT_SEGMENTS = [[25.0, 0.1], [25.0, 0.05], [2.0, 1.0], [None, 0.01]]  # [% of lines, s/line]
 
 
@@ -319,9 +325,14 @@ def scene_preview(cfg: SceneConfig, width: int = 480) -> np.ndarray:
     from stringart.config import PinNumbering
     from stringart.render import scale_scene
     from stringart.render.scene import build_static_layers
+    from stringart.render.view import TiltView
 
     small = scale_scene(cfg, width / cfg.output.width)
-    rgba = build_static_layers(small, 200, PinNumbering(), 600).compose()
+    view = TiltView.from_scene(small)  # 3/4 tilted scenes: the flat layout seen by the camera
+    plane = small if view is None else view.plane_scene(small)
+    rgba = build_static_layers(plane, 200, PinNumbering(), 600).compose()
+    if view is not None:
+        rgba = view.warp(rgba)
     return np.ascontiguousarray(rgba[..., :3])
 
 

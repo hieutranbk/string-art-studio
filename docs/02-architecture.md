@@ -36,7 +36,7 @@ stringart-studio/
 │     └─ speed/                         ← preset Draw Speed (khối timing:) dùng lại với mọi cảnh (UI, 04 §10)
 ├─ assets/
 │  ├─ textures/      (wood_table.jpg, paper.jpg, board_rim.png …)
-│  ├─ hands/         (bộ sprite tay: young_female/ = 12 tư thế/khung + 5 mức cánh tay + mask móng + phụ kiện + map relight + hands.json v3)
+│  ├─ hands/         (bộ sprite tay: young_female/ = 12 tư thế/khung + 5 mức cánh tay + mask móng + phụ kiện + map relight + hands.json v3; young_female/tilt35/ = cùng bộ nhìn nghiêng 35°, 12 góc phương vị, cho cảnh 3/4)
 │  ├─ fonts/         (font số trên vành đinh)
 │  └─ audio/         (nhạc nền / tiếng "tách" khi móc chỉ, tuỳ chọn)
 ├─ src/stringart/
@@ -60,6 +60,8 @@ stringart-studio/
 │  │  ├─ scene.py               ← dựng cảnh: bàn, khung, đinh, số
 │  │  ├─ hand.py                ← tay người thợ: đặt tay, cử chỉ đi chỉ, chỉ tự do
 │  │  ├─ relight.py             ← map relight của sprite tay (albedo / normal / AO / spec / độ cao), mô hình shading
+│  │  ├─ hand_tilt.py           ← tay trong cảnh nghiêng 3/4: bộ sprite theo góc phương vị, vẽ qua homography (task 5.10)
+│  │  ├─ view.py                ← camera nghiêng 3/4: canvas mặt phẳng, homography mặt bàn → màn hình (task 5.10)
 │  │  ├─ camera.py              ← zoom/pan/shake
 │  │  ├─ timeline.py            ← lập lịch: line nào ở frame nào, Draw Speed
 │  │  ├─ compositor.py          ← ghép các lớp thành frame

@@ -11,9 +11,9 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 | 2. Simulator Level 1 | Xong, mốc M2 | Cảnh, lớp chỉ, timeline, camera, hậu kỳ, encoder |
 | 3. Tay người thợ | Xong, mốc M3 | Sprite Blender + MPFB2, cử chỉ đi chỉ, **timelapse** (3.10), nhịp mỏi tay, intro/outro, overlay, 3 preset |
 | 4. UI và hoàn thiện | **Tạm dừng sau 4.1** | 4.1 Gradio app xong; 4.2–4.5 chưa làm |
-| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; **5A xong** (5.1–5.5: ma trận miền log, FISTA, `refine.py`, `euler.py`, tích hợp `algorithm: linear`; mặc định mới greedy + refine, 09 §A.4); 5B: **5.7–5.9 xong** (pass relight + `hands.json` v2, relight lúc chạy theo hướng sáng cảnh, bộ v3 hai lớp: cánh tay theo mức với tới IK + chuỗi khung quấn / giật, 09 §B.4–B.6); tiếp theo 5.10 (tuỳ chọn) hoặc 5C |
+| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; **5A xong** (5.1–5.5: ma trận miền log, FISTA, `refine.py`, `euler.py`, tích hợp `algorithm: linear`; mặc định mới greedy + refine, 09 §A.4); 5B: **5.7–5.10 xong** (pass relight + `hands.json` v2, relight lúc chạy theo hướng sáng cảnh, bộ v3 hai lớp: cánh tay theo mức với tới IK + chuỗi khung quấn / giật, cảnh nghiêng 3/4 + bộ sprite `tilt35` theo 12 góc phương vị, 09 §B.4–B.7); tiếp theo 5C (5.11 cinematic là thử nghiệm, tuỳ chọn) |
 
-- Test: `python -m pytest -q -m "not slow"` → 366 test nhanh; `python -m pytest -q -m ""` → 383 (thêm 17 test `slow` chạm ffmpeg / render). Ruff sạch (2026-12-14, sau 5.9).
+- Test: `python -m pytest -q -m "not slow"` → 390 test nhanh; `python -m pytest -q -m ""` → 408 (thêm 18 test `slow` chạm ffmpeg / render). Ruff sạch (2026-12-15, sau 5.10).
 - Số liệu đo: `docs/benchmarks.md` (theo từng task).
 - Video nghiệm thu không nằm trong git (`outputs/`, `*.mp4` bị ignore); tạo lại bằng lệnh ở §4.
 
@@ -44,6 +44,7 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 | `ui/logic.py` | **Mọi logic UI, không import Gradio**: preset, config từ widget, crop, job generate (thread + snapshot), ghép cảnh (bố cục, nền, tay, Draw Speed), lưu preset | `test_ui` |
 | `ui/app.py` | Chỉ dựng widget Gradio và nối sự kiện | `test_ui::test_app_builds` |
 | `ui/crop_editor.py` | Khung crop thủ công (canvas JS trong `gr.HTML`) | `test_ui::test_crop_editor_values` |
+| `render/view.py`, `render/hand_tilt.py` | Cảnh nghiêng 3/4 (task 5.10): `TiltView` (camera pinhole, canvas mặt phẳng, homography mặt bàn → màn hình, `project3`); `TiltHandSet` / `TiltDrawer` (bộ sprite theo góc phương vị, chọn góc có trễ, vẽ qua homography + hiệu chỉnh điểm neo cao) | `test_view.py`, `test_hand_tilt.py` |
 | `render/relight.py` | Map relight của sprite tay (giải mã, lật gương), mô hình shading, fit hệ số (task 5.7); relight theo hiệu lúc chạy + kernel numba (`PackedRelight`, task 5.8) | `test_relight.py`, `test_hand_relight.py` |
 | `scripts/hands/` | Sinh sprite tay trong Blender (beauty + pass relight, mức với tới `arm_*`, khung nội suy), đóng gói `hands.json` v3 + fit shading | (chạy tay) |
 | `scripts/tune_presets.py` | Tune preset generator (task 1.9) | (chạy tay) |

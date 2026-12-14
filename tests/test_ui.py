@@ -315,6 +315,17 @@ def test_background_choice() -> None:
     assert img.shape[1] == 240 and abs(img.shape[0] - 135) <= 1 and img.dtype == np.uint8
 
 
+def test_scene_preview_tilted() -> None:
+    """Task 5.10: the 3/4 preset previews through its camera (same size, a different picture)."""
+    tilted = logic.scene_config("tilted_wood_34")
+    assert tilted.view.tilt_deg == 35.0
+    flat = tilted.model_copy(update={"view": tilted.view.model_copy(update={"tilt_deg": 0.0})})
+    a, b = logic.scene_preview(tilted, width=240), logic.scene_preview(flat, width=240)
+    assert a.shape == b.shape
+    assert np.abs(a.astype(int) - b.astype(int)).mean() > 5
+    assert "tilted_wood_34" in logic.scene_presets()
+
+
 def test_speed_presets_roundtrip_and_reuse(tmp_path: Path) -> None:
     assert "tung_doan_vi_du" in logic.speed_presets()  # shipped example
     assert "speed" not in logic.scene_presets()  # the sub-folder is not a scene preset

@@ -1,0 +1,55 @@
+{
+ "version": 1,
+ "tilt_deg": 35.0,
+ "z0": 1.018995,
+ "views": [
+  {
+   "dir": "a000",
+   "azimuth_deg": 0.0
+  },
+  {
+   "dir": "a030",
+   "azimuth_deg": 30.0
+  },
+  {
+   "dir": "a060",
+   "azimuth_deg": 60.0
+  },
+  {
+   "dir": "a090",
+   "azimuth_deg": 90.0
+  },
+  {
+   "dir": "a120",
+   "azimuth_deg": 120.0
+  },
+  {
+   "dir": "a150",
+   "azimuth_deg": 150.0
+  },
+  {
+   "dir": "a180",
+   "azimuth_deg": 180.0
+  },
+  {
+   "dir": "a210",
+   "azimuth_deg": 210.0
+  },
+  {
+   "dir": "a240",
+   "azimuth_deg": 240.0
+  },
+  {
+   "dir": "a270",
+   "azimuth_deg": 270.0
+  },
+  {
+   "dir": "a300",
+   "azimuth_deg": 300.0
+  },
+  {
+   "dir": "a330",
+   "azimuth_deg": 330.0
+  }
+ ]
+}

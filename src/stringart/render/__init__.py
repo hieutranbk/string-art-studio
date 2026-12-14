@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from stringart.render.canvas import ThreadCanvas
     from stringart.render.hand import HandAnimator
     from stringart.render.timeline import Timeline
+    from stringart.render.view import TiltView
 
 PREVIEW_SCALE = 0.5
 PREVIEW_FPS = 15.0
@@ -120,26 +121,31 @@ def draw_hand_layers(
     scene: SceneConfig,
     t: float,
     camera: CameraRig | None = None,
+    view: TiltView | None = None,
 ) -> None:
     """Layers 7, 9, 10 with the hand (docs/04 §5.6-5.7), drawn on the camera's output frame (in place):
     free thread to the spool, taut thread from the last hooked pin to the fingertip, the hand's soft
     shadow, then the (motion-blurred) hand. Threads and sprites go through the camera matrix, so they
-    stay sharp while the camera zooms (the hand uses its high-detail sprites)."""
+    stay sharp while the camera zooms (the hand uses its high-detail sprites). `view` (tilted scenes):
+    `canvas` / `hands` work on the plane canvas, everything goes through the table homography."""
     import numpy as np
 
     from stringart.render.hand import FREE_OPACITY, free_thread_points, knot_ring
     from stringart.render.scene import pin_radius
+    from stringart.render.view import apply_h
 
     samples = hands.samples(t, 1.0 / scene.output.fps)
     st, pl = samples[-1]
     cam, zoom = None, 1.0
     if camera is not None and camera.enabled:
-        view = camera.view(t)
-        cam, zoom = camera.matrix(view, camera.frame_center), float(view.zoom)
+        cv = camera.view(t)
+        cam, zoom = camera.matrix(cv, camera.frame_center), float(cv.zoom)
+    if view is not None:
+        cam = view.H if cam is None else np.vstack([cam, [0.0, 0.0, 1.0]]) @ view.H
 
     def out(pts: np.ndarray) -> np.ndarray:
         pts = np.asarray(pts, dtype=np.float64)
-        return pts if cam is None else pts @ cam[:, :2].T + cam[:, 2]
+        return pts if cam is None else apply_h(cam, pts)
 
     for pin in hands.knot_pins(t):  # a few turns of thread left on the first / last pin
         ring = knot_ring(pin, pin_radius(scene, hands.rig.geometry), hands.motion.px_unit)
@@ -177,6 +183,7 @@ def render_video(
     from stringart.render.encoder import VideoEncoder
     from stringart.render.scene import build_static_layers, pin_radius
     from stringart.render.timeline import build_timeline, write_markers
+    from stringart.render.view import TiltView
 
     t0 = time.perf_counter()
     doc = load_sequence_file(Path(sequence_file))
@@ -185,7 +192,9 @@ def render_video(
     resolution = int(doc.algorithm.params.get("resolution", 600))
     thread_color = scene.thread.color or doc.thread.color
 
-    layers = build_static_layers(scene, n_pins, numbering, resolution)
+    view = TiltView.from_scene(scene)  # task 5.10: 3/4 tilted camera (None: top-down)
+    plane = scene if view is None else view.plane_scene(scene)  # the flat layout the scene is drawn on
+    layers = build_static_layers(plane, n_pins, numbering, resolution)
     th = scene.thread
     canvas = ThreadCanvas(
         layers,
@@ -218,15 +227,16 @@ def render_video(
         timeline.duration_s,
         seed=th.seed,
         focus_deg=focus,
+        project=None if view is None else view.project,
     )
     hands = None
     if use_hands:
         from stringart.render.hand import HandAnimator
 
         hands = HandAnimator(
-            scene.hands,
+            plane.hands,
             layers.geometry,
-            (scene.output.width, scene.output.height),
+            (plane.output.width, plane.output.height),
             seq,
             timeline.line_start,
             timeline.line_end,
@@ -235,12 +245,23 @@ def render_video(
             outro_end=timeline.duration_s,
             line_pace=timeline.line_pace,
             line_rest=timeline.line_rest,
+            view=view,
         )
     zoom = scene.camera.intro_zoom
     if camera.enabled and zoom > 1 and timeline.intro_s > 0:
         # sharp close-up: the static scene (no thread yet during the intro) rendered at zoom x
-        hires = build_static_layers(scale_scene(scene, zoom), n_pins, numbering, resolution)
-        camera.set_hires_source(hires.compose(), zoom)
+        hires = build_static_layers(scale_scene(plane, zoom), n_pins, numbering, resolution).compose()
+        if view is not None:  # the sharp source in screen space
+            import cv2
+
+            from stringart.render.view import scaled_homography
+
+            size = (int(round(scene.output.width * zoom)), int(round(scene.output.height * zoom)))
+            m = scaled_homography(view.H, zoom, zoom)
+            hires = cv2.warpPerspective(
+                hires, m, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+            )
+        camera.set_hires_source(hires, zoom)
     post = PostFx(scene.post, scene.output.width, scene.output.height, seed=th.seed)
     labels = indices_to_labels(seq, n_pins, numbering.first_index)
     overlay = Overlay(scene.overlay, scene.output.width, scene.output.height, np.asarray(labels))
@@ -249,7 +270,7 @@ def render_video(
     stem = output.with_suffix("")
     w, h = scene.output.width, scene.output.height
     frame = np.empty_like(layers.below)
-    shown_buf = np.empty_like(layers.below)
+    shown_buf = np.empty((h, w, 4), np.uint8)
     shown = frame
     with VideoEncoder(output, w, h, fps=scene.output.fps, crf=scene.output.crf) as enc:
         for f in range(timeline.n_frames):
@@ -262,9 +283,13 @@ def render_video(
                 timeline.line_end,
                 timeline.line_durations,
             )
-            shown = camera.apply(frame, t, shown_buf) if camera.enabled else frame
+            pre = None if view is None else view.H
+            if camera.enabled:
+                shown = camera.apply(frame, t, shown_buf, pre)
+            else:
+                shown = frame if view is None else view.warp(frame, shown_buf)
             if hands is not None:  # after the camera: sharp hand and threads at any zoom
-                draw_hand_layers(shown, canvas, hands, scene, t, camera)
+                draw_hand_layers(shown, canvas, hands, plane, t, camera, view)
             post.apply(shown, f)
             if overlay.enabled:  # screen space, after the post effects: crisp, not moved by the camera
                 overlay.apply(shown, t, int(timeline.committed[f]))

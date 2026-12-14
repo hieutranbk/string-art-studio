@@ -484,6 +484,16 @@ class CameraConfig(_Strict):
     outro_push_in: float = Field(1.0, ge=1.0)
 
 
+class ViewConfig(_Strict):
+    """3/4 tilted view (task 5.10, docs/04 §6.1): a pinhole camera tilted `tilt_deg` from the vertical
+    looks at the board centre from the bottom of the frame. The flat scene (positions in the yaml are
+    the top-down layout) is warped onto the screen by the table-plane homography; the hand uses sprites
+    rendered from the same tilt. 0 = top-down (default)."""
+
+    tilt_deg: float = Field(0.0, ge=0.0, le=60.0)
+    fov_deg: float = Field(20.0, ge=5.0, le=80.0, description="vertical field of view of the camera")
+
+
 class PostConfig(_Strict):
     """Layer 12 post effects (task 2.7)."""
 
@@ -595,6 +605,7 @@ class SceneConfig(_Strict):
     hands: HandsConfig = Field(default_factory=HandsConfig)
     overlay: OverlayConfig = Field(default_factory=OverlayConfig)
     camera: CameraConfig = Field(default_factory=CameraConfig)
+    view: ViewConfig = Field(default_factory=ViewConfig)
     post: PostConfig = Field(default_factory=PostConfig)
     timing: TimingConfig = Field(default_factory=TimingConfig)
 

@@ -396,3 +396,25 @@ Phần cánh tay kéo dài bằng lặp hàng pixel mà **thấy được trong 
   - `outputs/hand_layers/contact_gesture.png`: 40 frame liên tiếp của một cử chỉ kéo → quấn;
   - `outputs/hand_layers/contact_full.png`: một frame mỗi 0,5 s, video 40 đường;
   - `outputs/compose_check.png`: lớp bàn tay ghép trên 3 mức cánh tay.
+
+## Task 5.10: góc nhìn nghiêng 3/4 (2026-12-15)
+
+Preset `tilted_wood_34` (1920 × 1080, nghiêng 35°, fov 20°), đo trên cả 200 đinh, tư thế kéo, tay phải:
+
+| Chỉ số | Trung vị | Lớn nhất |
+|---|---|---|
+| Đầu ngón so với đinh | 0,00 px | 0,00 px |
+| Điểm neo bàn tay (khe ngón, cổ tay) so với hình chiếu phối cảnh thật | 15,5 px | 22,3 px |
+| Điểm neo cánh tay (khuỷu, vai) so với hình chiếu thật | 8,8 px | 14,1 px |
+| Chỗ nối lớp bàn tay / lớp cánh tay | | 0,37 px |
+| Lệch góc phương vị sprite so với hướng nhìn thật | 7,6° | 15° |
+
+- Với fov 30° các sai số lớn hơn (bàn tay 21 / 32 px, cánh tay 13,6 / 24,5 px), nên preset dùng fov 20°.
+- `ground` khớp toạ độ thế giới với anchor bộ top-down: sai số 0,005 px; tỉ lệ hai giá trị kỳ dị = cos 35° ± 0,005.
+- Blender: 1212 ảnh (12 góc × (12 tư thế / khung + 5 mức cánh tay), cả pass nails / phụ kiện) trong 5,4 phút. Bộ `tilt35`: 21,6 MB (12 góc).
+- `HandRig.draw` trung vị (p90): top-down landscape 2,11 ms (3,60), nghiêng 2,73 ms (6,64).
+- Render cả video `tesla40` (1920 × 1080): top-down 43 fps (16,7 s), nghiêng 39 fps (18,6 s).
+- Ảnh / video trong `outputs/tilt/`:
+  - `tilt40.mp4` (nghiêng), `flat40.mp4` (top-down cùng bố cục);
+  - `compare_topdown_vs_tilt.png`, `stills.png`;
+  - `contact_full.png` (một frame mỗi 0,5 s), `contact_gesture.png` (40 frame liên tiếp, đổi góc phương vị liền mạch).

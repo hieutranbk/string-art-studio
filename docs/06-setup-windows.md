@@ -150,6 +150,9 @@ $B = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
 # render thô (~2,5 phút: 12 tư thế/khung + 5 mức cánh tay) rồi đóng gói vào assets/
 & $B -b --python scripts/hands/blender_hand.py -- cache/hands_raw            # thêm tên tư thế để render một phần
 python scripts/hands/pack_hand_sprites.py cache/hands_raw assets/hands/young_female
+# bộ nghiêng cho cảnh 3/4 (~6 phút: 12 góc × 17 tư thế / mức), cần bộ top-down ở trên
+& $B -b --python scripts/hands/blender_hand.py -- cache/hands_tilt35 --tilt 35
+python scripts/hands/pack_hand_sprites.py --tilt cache/hands_tilt35 assets/hands/young_female/tilt35 assets/hands/young_female
 ```
 - Nếu không có `--online-mode`, Blender báo "Online access required" và không tải được extension.
 - Script Blender dùng Python của Blender (`bpy`, `bl_ext.blender_org.mpfb`); không import gì từ venv của dự án.

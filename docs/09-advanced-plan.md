@@ -140,7 +140,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 | [x] 5.7 | Blender: pass albedo / normal / AO / spec / height cho mọi tư thế và phụ kiện; packer + `hands.json` v2 (tương thích ngược) | Bộ sprite mới nạp được; ghép lại albedo × shading với hướng sáng gốc khớp ảnh beauty (sai khác trung bình < 3/255) |
 | [x] 5.8 | Relight lúc chạy (numba) theo hướng sáng của cảnh; nail / phụ kiện relight cùng | Test: hướng gradient sáng trên mu bàn tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
 | [x] 5.9 | Mở rộng tư thế: các mức với tới bằng IK thật, chuỗi khung hình cho quấn đinh / giật căng; chọn theo tiến độ pha | Không còn kéo dài cánh tay quá X px (chốt X = 40 px); video preset nhìn liền mạch (contact sheet); `test_hand_*` xanh |
-| 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Bố cục nghiêng mới render đúng phối cảnh |
+| [x] 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Bố cục nghiêng mới render đúng phối cảnh |
 | 5.11 | (thử nghiệm) Chế độ cinematic: xuất quỹ đạo → Blender IK → EEVEE từng frame → ghép | Intro 2 s render được; đo s/frame; so sánh với sprite |
 
 ### B.4 Cài đặt task 5.7 (2026-12-14)
@@ -208,6 +208,22 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
   - Ở mức gập mạnh nhất có một gai lưới nhỏ ở đỉnh khuỷu (do khoá roll), vài pixel ở cỡ khung.
   - Đổi mức với tới là crossfade 0,1 s giữa hai khuỷu khác nhau, không nội suy liên tục.
   - Preset người dùng có điểm vai quá xa vẫn thấy phần kéo dài. Điều kiện: vai ngoài khung và cách đinh xa nhất ≤ tầm với.
+
+### B.7 Cài đặt task 5.10 (2026-12-15)
+- **Quyết định (người dùng):** làm đầy đủ: camera nghiêng trong config + preset 3/4 mới; một góc nghiêng 35°, sprite tay theo 12 góc phương vị (mỗi 30°).
+- **Cảnh phẳng:** `view: {tilt_deg, fov_deg}` (04 §6.1). Mọi thứ trên mặt bàn (gỗ, khung, đinh, dây, bóng) đều phẳng, nên vẫn dựng top-down trên một *canvas mặt phẳng* rộng hơn khung hình rồi nắn bằng **một homography** H (mặt bàn → màn hình) của camera pinhole. Camera ảo chỉ còn là phép 2D sau H (một `warpPerspective` mỗi frame).
+- **Blender** (`blender_hand.py --tilt 35`): camera trực giao nghiêng 35°, quay quanh trục đứng 12 bước, **mặt trời quay theo camera** (ánh sáng cố định so với camera). Mỗi góc render đủ 12 tư thế / khung (beauty, nails, đầu móng, 5 phụ kiện) và 5 mức cánh tay ở 2400 / 1200 px/đơn vị; không render pass relight. Ghi thêm toạ độ thế giới của các điểm neo và phép chiếu thế giới → pixel. 1212 ảnh, 5,4 phút.
+- **Packer** (`--tilt`): bàn tay mờ dọc cẳng tay như 5.9. Cánh tay được **xoay để bắp tay đi ra ở mép dưới**, cắt ở 0,4 bắp tay trước vai (từ góc nhìn nghiêng thấy được lỗ hở của lưới ở vai), nên runtime kéo dài được như top-down. Mỗi tư thế / cánh tay có:
+  - `ground`: affine pixel sprite top-down → pixel sprite nghiêng trên mặt bàn (mặt phẳng z0 qua đầu ngón thấp nhất). Khớp toạ độ thế giới với anchor của bộ top-down: sai số 0,005 px.
+  - `lift`: độ cao các điểm neo trên mặt bàn (px top-down).
+- **Runtime** (`render/hand_tilt.py`):
+  - Đặt tay **y như top-down** (`HandRig.place` trên canvas mặt phẳng: góc, mức với tới, vai lùi). Một lớp vẽ bằng ma trận M thì bản nghiêng vẽ bằng camera ∘ M ∘ ground⁻¹: chính xác trên mặt bàn, nên đầu ngón nằm đúng trên đinh.
+  - **Phần nhô cao** (cổ tay ~8 cm, vai ~15 cm trên mặt bàn) qua homography mặt bàn sẽ lệch, mà lệch khác nhau giữa hai góc phương vị (thành hai cánh tay). Mỗi góc có thêm một affine hiệu chỉnh trong màn hình, **chung cho lớp bàn tay và lớp cánh tay** (hai lớp khớp nhau trên mặt bàn nên vẫn dính nhau), đưa các điểm neo (đầu ngón, khe ngón, cổ tay, khuỷu, vai) về hình chiếu phối cảnh thật theo `lift`; đầu ngón giữ chính xác (độ cao tính tương đối với nó).
+  - Chọn **góc phương vị gần nhất** với hướng camera nhìn tay, có trễ 2°, đổi góc thì chuyển mờ 0,15 s. Trộn liên tục hai góc kề nhau (cách 30°) cho ra hai bộ ngón tay nên bỏ.
+  - Không relight: ánh sáng nướng sẵn theo camera, luôn đúng hướng trên màn hình. Bóng tay: như top-down, offset qua affine cục bộ của H tại đầu ngón.
+  - Tay trái: soi gương bộ tay phải (ảnh, anchor và `ground`).
+- **Kết quả** (`benchmarks.md` §Task 5.10): đầu ngón trên đinh 0,00 px; hai lớp khớp ≤ 0,5 px; điểm neo cao lệch hình chiếu thật trung vị 15 px (bàn tay) / 9 px (cánh tay) với fov 20°. Phần lệch chủ yếu do lệch góc phương vị (≤ 15°) và vì sprite chỉ render ở một góc nghiêng (góc nghiêng thật trong khung 25–45°). Vẽ tay 2,7 ms/frame (top-down 2,1 ms); asset +22 MB.
+- **Giới hạn:** cảnh nghiêng dùng bộ nghiêng gần nhất trong ±10°, ngoài khoảng đó báo lỗi (cần render thêm); không relight theo hướng sáng tuỳ chỉnh; nhìn từ phía người thợ nên vai phải nằm ngoài đáy khung (preset đặt sẵn).
 
 ## C. Nhiều màu chỉ
 

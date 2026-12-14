@@ -4,11 +4,16 @@ A `View` says which world point (1x frame coordinates) is at the frame center, w
 rotation. `CameraRig.apply` warps the rendered frame accordingly (cv2.warpAffine). For the zoomed
 intro, the static scene is pre-rendered at `intro_zoom` x resolution so the close-up stays sharp
 (docs/04 §6); no thread is drawn during the intro, so that sharp source is the whole picture.
+
+Tilted views (task 5.10): the views live in screen space (the flat frame after the table-plane
+homography); `project` maps plane points (rim, board centre) to it, and `apply(..., pre=H)` warps the
+plane canvas through H and the view in one `warpPerspective`.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import cv2
@@ -50,13 +55,19 @@ class CameraRig:
         duration_s: float,
         seed: int = 0,
         focus_deg: float | None = None,
+        project: Callable[[np.ndarray], np.ndarray] | None = None,
     ) -> None:
-        """`focus_deg` overrides camera.intro_focus_deg (the hand's first pin, docs/04 §5.1)."""
+        """`focus_deg` overrides camera.intro_focus_deg (the hand's first pin, docs/04 §5.1).
+        `project`: plane -> screen points (tilted views); `geometry` is then on the plane canvas."""
         self.cfg = cfg.camera
         self.focus_deg = cfg.camera.intro_focus_deg if focus_deg is None else float(focus_deg)
         self.w, self.h = cfg.output.width, cfg.output.height
         self.frame_center = ((self.w - 1) / 2.0, (self.h - 1) / 2.0)
-        self.board_center = geometry.center
+        self._project = project
+        self._plane_center = geometry.center
+        self.board_center = (
+            geometry.center if project is None else tuple(float(v) for v in project(geometry.center)[0])
+        )
         self.rim_radius = (geometry.pin_circle_radius + geometry.outer_radius) / 2.0
         self.intro_s = intro_s
         self.draw_end_s = draw_end_s
@@ -85,10 +96,12 @@ class CameraRig:
 
     def _rim_point(self, deg: float) -> tuple[float, float]:
         a = math.radians(deg)
-        return (
-            self.board_center[0] + self.rim_radius * math.cos(a),
-            self.board_center[1] - self.rim_radius * math.sin(a),
-        )
+        c = self._plane_center
+        p = (c[0] + self.rim_radius * math.cos(a), c[1] - self.rim_radius * math.sin(a))
+        if self._project is None:
+            return p
+        q = self._project(np.asarray([p], float))[0]
+        return (float(q[0]), float(q[1]))
 
     def _handheld(self, t: float) -> tuple[float, float, float]:
         c = self.cfg
@@ -157,16 +170,31 @@ class CameraRig:
         off = np.array(frame_center) - view.zoom * rot @ np.array([view.cx, view.cy])
         return np.hstack([lin, off[:, None]])
 
-    def apply(self, frame: np.ndarray, t: float, out: np.ndarray | None = None) -> np.ndarray:
-        """Warp `frame` (RGBA, 1x) for time t; uses the hi-res source while zoomed in during the intro."""
+    def homography(self, t: float, pre: np.ndarray) -> np.ndarray:
+        """3x3 plane canvas -> output at time t for a tilted view with table homography `pre`."""
+        m = self.matrix(self.view(t), self.frame_center)
+        return np.vstack([m, [0.0, 0.0, 1.0]]) @ pre
+
+    def apply(
+        self, frame: np.ndarray, t: float, out: np.ndarray | None = None, pre: np.ndarray | None = None
+    ) -> np.ndarray:
+        """Warp `frame` (RGBA, 1x) for time t; uses the hi-res source while zoomed in during the intro.
+        `pre` (tilted views): 3x3 homography `frame` (plane canvas) -> 1x screen, applied first; the
+        hi-res source is then already in screen space."""
         v = self.view(t)
+        use_hires = self._hires is not None and t < self.intro_s and v.zoom >= HIRES_MIN_ZOOM
+        if pre is not None and not use_hires:
+            m3 = np.vstack([self.matrix(v, self.frame_center), [0.0, 0.0, 1.0]]) @ pre
+            return cv2.warpPerspective(
+                frame, m3, (self.w, self.h), dst=out, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+            )
         if v == View(*self.frame_center, 1.0, 0.0):
             if out is None:
                 return frame
             out[...] = frame
             return out
         src, scale = frame, 1.0
-        if self._hires is not None and t < self.intro_s and v.zoom >= HIRES_MIN_ZOOM:
+        if use_hires:
             src, scale = self._hires, self._hires_scale
         m = self.matrix(v, self.frame_center, scale)
         res = cv2.warpAffine(

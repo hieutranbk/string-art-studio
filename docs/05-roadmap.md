@@ -92,7 +92,7 @@ Ba hướng ưu tiên (người dùng chọn 2026-12-13), nghiên cứu và thi�
 | [x] 5.7 | Blender: pass albedo / normal / AO / spec / height; packer + `hands.json` v2 tương thích ngược (xong 2026-12-14, 09 §B.4) | Albedo × shading với hướng sáng gốc khớp ảnh beauty (< 3/255 trung bình) |
 | [x] 5.8 | Relight lúc chạy theo hướng sáng của cảnh (numba), nail / phụ kiện relight cùng (xong 2026-12-14, 09 §B.5) | Hướng sáng trên tay giữ nguyên (±10°) khi tay xoay −90…+90°; thêm ≤ 2 ms mỗi frame |
 | [x] 5.9 | Mở rộng tư thế: mức với tới bằng IK thật, chuỗi khung hình quấn đinh / giật căng, chọn theo tiến độ pha (xong 2026-12-14, 09 §B.6) | Bỏ được phần lớn việc kéo dài cánh tay (≤ 40 px thấy được, mọi đinh, 4 preset); contact sheet liền mạch; test tay xanh |
-| 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 | Phối cảnh đúng |
+| [x] 5.10 | (tuỳ chọn) Sprite theo góc nhìn nghiêng cho bố cục 3/4 (xong 2026-12-15, 09 §B.7) | Phối cảnh đúng |
 | 5.11 | (thử nghiệm) Chế độ cinematic: quỹ đạo → Blender IK → EEVEE từng frame → ghép | Intro 2 s render được; đo s/frame |
 
 ### 5C. Nhiều màu chỉ (09 §C)

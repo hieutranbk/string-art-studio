@@ -35,7 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import cv2
 import numpy as np
@@ -57,6 +57,11 @@ from stringart.render.relight import (
     resize_layer,
 )
 from stringart.render.scene import SceneGeometry
+from stringart.render.view import local_affine
+
+if TYPE_CHECKING:
+    from stringart.render.hand_tilt import TiltDrawer
+    from stringart.render.view import TiltView
 
 REQUIRED_POSES = ("pinch", "pinch_reach", "wrap_a", "wrap_b", "tug", "rest")
 # finger frames per phase when the set has no `sequences` (v1 / v2): the old two-pose wrap
@@ -135,6 +140,8 @@ class _PoseMeta(_Meta):
     nails: _Layer | None = None
     accessories: dict[str, _Layer] = Field(default_factory=dict)
     relight: _RelightMeta | None = None
+    ground: list[list[float]] | None = None  # tilted views (task 5.10): top-down px -> these px
+    lift: dict[str, float] = Field(default_factory=dict)  # tilted views: anchor heights, top-down px
 
 
 class _ArmMeta(_Meta):
@@ -149,6 +156,13 @@ class _ArmMeta(_Meta):
     light_dir: tuple[float, float, float]
     height_range_px: float | None = None
     relight: _RelightMeta | None = None
+    ground: list[list[float]] | None = None  # tilted views (task 5.10)
+    lift: dict[str, float] = Field(default_factory=dict)
+
+
+class _ViewMeta(_Meta):
+    tilt_deg: float
+    azimuth_deg: float
 
 
 class _SetMeta(_Meta):
@@ -164,6 +178,7 @@ class _SetMeta(_Meta):
     poses: dict[str, _PoseMeta]
     arms: dict[str, _ArmMeta] = Field(default_factory=dict)
     sequences: dict[Literal["wrap", "tug"], list[str]] = Field(default_factory=dict)
+    view: _ViewMeta | None = None  # tilted view sets (task 5.10)
 
 
 @dataclass
@@ -413,7 +428,7 @@ class HandSpriteSet:
             for key in ("elbow", "arm_exit"):  # the wrist lies under the hand layer, outside
                 if not _inside(getattr(am, key), w, h):
                     raise HandAssetError(f"{name}: {key} {getattr(am, key)} outside the {w}x{h} sprite")
-            if img[-1, :, 3].max() < 128:
+            if am.ground is None and img[-1, :, 3].max() < 128:  # tilted arms end at a cut line
                 raise HandAssetError(f"{name}: the arm must leave the sprite through the bottom edge")
             relight = None
             if shading is not None:
@@ -721,6 +736,7 @@ class HandPlacement:
     arm: str | None = None  # layered sets: reach level drawn under the hand
     arm_from: str | None = None  # reach level being faded out
     arm_blend: float = 1.0  # weight of `arm` (1 - arm_blend for arm_from)
+    view: tuple[int, int | None, float] | None = None  # tilted views: (azimuth, fading out, blend)
 
 
 def placement_matrix(
@@ -828,8 +844,11 @@ class HandRig:
         frame_size: tuple[int, int],
         sprites: HandSpriteSet | None = None,
         detail: float = 1.0,
+        view: TiltView | None = None,
     ) -> None:
-        """`detail` > 1 adds a second, sharper sprite level used while the camera zooms in (>= 1.25x)."""
+        """`detail` > 1 adds a second, sharper sprite level used while the camera zooms in (>= 1.25x).
+        `view` (3/4 tilted scenes, task 5.10): the hand is placed on the plane canvas as usual and
+        drawn with the tilted sprite set (`render.hand_tilt`) through the view's homography."""
         self.cfg = cfg
         self.geometry = geometry
         self.w, self.h = frame_size
@@ -854,13 +873,22 @@ class HandRig:
         self._styled: dict[str, dict[str, np.ndarray]] = {}
         self._prepared: dict[tuple[str, str, int], PreparedSprite] = {}
         # task 5.8: relight sprites for the scene light (the hand shadow's direction)
-        self.light_world = scene_light(cfg, self.sprites) if cfg.relight else None
+        self.light_world = scene_light(cfg, self.sprites) if cfg.relight and view is None else None
         self._lit: OrderedDict[tuple[str, str, int, int], np.ndarray] = OrderedDict()
         pins = np.asarray(geometry.pins_xy, float)
         self._reach_range: dict[str, tuple[float, float]] = {}
         for side, (sx, sy) in cfg.shoulder_anchors.items():
             d = np.hypot(pins[:, 0] - sx, pins[:, 1] - sy)
             self._reach_range[side] = (float(d.min()), float(d.max()))
+        self.view = view
+        self.tilt: TiltDrawer | None = None
+        if view is not None:
+            from stringart.render.hand_tilt import TiltDrawer, TiltHandSet
+
+            if not self.layered:
+                raise HandAssetError("tilted views need a layered (v3) hand sprite set")
+            tset = TiltHandSet.find(cfg.sprites_dir / cfg.model, view.tilt_deg)
+            self.tilt = TiltDrawer(self, tset, view)
 
     # ------------------------------------------------------------ sprites
 
@@ -1131,9 +1159,12 @@ class HandRig:
         k = s * ref.scale
         rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]) * k
         anchor = np.asarray(xy, float) - rot @ o
-        return self._placement(
+        pl = self._placement(
             side, pose, (float(xy[0]), float(xy[1])), heading, angle, s, anchor, arm, arm_from, arm_blend
         )
+        if self.tilt is not None:  # task 5.10: the azimuth of the tilted sprites, with hysteresis
+            pl = replace(pl, view=self.tilt.choose(pl, t))
+        return pl
 
     def _placement(
         self,
@@ -1168,7 +1199,7 @@ class HandRig:
     def with_pose(self, placement: HandPlacement, pose: str) -> HandPlacement:
         """The same arm placement (anchor, rotation, size) drawn with another pose; no filter update."""
         p = placement
-        return self._placement(
+        q = self._placement(
             p.side,
             pose,
             p.fingertip,
@@ -1180,6 +1211,7 @@ class HandRig:
             p.arm_from,
             p.arm_blend,
         )
+        return q if p.view is None else replace(q, view=p.view)
 
     def reset(self) -> None:
         """Forget angle/pose state (e.g. after a cut)."""
@@ -1187,6 +1219,8 @@ class HandRig:
             f.reset()
         self._reaching = {"left": False, "right": False}
         self._arm_state = {}
+        if self.tilt is not None:
+            self.tilt.reset()
 
     # ------------------------------------------------------------ drawing
 
@@ -1242,9 +1276,13 @@ class HandRig:
         sprites are averaged, then composited once). `camera` (2x3, world -> output) draws in output
         space after the camera warp, with the sharper sprite level while `zoom` >= 1.25. The arm is
         extended past the sprite's bottom edge by repeating its last row, so it reaches the frame
-        border. `shadow`: soft drop shadow from the blended alpha, under the hand."""
+        border. `shadow`: soft drop shadow from the blended alpha, under the hand. Tilted views:
+        `camera` is the 3x3 plane canvas -> output homography (None: the view's own)."""
         layers = [(p, w) for p, w in layers if w > 1e-4]
         if not layers or opacity <= 0:
+            return
+        if self.tilt is not None:
+            self.tilt.draw(frame, layers, opacity, camera, zoom, shadow)
             return
         level = 1 if (self.detail > 1.0 and zoom >= HIRES_MIN_ZOOM) else 0
         warps = [(*self._level_matrix(p, level, camera), w, p) for p, w in layers]
@@ -1943,6 +1981,7 @@ class HandAnimator:
         outro_end: float | None = None,
         line_pace: np.ndarray | None = None,
         line_rest: np.ndarray | None = None,
+        view: TiltView | None = None,
     ) -> None:
         """With `intro_start` / `outro_end` (video times) the hand ties a knot on the first pin in the
         intro and ties off / leaves the frame in the outro (docs/04 §5.1). `line_pace` / `line_rest`
@@ -1960,9 +1999,11 @@ class HandAnimator:
             line_start, line_end = self.clock.real_start, self.clock.real_end
             if outro_end is not None:
                 outro_end = to_real(outro_end)
-        self.rig = HandRig(cfg, geometry, frame_size, sprites=sprites, detail=detail)
+        self.rig = HandRig(cfg, geometry, frame_size, sprites=sprites, detail=detail, view=view)
         self.support = (
-            SupportHand(cfg, geometry, frame_size, self.rig.sprites, detail) if cfg.support_hand else None
+            SupportHand(cfg, geometry, frame_size, self.rig.sprites, detail, view)
+            if cfg.support_hand
+            else None
         )
         self._support_state: tuple[np.ndarray, float, HandPlacement, bool] | None = None
 
@@ -2172,17 +2213,21 @@ class HandAnimator:
     # ------------------------------------------------------------ drawing
 
     def shadow_spec(
-        self, height: float, camera: np.ndarray | None = None, zoom: float = 1.0
+        self,
+        height: float,
+        camera: np.ndarray | None = None,
+        zoom: float = 1.0,
+        at: tuple[float, float] | None = None,
     ) -> ShadowSpec | None:
         """Drop shadow of the threading hand at `height` (see `shadow_for`)."""
-        return shadow_for(self.cfg, height, camera, zoom, self._opacity)
+        return shadow_for(self.cfg, height, camera, zoom, self._opacity, at)
 
     def _draw_support(self, frame: np.ndarray, camera: np.ndarray | None, zoom: float) -> None:
         if self.support is None or self._support_state is None:
             return
         _, h, pl, visible = self._support_state
         if visible:
-            sh = shadow_for(self.cfg, h, camera, zoom, self._opacity)
+            sh = shadow_for(self.cfg, h, camera, zoom, self._opacity, pl.fingertip)
             self.support.rig.draw(frame, [(pl, 1.0)], self._opacity, camera, zoom, sh)
 
     def render(
@@ -2200,7 +2245,8 @@ class HandAnimator:
         layers = [(pl, 1.0)]
         if st.prev_pose is not None and st.blend < 1.0:
             layers = [(self.rig.with_pose(pl, st.prev_pose), 1.0 - st.blend), (pl, st.blend)]
-        self.rig.draw(frame, layers, self._opacity, camera, zoom, self.shadow_spec(st.height, camera, zoom))
+        sh = self.shadow_spec(st.height, camera, zoom, pl.fingertip)
+        self.rig.draw(frame, layers, self._opacity, camera, zoom, sh)
 
     def render_samples(
         self,
@@ -2225,7 +2271,7 @@ class HandAnimator:
             self._opacity,
             camera,
             zoom,
-            self.shadow_spec(st.height, camera, zoom),
+            self.shadow_spec(st.height, camera, zoom, samples[-1][1].fingertip),
         )
 
     def draw(self, frame: np.ndarray, t: float) -> tuple[HandState, HandPlacement]:
@@ -2265,14 +2311,18 @@ def shadow_for(
     camera: np.ndarray | None = None,
     zoom: float = 1.0,
     opacity: float = 1.0,
+    at: tuple[float, float] | None = None,
 ) -> ShadowSpec | None:
     """Drop shadow for a hand at `height` (docs/04 §5.7): offset (0.5 + h) x shadow.offset in the light
-    direction, blur (1 + 0.5 h) x shadow.blur_px, both carried through the camera."""
+    direction, blur (1 + 0.5 h) x shadow.blur_px, both carried through the camera. A 3x3 camera (tilted
+    view) is linearized at the fingertip `at`."""
     sh = cfg.shadow
     if sh.opacity <= 0:
         return None
     h = float(np.clip(height, 0.0, 1.0))
     off = np.asarray(sh.offset, float) * (SHADOW_BASE + h)
+    if camera is not None and camera.shape == (3, 3):
+        camera = local_affine(camera, at if at is not None else (0.0, 0.0))
     if camera is not None:
         off = camera[:, :2] @ off
     sigma = sh.blur_px * (1.0 + SHADOW_BLUR_LIFT * h) * zoom / 2.0
@@ -2303,13 +2353,14 @@ class SupportHand:
         frame_size: tuple[int, int],
         sprites: HandSpriteSet,
         detail: float = 1.0,
+        view: TiltView | None = None,
     ) -> None:
         side = "left" if cfg.handedness == "right" else "right"
         if side not in cfg.shoulder_anchors:
             raise ValueError(f"hands.support_hand needs hands.shoulder_anchors.{side}")
         self.side = side
         sub = cfg.model_copy(update={"handedness": side, "switch_hands": False})
-        self.rig = HandRig(sub, geometry, frame_size, sprites=sprites, detail=detail)
+        self.rig = HandRig(sub, geometry, frame_size, sprites=sprites, detail=detail, view=view)
         c = np.asarray(geometry.center, float)
         shoulder = np.asarray(cfg.shoulder_anchors[side], float)
         base = np.arctan2(shoulder[1] - c[1], shoulder[0] - c[0])

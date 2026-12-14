@@ -195,6 +195,13 @@ Bảng xem thử tạo bằng script: `outputs/hands/styles.png` (6 tư thế ×
 
 Muốn thêm kiểu tay hoặc phụ kiện thì sửa `MACRO`, `HAND_TARGETS`, `POSES` hay `build_accessories` trong `blender_hand.py`, rồi chạy lại hai script. Bộ mới đặt ở `assets/hands/<model>/` và chọn bằng `hands.model`.
 
+**Bộ sprite nghiêng (task 5.10, cho cảnh 3/4, §6.1):** `assets/hands/<model>/tilt35/`.
+- `views.json` (`tilt_deg`, `z0`, danh sách góc) và 12 thư mục `a000` … `a330`, mỗi thư mục là một bộ v3 hai lớp (12 tư thế / khung, 5 mức cánh tay, nails, phụ kiện), `relightable: false`, `view: {tilt_deg, azimuth_deg}`.
+- Render bằng camera trực giao nghiêng 35°, ánh sáng quay theo camera: ánh sáng nướng sẵn đã đúng hướng trên màn hình, không relight.
+- Mỗi tư thế / cánh tay có thêm `ground` (affine 2×3: pixel sprite top-down cùng tên → pixel sprite nghiêng, trên mặt bàn) và `lift` (độ cao các điểm neo trên mặt bàn, px top-down). Cánh tay được xoay để bắp tay đi ra ở mép dưới (kéo dài được như top-down).
+- Cảnh nghiêng `t°` dùng bộ `tilt*` gần nhất trong ±10°; không có thì báo lỗi.
+- Sinh lại: `blender_hand.py -- <raw> --tilt 35` rồi `pack_hand_sprites.py --tilt <raw> <out> assets/hands/<model>` (06 §9).
+
 ### 5.3 Đặt tay trong khung hình
 - **Tay thuận cố định** (`handedness: right | left`) vươn tới mọi đinh, như người thợ thật. Tuỳ chọn `switch_hands: true` thì đổi tay theo nửa khung của đinh đích, có vùng trễ `switch_hysteresis_deg` và chỉ đổi lúc đang ở pha vòng đinh, khi tay thấp.
 - **Neo vai** ngoài frame (`shoulder_anchors`). Sprite xoay quanh `fingertip` sao cho hướng cẳng tay trỏ về vai. Góc xoay đi qua bộ lọc và giới hạn tốc độ góc (`max_turn_deg_s`, mặc định 240°/s), nên không bao giờ lật hay nhảy góc.
@@ -396,6 +403,19 @@ Cài đặt (task 2.7, `render/camera.py`, `render/compositor.py`):
 - **Đan + outro:** rung tay = tổng 3 sin chậm (0,13/0,29/0,47 Hz), biên độ tối đa `handheld_noise_px` và `handheld_rot_deg`, tăng dần 0,6 s sau intro; overscan nhẹ (~1%) và kẹp tâm theo khung nhìn đã xoay để **không bao giờ lộ mép**. Outro: zoom 1 → `outro_push_in` hướng về tâm khung tròn, easeInOut. Chưa làm: zoom 1,3× bám vùng đang đan, wipe/crossfade so sánh ảnh gốc, "nheo mắt".
 - **Hậu kỳ (lớp 12):** vignette (tối dần từ 35% bán kính, góc còn `1 − vignette`), warmth (gain R/G/B = 1 + w·(0,6; 0,15; −0,6)), grain (6 tile noise blur nhẹ, std ≈ `grain`·0,35·255·1,6, chọn tile + dịch theo chỉ số frame → deterministic). Một kernel numba song song, áp trên sRGB. Thumbnail = frame cuối của video (có camera + hậu kỳ).
 
+### 6.1 Góc nhìn nghiêng 3/4 (task 5.10, `render/view.py`, `render/hand_tilt.py`)
+- Cấu hình: `view: { tilt_deg: 35, fov_deg: 20 }`. `tilt_deg` = 0 (mặc định) là nhìn thẳng từ trên xuống như cũ. Toạ độ trong yaml vẫn là **bố cục top-down** (kích thước khung hình).
+- **Camera:** pinhole nghiêng `tilt_deg` so với phương thẳng đứng, nhìn vào tâm khung tròn từ phía đáy khung hình (phía người thợ), `fov_deg` = góc nhìn dọc. Tâm khung giữ nguyên vị trí và cỡ ngang (tỉ lệ 1); dọc co theo cos(tilt); phía gần to ra, phía xa nhỏ lại.
+- **Cảnh phẳng:** dựng top-down trên một canvas mặt phẳng (phủ hết phần bàn camera thấy, rộng hơn khung hình; px mặt phẳng = px bố cục + `offset`) rồi nắn bằng homography H mặt bàn → màn hình. Camera ảo (intro zoom, rung, push-in) là phép 2D sau H: một `warpPerspective` mỗi frame; ảnh tĩnh nét cho intro được nắn sẵn ở ×`intro_zoom`. Điểm lấy nét của intro và tâm push-in được chiếu qua H.
+- **Dây, nút, chỉ tự do:** tính trên mặt phẳng, chiếu qua H (dây nằm trên mặt bàn).
+- **Tay:** đặt như top-down trên mặt phẳng (§5.3), rồi vẽ bằng bộ sprite nghiêng (§5.2):
+  - góc phương vị gần nhất với hướng camera nhìn tay (trễ 2°, đổi góc thì chuyển mờ 0,15 s);
+  - ma trận camera ∘ đặt tay ∘ `ground`⁻¹: đúng trên mặt bàn (đầu ngón trên đinh);
+  - thêm một affine hiệu chỉnh chung cho lớp bàn tay và lớp cánh tay, đưa các điểm neo nhô cao (khe ngón, cổ tay, khuỷu, vai) về hình chiếu phối cảnh thật theo `lift`;
+  - cánh tay kéo dài qua mép dưới sprite (`BORDER_REPLICATE`) ra tới mép khung; không relight; bóng tay offset qua affine cục bộ của H.
+- **Bố cục:** vai neo phải nằm ngoài đáy khung **kể cả khi nâng lên độ cao vai** (~15 cm), và trong tầm với như §5.3. Preset `tilted_wood_34` (§10) thoả cả hai.
+- Chi phí: vẽ tay 2,7 ms/frame (top-down 2,1 ms), cả video chậm hơn ~10% (canvas mặt phẳng lớn hơn khung ~1,5×).
+
 ## 7. Timeline và Draw Speed (`timeline.py`)
 
 ### 7.1 Tham số
@@ -436,7 +456,7 @@ Profile `segments` (task 4.1, `timeline.segment_durations`):
 - Danh sách đoạn theo thứ tự; `portion` là tỉ lệ trên tổng số dây (0..1), ranh giới làm tròn tới dây nguyên. Chỉ đoạn cuối được bỏ `portion` (= phần còn lại); tổng các `portion` ≤ 1, nếu nhỏ hơn 1 thì đoạn cuối kéo dài tới dây cuối.
 - Ở mode `lines_per_second` / `realtime`: tốc độ tuyệt đối, độ dài video suy ra (ví dụ 4000 dây với 4 đoạn ở trên: 1000×0,1 + 1000×0,05 + 80×1 + 1920×0,01 + intro/outro = 254,2 s). Ở mode `target_duration`: giữ tỉ lệ tốc độ giữa các đoạn và co giãn cho vừa thời lượng.
 - Chuyển đoạn đổi tốc độ ngay (đúng con số người dùng đặt); nhịp mỏi tay (`fatigue`) vẫn áp lên trên nếu bật.
-- UI: chọn "Theo từng đoạn (% số dây)", sửa bảng [% số dây, giây mỗi dây] (để trống % ở dòng cuối = phần còn lại), có thể lưu thành preset cảnh mới trong `configs/scene/` (không ghi đè 4 preset có sẵn).
+- UI: chọn "Theo từng đoạn (% số dây)", sửa bảng [% số dây, giây mỗi dây] (để trống % ở dòng cuối = phần còn lại), có thể lưu thành preset cảnh mới trong `configs/scene/` (không ghi đè 5 preset có sẵn).
 
 Nhịp mỏi tay (`timing.fatigue`, `timeline.fatigue_factors`):
 - Hệ số mỗi dây `pace[k] = exp(amount·x[k] + jitter·ε[k] + ln(1 + tiring)·k/(K−1))`, chuẩn hoá về trung bình 1. `x` là quá trình AR(1) phương sai 1, hệ số `e^{−1/period_lines}`; `ε` nhiễu chuẩn độc lập. Mọi random qua `default_rng(seed)`.
@@ -509,7 +529,7 @@ close pipe → mux audio (nếu có)
 
 ## 10. Preset cảnh
 
-**Preset cảnh** = bộ cấu hình của bước 3 (video): bố cục khung hình, nền bàn, bàn tay người thợ, Draw Speed (cùng khung, đinh, chỉ, camera, hậu kỳ). Trong UI (task 4.1, `ui/logic.py: scene_config`) cảnh được **ghép từ các phần**: chọn một preset để nạp mọi phần, rồi thay từng phần độc lập trước khi render, và lưu cả bộ thành preset mới (`configs/scene/<tên>.yaml`, không ghi đè 4 preset có sẵn).
+**Preset cảnh** = bộ cấu hình của bước 3 (video): bố cục khung hình, nền bàn, bàn tay người thợ, Draw Speed (cùng khung, đinh, chỉ, camera, hậu kỳ). Trong UI (task 4.1, `ui/logic.py: scene_config`) cảnh được **ghép từ các phần**: chọn một preset để nạp mọi phần, rồi thay từng phần độc lập trước khi render, và lưu cả bộ thành preset mới (`configs/scene/<tên>.yaml`, không ghi đè 5 preset có sẵn).
 - **Bố cục** (`LAYOUTS`): "giữ theo preset cảnh" hoặc một trong 3 bố cục có sẵn: nhìn từ trên xuống dọc 9:16 (`topdown_wood_vertical`), nhìn từ trên xuống ngang 16:9 khung giữa (`topdown_wood_landscape`), ngang 16:9 khung lệch phải chừa chỗ chữ (`horizontal_wood`). Chọn bố cục thì lấy kích thước khung hình, tâm / đường kính / vành khung, neo vai, cuộn chỉ và cỡ tay của preset đó; các phần khác giữ nguyên. Khi nạp preset, bố cục được nhận ra theo kích thước khung hình + tâm + đường kính khung.
 - **Nền bàn**: bàn gỗ (6 loại gỗ: sồi sáng, quét vôi trắng, thông mật ong, tếch, óc chó, gỗ kho cũ; vân dọc / ngang; vân gỗ sinh bằng thủ tục, file texture của preset bị bỏ để loại gỗ đã chọn hiện ra) hoặc màu trơn. Có ảnh xem trước bố cục + nền (lớp tĩnh thu nhỏ, ~0,04 s).
 - **Bàn tay**: §5.8.
@@ -519,6 +539,7 @@ close pipe → mux audio (nếu có)
 |---|---|
 | `topdown_wood_vertical` | Bố cục như video mẫu: 9:16 (1080×1920), bàn gỗ sáng, khung trắng vành kem, chỉ xanh đen, tay người thợ đi chỉ từ dưới phải (không tờ giấy), nail nude + lắc bạc + nhẫn, 24 s |
 | `topdown_wood_landscape` | Bản ngang 16:9 (1920×1080): khung giữa, gỗ sồi vân ngang, tay người thợ từ dưới phải lên (không tờ giấy), nail French + vòng ngọc trai, 24 s |
+| `tilted_wood_34` | Bố cục của `topdown_wood_landscape` nhìn **nghiêng 3/4** (task 5.10, §6.1): camera nghiêng 35°, fov 20°, từ phía người thợ; khung thành elip phối cảnh, tay dùng bộ sprite `tilt35` |
 | `dark_studio` | Nền đen nhám, khung đen, chỉ trắng, đèn spot vignette mạnh |
 | `minimal_bg` | Không tay, không giấy, nền phẳng, chỉ dây hiện dần, cho video nền thuyết trình (16:9) |
 | `horizontal_wood` | 16:9 (1920×1080), khung lệch phải, chừa chỗ chữ bên trái (không tờ giấy), gỗ walnut vân ngang, tay vào từ cạnh phải, nail đỏ + kiềng vàng + nhẫn, video 30 s |

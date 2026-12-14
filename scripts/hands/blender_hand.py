@@ -16,9 +16,18 @@ For every pose it writes raw top-down orthographic renders (transparent film) in
                       with the elbow bent by ARM_LEVELS[k] (the forearm is the one shared by all poses),
                       camera rolled so that the upper arm leaves the image through its bottom edge,
                       half resolution
-and raw.json with the projected anchor points. Poses named in SEQUENCES between two key poses are
-interpolated (finger frames of the wrap and tug phases, task 5.9). `pack_hand_sprites.py` (project
-venv) turns these into the runtime sprite set in assets/hands/.
+and raw.json with the projected anchor points.
+
+Poses named in SEQUENCES between two key poses are interpolated (finger frames of the wrap and tug
+phases, task 5.9). `pack_hand_sprites.py` (project venv) turns these into the runtime sprite set in
+assets/hands/.
+
+Tilted views (task 5.10, 3/4 layouts): `-- <raw_out_dir> --tilt 35 [--azimuths 12] [pose | arm ...]`
+renders every pose (beauty, nails, nail tips, accessories; no relighting passes) and reach level with
+an orthographic camera tilted 35 degrees from the vertical, orbiting the vertical axis in `azimuths`
+steps, the sun turning with it (the light stays fixed relative to the camera). Each azimuth goes to
+<raw_out_dir>/a<deg>/ with its own raw.json, which also holds the world position of every anchor and
+the camera's world -> pixel projection, so the packer can relate the tilted views to the top-down set.
 
 Image convention: the upper arm enters from the bottom edge pointing straight up (+Y world = up in
 the image), the right hand is palm down, light comes from the upper left like the rest of the scene.
@@ -125,6 +134,12 @@ ARM_LEVELS = {"arm_0": 105.0, "arm_1": 80.0, "arm_2": 58.0, "arm_3": 36.0, "arm_
 ARM_HAND_POSE = "rest"  # hand of the arm renders (hidden by the hand layer at runtime)
 ARM_PX_PER_UNIT = 1800.0  # arms are smooth: half the hand resolution
 ARM_CUT = 0.25  # the arm sprite ends this fraction of the upper arm before the shoulder joint
+# tilted views (task 5.10): camera tilt from the vertical, azimuth steps, resolution, EEVEE samples
+TILT_DEG = 35.0
+TILT_AZIMUTHS = 12
+TILT_PX_PER_UNIT = 2400.0
+TILT_ARM_PX_PER_UNIT = 1200.0
+TILT_SAMPLES = 32
 LIGHT_DIR = (0.45, -0.55, -1.0)  # world direction the sun light travels (from the upper left)
 # one shared forearm for every pose: the arm part of all sprites coincides, only the hand differs, so
 # the renderer can anchor sprites on the arm and cross-fade poses without a double arm (task 3.3)
@@ -158,11 +173,24 @@ def upper_arm_dir(bend_deg: float) -> tuple[float, float, float]:
     return (math.cos(phi), math.sin(phi), UPPER_ARM_DIR[2] / math.hypot(*UPPER_ARM_DIR[:2]))
 
 
-def _args() -> tuple[Path, list[str]]:
+def _args() -> tuple[Path, list[str], float | None, int]:
+    """(raw_out_dir, names, tilt degrees or None, azimuth count)."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     if not argv:
-        raise SystemExit("usage: blender -b --python blender_hand.py -- <raw_out_dir> [pose | arm ...]")
-    return Path(argv[0]).resolve(), (argv[1:] or [*POSES, *ARM_LEVELS])
+        raise SystemExit(
+            "usage: blender -b --python blender_hand.py -- <raw_out_dir> [--tilt DEG] [--azimuths N]"
+            " [pose | arm ...]"
+        )
+    tilt, n_az, rest = None, TILT_AZIMUTHS, []
+    it = iter(argv[1:])
+    for a in it:
+        if a == "--tilt":
+            tilt = float(next(it))
+        elif a == "--azimuths":
+            n_az = int(next(it))
+        else:
+            rest.append(a)
+    return Path(argv[0]).resolve(), (rest or [*POSES, *ARM_LEVELS]), tilt, n_az
 
 
 def _principled(
@@ -645,6 +673,53 @@ def frame_camera(
     cam.rotation_euler = (0, 0, roll)
 
 
+def tilt_axes(tilt_deg: float, az_deg: float) -> tuple[Vector, Vector, Vector]:
+    """(image right, image up, view direction) of a camera tilted `tilt_deg` from the vertical,
+    looking along the horizontal direction +Y turned by `az_deg` about z (0 = the top-down image up)."""
+    t, a = math.radians(tilt_deg), math.radians(az_deg)
+    r = Vector((math.cos(a), math.sin(a), 0.0))
+    hor = Vector((-math.sin(a), math.cos(a), 0.0))
+    f = hor * math.sin(t) + Vector((0.0, 0.0, -1.0)) * math.cos(t)
+    return r, r.cross(f), f
+
+
+def tilt_camera(
+    cam: bpy.types.Object, model: HandModel, tilt_deg: float, az_deg: float, px_per_unit: float, margin=0.03
+) -> None:
+    """Orthographic camera tilted `tilt_deg`, azimuth `az_deg`, framing the posed body."""
+    deps = bpy.context.evaluated_depsgraph_get()
+    ev = model.body.evaluated_get(deps)
+    mesh = ev.to_mesh()
+    pts = [ev.matrix_world @ v.co for v in mesh.vertices]
+    ev.to_mesh_clear()
+    r, u, f = tilt_axes(tilt_deg, az_deg)
+    xs, ys, ds = [p.dot(r) for p in pts], [p.dot(u) for p in pts], [p.dot(f) for p in pts]
+    x0, x1, y0, y1 = min(xs) - margin, max(xs) + margin, min(ys) - margin, max(ys) + margin
+    w, h = x1 - x0, y1 - y0
+    scene = bpy.context.scene
+    scene.render.resolution_x = int(round(w * px_per_unit))
+    scene.render.resolution_y = int(round(h * px_per_unit))
+    scene.render.resolution_percentage = 100
+    cam.data.ortho_scale = max(w, h)
+    cam.data.clip_end = max(ds) - min(ds) + 10.0
+    cam.location = r * ((x0 + x1) / 2) + u * ((y0 + y1) / 2) + f * (min(ds) - 1.0)
+    cam.rotation_euler = Matrix((r, u, -f)).transposed().to_euler()
+
+
+def set_light(az_deg: float) -> None:
+    """Sun along LIGHT_DIR turned by `az_deg` about z (fixed relative to a camera at that azimuth)."""
+    sun = bpy.data.objects["sun"]
+    d = Matrix.Rotation(math.radians(az_deg), 3, "Z") @ Vector(LIGHT_DIR).normalized()
+    sun.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+
+
+def projection(cam: bpy.types.Object) -> list[list[float]]:
+    """2x4 affine world -> pixel of the (orthographic) camera, from projected basis points."""
+    o = project(cam, Vector((0.0, 0.0, 0.0)))
+    cols = [project(cam, Vector(e)) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+    return [[c[i] - o[i] for c in cols] + [o[i]] for i in range(2)]
+
+
 def project(cam: bpy.types.Object, p: Vector) -> list[float]:
     scene = bpy.context.scene
     v = world_to_camera_view(scene, cam, p)
@@ -755,8 +830,115 @@ def render_arm(model: HandModel, cam: bpy.types.Object, name: str, out: Path, me
     }
 
 
+def _pose_anchors(model: HandModel) -> dict[str, Vector]:
+    w = model.world
+    return {
+        "fingertip": (w("finger1-3.R", True) + w("finger2-3.R", True)) / 2,
+        "thread_exit": (w("finger1-1.R") + w("finger2-1.R")) / 2,
+        "wrist": w("wrist.R"),
+        "elbow": w("lowerarm01.R"),
+        "index_knuckle": w("finger2-1.R"),
+        "pinky_knuckle": w("finger5-1.R"),
+    }
+
+
+def render_tilted(model: HandModel, cam: bpy.types.Object, out: Path, names: list[str], tilt: float, n_az):
+    """Task 5.10: every pose / reach level in `names` seen from `n_az` azimuths at `tilt` degrees."""
+    scene = bpy.context.scene
+    scene.eevee.taa_render_samples = TILT_SAMPLES
+    holdout = _holdout()
+    white_polish = _principled("polish_white", (0.92, 0.92, 0.92), 0.15, coat=0.8)
+    tip_mat = _emission_from_attribute("nail_tip", "nail_tip")
+    mats = model.body.data.materials
+    azimuths = [round(360.0 * k / n_az, 3) for k in range(n_az)]
+    metas = {}
+    for az in azimuths:
+        d = out / f"a{int(round(az)):03d}"
+        d.mkdir(parents=True, exist_ok=True)
+        path = d / "raw.json"
+        metas[az] = json.loads(path.read_text()) if path.exists() else {}
+        metas[az].update(
+            {"px_per_unit": TILT_PX_PER_UNIT, "tilt_deg": tilt, "azimuth_deg": az, "light_dir": None}
+        )
+        metas[az].setdefault("poses", {})
+        metas[az].setdefault("arms", {})
+        metas[az]["sequences"] = {k: list(v) for k, v in SEQUENCES.items()}
+
+    def save(az: float) -> None:
+        (out / f"a{int(round(az)):03d}" / "raw.json").write_text(json.dumps(metas[az], indent=1))
+
+    def vec(v: Vector) -> list[float]:
+        return [round(float(c), 6) for c in v]
+
+    model.pose(POSES[ARM_HAND_POSE])  # reference forearm roll for the reach levels
+    for name in [n for n in names if n in ARM_LEVELS]:
+        up = upper_arm_dir(ARM_LEVELS[name])
+        model.full_arm(True)
+        model.pose(POSES[ARM_HAND_POSE], upper=up)
+        for objs in model.accessories.values():
+            for o in objs:
+                o.hide_render = True
+        w = model.world
+        shoulder, elbow, wrist = w("upperarm01.R"), w("lowerarm01.R"), w("wrist.R")
+        cut = shoulder + (elbow - shoulder) * ARM_CUT
+        for az in azimuths:
+            set_light(az)
+            tilt_camera(cam, model, tilt, az, TILT_ARM_PX_PER_UNIT)
+            d = out / f"a{int(round(az)):03d}"
+            render(d / f"{name}.beauty.png")
+            metas[az]["arms"][name] = {
+                "size": [scene.render.resolution_x, scene.render.resolution_y],
+                "bend_deg": ARM_LEVELS[name],
+                "px_per_unit": TILT_ARM_PX_PER_UNIT,
+                "proj": projection(cam),
+                "wrist": project(cam, wrist),
+                "elbow": project(cam, elbow),
+                "shoulder": project(cam, shoulder),
+                "arm_cut": project(cam, cut),
+                "world": {"wrist": vec(wrist), "elbow": vec(elbow), "shoulder": vec(shoulder)},
+            }
+            save(az)
+        model.full_arm(False)
+        print("tilted arm done", name)
+    for name in [n for n in names if n not in ARM_LEVELS]:
+        model.pose(POSES[name])
+        model.build_accessories()
+        anchors = _pose_anchors(model)
+
+        def show_acc(which: str | None) -> None:
+            for k, objs in model.accessories.items():
+                for o in objs:
+                    o.hide_render = k != which
+
+        for az in azimuths:
+            set_light(az)
+            tilt_camera(cam, model, tilt, az, TILT_PX_PER_UNIT)
+            d = out / f"a{int(round(az)):03d}"
+            show_acc(None)
+            mats[0], mats[model.nail_slot] = model.skin_mat, model.nail_natural
+            render(d / f"{name}.beauty.png")
+            mats[0], mats[model.nail_slot] = holdout, white_polish
+            render(d / f"{name}.nails.png")
+            mats[model.nail_slot] = tip_mat
+            render(d / f"{name}.nailtip.png")
+            mats[model.nail_slot] = holdout
+            for acc in ACCESSORIES:
+                show_acc(acc)
+                render(d / f"{name}.acc_{acc}.png")
+            mats[0], mats[model.nail_slot] = model.skin_mat, model.nail_natural
+            show_acc(None)
+            metas[az]["poses"][name] = {
+                "size": [scene.render.resolution_x, scene.render.resolution_y],
+                "proj": projection(cam),
+                **{k: project(cam, v) for k, v in anchors.items()},
+                "world": {k: vec(v) for k, v in anchors.items()},
+            }
+            save(az)
+        print("tilted pose done", name)
+
+
 def main() -> None:
-    out, poses = _args()
+    out, poses, tilt, n_az = _args()
     out.mkdir(parents=True, exist_ok=True)
     model = HandModel()
     cam = setup_scene()
@@ -765,6 +947,9 @@ def main() -> None:
     white_polish = _principled("polish_white", (0.92, 0.92, 0.92), 0.15, coat=0.8)
     tip_mat = _emission_from_attribute("nail_tip", "nail_tip")
     mats = model.body.data.materials
+    if tilt is not None:
+        render_tilted(model, cam, out, poses, tilt, n_az)
+        return
     meta = {"px_per_unit": PX_PER_UNIT, "poses": {}}
     raw_path = out / "raw.json"
     if raw_path.exists():

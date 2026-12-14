@@ -18,6 +18,18 @@ Output (all PNG straight alpha, sRGB):
   hands.json               v2: anchors in sprite pixels (see `stringart.render.hand.HandPose`),
                            `relightable`, per-material `shading` coefficients fitted here;
                            v3 (task 5.9): + `arms` (reach levels) and `sequences` (finger frames)
+
+Tilted views (task 5.10):
+
+    python scripts/hands/pack_hand_sprites.py --tilt <raw_root> <out_root> <top_down_set_dir>
+
+packs every <raw_root>/a<deg>/ (written by `blender_hand.py --tilt`) into <out_root>/a<deg>/ (layered
+v3 sets without relighting maps; the light is baked relative to the camera) and writes
+<out_root>/views.json. Every pose and arm gets `ground`: the 2x3 affine taking a pixel of the top-down
+sprite of the same name (on the table plane through the lowest fingertip, world z = `z0`) to its
+pixel in the tilted sprite; the renderer warps the tilted sprite with
+camera o placement o ground^-1, which is exact on that plane. `lift`: the height of the anchors above
+that plane, in top-down px; the renderer moves the raised anchors to their true perspective position.
 """
 
 from __future__ import annotations
@@ -222,11 +234,13 @@ def pack_pose(
         exit_pt, exit_width = [round(float(cols.mean()), 2), float(hand.shape[0] - 1)], int(len(cols))
     Image.fromarray(hand).save(out / f"{name}.png", optimize=True)
     ys, xs = slice(y0, cut), slice(x0, x1)
-    passes = Passes(raw / f"{name}.passes.npz")
-    z_ref = float(passes.z[:cut][passes.alpha[:cut] >= 0.99].min())
-    maps, top = relight_maps(passes, ys, xs, hand[..., 3], z_ref, px_per_unit)
-    relight = save_maps(out, name, maps)
-    fits.setdefault("hand", FitData()).add(maps, hand)
+    relight, top, z_ref = None, None, 0.0
+    if (raw / f"{name}.passes.npz").is_file():
+        passes = Passes(raw / f"{name}.passes.npz")
+        z_ref = float(passes.z[:cut][passes.alpha[:cut] >= 0.99].min())
+        maps, top = relight_maps(passes, ys, xs, hand[..., 3], z_ref, px_per_unit)
+        relight = save_maps(out, name, maps)
+        fits.setdefault("hand", FitData()).add(maps, hand)
 
     def shift(p: list[float]) -> list[float]:
         return [round(p[0] - x0, 2), round(p[1] - y0, 2)]
@@ -282,10 +296,11 @@ def pack_pose(
         **({"elbow": shift(m["elbow"])} if layered else {}),
         "arm_direction_deg": round(math.degrees(math.atan2(exit_pt[1] - tipp[1], exit_pt[0] - tipp[0])), 2),
         "hand_width_px": round(1.35 * math.dist(ik, pk), 2),
-        "height_range_px": round(top, 1),
+        "height_range_px": None if top is None else round(top, 1),
         "nails": nail_info,
         "accessories": acc_info,
         "relight": relight,
+        "crop": [x0, y0],
     }
 
 
@@ -328,6 +343,159 @@ def pack_arm(raw: Path, out: Path, name: str, m: dict, hand_ppu: float) -> tuple
     }, maps
 
 
+TILT_ARM_CUT = 0.4  # tilted arms end this fraction of the upper arm before the shoulder (the open
+# mesh end around the shoulder joint shows from the tilted views)
+
+
+def pack_tilted_arm(raw: Path, out: Path, name: str, m: dict) -> dict:
+    """Reach level `name` seen tilted: from ARM_FROM along the forearm to the shoulder cut, rotated so
+    that the upper arm leaves through the bottom edge (cut across), like the top-down arms; the
+    renderer extends it past that edge. `pre`: 3x3 raw render px -> packed px."""
+    beauty = _load(raw / f"{name}.beauty.png")
+    h, w = beauty.shape[:2]
+    t = forearm_t((h, w), m["wrist"], m["elbow"])
+    beauty[..., 3] = _fade(beauty[..., 3], np.clip((t - ARM_FROM) * 50.0 + 1.0, 0.0, 1.0))
+    e, sh = np.asarray(m["elbow"], float), np.asarray(m["shoulder"], float)
+    cut = sh + (e - sh) * TILT_ARM_CUT
+    d = sh - e
+    a = math.pi / 2 - math.atan2(d[1], d[0])  # turn elbow -> shoulder to +y (down)
+    c, s_ = math.cos(a), math.sin(a)
+    rot = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
+    corners = np.array([[0, 0, 1], [w, 0, 1], [0, h, 1], [w, h, 1]], float) @ rot.T
+    lo = corners[:, :2].min(axis=0)
+    rot[:2, 2] = -lo
+    size = tuple(int(math.ceil(v)) for v in corners[:, :2].max(axis=0) - lo)
+    pm = beauty.astype(np.float32)
+    pm[..., :3] *= pm[..., 3:4] / 255.0  # rotate premultiplied (no dark fringes)
+    r = cv2.warpAffine(pm, rot[:2], size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    al = r[..., 3:4]
+    r[..., :3] = np.where(al > 0, r[..., :3] * 255.0 / np.maximum(al, 1e-6), 0.0)
+    img = np.clip(np.rint(r), 0, 255).astype(np.uint8)
+    cut_y = int(math.floor((rot @ [*cut, 1.0])[1]))
+    img = img[: cut_y + 1]
+    x0, y0, x1, _ = _bbox(img[..., 3])
+    x0, y0, x1 = max(x0 - PAD, 0), max(y0 - PAD, 0), min(x1 + PAD, img.shape[1])
+    arm = img[y0:, x0:x1].copy()
+    cols = np.nonzero(arm[-1, :, 3] > 128)[0]
+    if len(cols) < 10 or (np.diff(cols) > 1).any():
+        raise ValueError(f"{raw.name}/{name}: the cut row is not a single arm cross-section")
+    Image.fromarray(arm).save(out / f"{name}.png", optimize=True)
+    pre = np.array([[1.0, 0.0, -x0], [0.0, 1.0, -y0], [0.0, 0.0, 1.0]]) @ rot
+
+    def tr(p: list[float]) -> list[float]:
+        q = pre @ [p[0], p[1], 1.0]
+        return [round(float(q[0]), 2), round(float(q[1]), 2)]
+
+    return {
+        "file": f"{name}.png",
+        "size": [arm.shape[1], arm.shape[0]],
+        "bend_deg": m["bend_deg"],
+        "wrist": tr(m["wrist"]),
+        "elbow": tr(m["elbow"]),
+        "shoulder": tr(m["shoulder"]),
+        "arm_exit": [round(float(cols.mean()), 2), float(arm.shape[0] - 1)],
+        "arm_exit_width": int(len(cols)),
+        "light_dir": [0.0, 0.0, 1.0],
+        "pre": pre,
+    }
+
+
+def _fit_affine(src: np.ndarray, dst: np.ndarray) -> tuple[np.ndarray, float]:
+    """Least-squares 2x3 affine src -> dst (N >= 3 points) and its max residual."""
+    a = np.hstack([src, np.ones((len(src), 1))])
+    sol, *_ = np.linalg.lstsq(a, dst, rcond=None)
+    m = sol.T
+    res = float(np.abs(a @ sol - dst).max())
+    return m, res
+
+
+def ground_affine(
+    world: dict[str, list[float]],
+    top_px: dict[str, list[float]],
+    proj: list[list[float]],
+    z0: float,
+    pre: np.ndarray,
+) -> tuple[list[list[float]], float, dict[str, float]]:
+    """2x3 affine top-down sprite px -> tilted sprite px on the plane z = z0, the fit residual of the
+    top-down anchors (px) and every anchor's height above that plane in top-down px (`lift`). `pre`:
+    3x3 raw tilted render px -> packed sprite px (crop, rotation)."""
+    keys = [k for k in top_px if k in world]
+    wxy = np.array([world[k][:2] for k in keys], float)
+    tpx = np.array([top_px[k] for k in keys], float)
+    a, res = _fit_affine(wxy, tpx)  # world xy -> top px (orthographic: exact)
+    inv = np.linalg.inv(a[:, :2])
+    p = np.asarray(proj, float)  # world -> raw tilted px
+    lin = p[:, :2] @ inv
+    off = p[:, :2] @ (-inv @ a[:, 2]) + p[:, 2] * z0 + p[:, 3]
+    g = (pre @ np.vstack([np.hstack([lin, off[:, None]]), [0.0, 0.0, 1.0]]))[:2]
+    ppu = float(np.sqrt(abs(np.linalg.det(a[:, :2]))))  # top-down px per world unit
+    lift = {k: round((world[k][2] - z0) * ppu, 3) for k in keys}
+    return [[round(float(v), 6) for v in row] for row in g], res, lift
+
+
+def _shift(crop: list[int]) -> np.ndarray:
+    return np.array([[1.0, 0.0, -crop[0]], [0.0, 1.0, -crop[1]], [0.0, 0.0, 1.0]])
+
+
+def pack_tilted(raw_root: Path, out_root: Path, top_dir: Path) -> None:
+    """Task 5.10: pack every azimuth of a tilted render (see the module docstring)."""
+    top = json.loads((top_dir / "hands.json").read_text())
+    dirs = sorted(d for d in raw_root.iterdir() if d.is_dir() and (d / "raw.json").is_file())
+    metas = {d.name: json.loads((d / "raw.json").read_text()) for d in dirs}
+    z0 = min(pm["world"]["fingertip"][2] for m in metas.values() for pm in m["poses"].values())
+    views = []
+    worst = 0.0
+    for d in dirs:
+        meta = metas[d.name]
+        out = out_root / d.name
+        out.mkdir(parents=True, exist_ok=True)
+        accessories = sorted({p.name.split(".acc_")[1][:-4] for p in d.glob("*.acc_*.png")})
+        ppu = float(meta["px_per_unit"])
+        poses = {}
+        for name, m in meta["poses"].items():
+            info = pack_pose(d, out, name, m, accessories, {}, ppu, layered=True)
+            tp = top["poses"][name]
+            g, res, lift = ground_affine(
+                m["world"],
+                {k: tp[k] for k in ("fingertip", "thread_exit", "wrist", "elbow")},
+                m["proj"],
+                z0,
+                _shift(info.pop("crop")),
+            )
+            worst = max(worst, res)
+            poses[name] = {**info, "ground": g, "lift": lift}
+        arms = {}
+        for name, m in sorted(meta["arms"].items()):
+            info = pack_tilted_arm(d, out, name, m)
+            ta = top["arms"][name]
+            anchors = {k: ta[k] for k in ("wrist", "elbow", "shoulder")}
+            g, res, lift = ground_affine(m["world"], anchors, m["proj"], z0, info.pop("pre"))
+            worst = max(worst, res)
+            arms[name] = {**info, "ground": g, "lift": lift}
+        info = {
+            "version": 3,
+            "name": f"{out_root.name}/{d.name}",
+            "hand": "right",
+            "source": top["source"],
+            "license": top["license"],
+            "light_from": "upper-left",
+            "accessories": accessories,
+            "relightable": False,
+            "view": {"tilt_deg": meta["tilt_deg"], "azimuth_deg": meta["azimuth_deg"]},
+            "poses": poses,
+            "arms": arms,
+            "sequences": meta["sequences"],
+        }
+        (out / "hands.json").write_bytes((json.dumps(info, indent=1) + "\n").encode("utf-8"))
+        views.append({"dir": d.name, "azimuth_deg": meta["azimuth_deg"]})
+        print(f"{d.name}: {len(poses)} poses, {len(arms)} arms")
+    tilt = next(iter(metas.values()))["tilt_deg"]
+    vj = {"version": 1, "tilt_deg": tilt, "z0": round(z0, 6), "views": views}
+    (out_root / "views.json").write_bytes((json.dumps(vj, indent=1) + "\n").encode("utf-8"))
+    total = sum(p.stat().st_size for p in out_root.rglob("*.png"))
+    print(f"{len(views)} views, {total / 1e6:.1f} MB -> {out_root}; top-down anchor fit {worst:.3f} px")
+
+
 def check_relight(out: Path, info: dict, light: tuple[float, float, float]) -> dict[str, float]:
     """Mean |relit - beauty| * 255 per layer (opaque pixels), relit with the original light."""
     from stringart.render.relight import shading_from_json
@@ -361,6 +529,9 @@ def check_relight(out: Path, info: dict, light: tuple[float, float, float]) -> d
 
 
 def main() -> None:
+    if sys.argv[1] == "--tilt":
+        pack_tilted(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
+        return
     raw, out = Path(sys.argv[1]), Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     meta = json.loads((raw / "raw.json").read_text())
@@ -372,6 +543,8 @@ def main() -> None:
         name: pack_pose(raw, out, name, m, accessories, fits, ppu, layered)
         for name, m in meta["poses"].items()
     }
+    for p in poses.values():
+        p.pop("crop")
     arms = {name: pack_arm(raw, out, name, m, ppu)[0] for name, m in sorted(meta.get("arms", {}).items())}
     # light direction: world travel direction (x right, y up) -> sprite space towards the light
     lw = next(iter(meta["poses"].values()))["light_dir"]
