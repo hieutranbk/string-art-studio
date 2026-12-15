@@ -42,6 +42,9 @@ def generate(
         None, "--refine/--no-refine", help="greedy: refine its lines and re-thread (refine.after_greedy)"
     ),
     crop: str | None = typer.Option(None, "--crop", help="Square crop 'x,y,size' (default: centered)"),
+    cutout_bg: str | None = typer.Option(
+        None, "--cutout-bg", help="background-removed PNG: removed background is 'light' (default) or 'dark'"
+    ),
     name: str | None = typer.Option(None, "--name", help="Output base name (default: image stem)"),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="No progress bar"),
 ) -> None:
@@ -65,6 +68,7 @@ def generate(
         "seed": seed,
         "algorithm": algorithm,
         "refine.after_greedy": refine,
+        "preprocess.alpha_background": cutout_bg,
     }
     try:
         if pins is not None and pins != load_generator_config(config).num_pins:

@@ -88,3 +88,18 @@ def test_invalid_override_and_crop(image: Path, cfg_file: Path, tmp_path: Path) 
 def test_missing_image(tmp_path: Path) -> None:
     r = _run(str(tmp_path / "nope.jpg"))
     assert r.exit_code == 2
+
+
+def test_cutout_bg_option(cfg_file: Path, tmp_path: Path) -> None:
+    rgba = np.zeros((80, 80, 4), dtype=np.uint8)
+    rgba[20:60, 20:60] = (90, 90, 90, 255)  # opaque subject, transparent background
+    img = tmp_path / "cut.png"
+    Image.fromarray(rgba, mode="RGBA").save(img)
+    for mode, weight in (("dark", 0.3), ("light", 0.0)):
+        out = tmp_path / mode
+        r = _run(str(img), "-c", str(cfg_file), "-o", str(out), "-q", "--cutout-bg", mode)
+        assert r.exit_code == 0, r.output
+        params = load_sequence_file(out / "cut.stringart.json").algorithm.params
+        assert params["alpha_background"] == mode and params["alpha_background_weight"] == weight
+    r = _run(str(img), "-c", str(cfg_file), "-o", str(tmp_path / "bad"), "-q", "--cutout-bg", "grey")
+    assert r.exit_code == 2

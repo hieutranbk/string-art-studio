@@ -68,7 +68,7 @@ def build_app():  # -> gr.Blocks
         if not image:
             return gr.update(visible=True, value=None), gr.update(visible=False)
         rgb = logic.load_rgb(Path(image))
-        view = logic.crop_overlay(rgb, logic.resolve_crop(rgb, mode))
+        view = logic.crop_overlay(rgb, logic.resolve_crop(rgb, mode, alpha=logic.load_alpha(Path(image))))
         return gr.update(visible=True, value=view), gr.update(visible=False)
 
     def on_image(image: str | None, mode: str):
@@ -79,10 +79,11 @@ def build_app():  # -> gr.Blocks
     def on_editor(value: str):
         return crop_editor.parse_value(value)
 
-    def resolve(rgb, mode: str, frac, face_scale: float = 2.6):
+    def resolve(rgb, mode: str, frac, face_scale: float = 2.6, alpha=None):
         if mode == "manual" and frac is not None:
             return logic.resolve_crop(rgb, "manual", *frac)
-        return logic.resolve_crop(rgb, "center" if mode == "manual" else mode, face_scale=face_scale)
+        mode = "center" if mode == "manual" else mode
+        return logic.resolve_crop(rgb, mode, face_scale=face_scale, alpha=alpha)
 
     def on_generate(
         image,
@@ -97,6 +98,7 @@ def build_app():  # -> gr.Blocks
         gamma,
         clahe,
         algo,
+        cutout_bg,
         progress=gr.Progress(),
     ):
         if not image:
@@ -104,12 +106,12 @@ def build_app():  # -> gr.Blocks
         try:
             cfg = logic.generator_config(
                 preset, max_lines, weight, min_dist, gamma, clahe, num_pins=pins, diameter_mm=diameter,
-                algorithm=algo,
+                algorithm=algo, cutout_background=cutout_bg,
             )  # fmt: skip
         except Exception as err:
             raise gr.Error(f"Cấu hình không hợp lệ: {err}") from err
         rgb = logic.load_rgb(Path(image))
-        crop = resolve(rgb, mode, frac, cfg.preprocess.face_crop_scale)
+        crop = resolve(rgb, mode, frac, cfg.preprocess.face_crop_scale, logic.load_alpha(Path(image)))
         out_dir = logic.session_dir(Path(image))
         progress(0.0, desc="Bắt đầu")
         for up in logic.run_generate(Path(image), cfg, out_dir, crop):
@@ -294,7 +296,10 @@ def build_app():  # -> gr.Blocks
         with gr.Row():
             with gr.Column():
                 gr.Markdown("## 1. Ảnh và khung crop")
-                image = gr.Image(type="filepath", label="Ảnh gốc", sources=["upload", "clipboard"])
+                # image_mode=None: the file as uploaded (RGB conversion drops a PNG cutout's alpha)
+                image = gr.Image(
+                    type="filepath", image_mode=None, label="Ảnh gốc", sources=["upload", "clipboard"]
+                )
                 crop_mode = gr.Radio(CROP_CHOICES, value="face", label="Crop vuông")
                 crop_view = gr.Image(label="Vùng sẽ đan (sáng)", interactive=False)
                 editor = gr.HTML(
@@ -340,6 +345,12 @@ def build_app():  # -> gr.Blocks
                     0.5, 2.0, gen0.preprocess.gamma, step=0.05, label="Tương phản (gamma: > 1 tối hơn)"
                 )
                 clahe = gr.Checkbox(gen0.preprocess.clahe, label="Tăng tương phản cục bộ (CLAHE)")
+                cutout_bg = gr.Radio(
+                    list(logic.CUTOUT_BACKGROUNDS.values()),
+                    value=logic.CUTOUT_BACKGROUNDS[gen0.preprocess.alpha_background],
+                    label="Nền đã tách (PNG nền trong suốt)",
+                    info="Sáng: chi tiết bóng đổ tốt hơn; Tối: tóc / da sáng nổi khối hơn. Ảnh khác bỏ qua",
+                )
                 algo = gr.Radio(
                     list(logic.ALGORITHMS.values()),
                     value=logic.algorithm_choice(gen0),
@@ -491,6 +502,7 @@ def build_app():  # -> gr.Blocks
                 gamma,
                 clahe,
                 algo,
+                cutout_bg,
             ],  # fmt: skip
             [live, gen_status, gen_files, seq_state],
         )

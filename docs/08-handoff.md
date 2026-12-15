@@ -83,6 +83,7 @@ Ba lớp, từ nhanh tới chậm:
 
 ## 6. Bẫy đã gặp (đọc trước khi sửa)
 
+- **Gradio `gr.Image(type="filepath")` mặc định `image_mode="RGB"`:** Gradio chuyển PNG RGBA sang RGB và lưu file mới, làm **mất alpha** của ảnh đã tách nền. Ô ảnh gốc đặt `image_mode=None` để nhận nguyên file upload (bộ đọc của generator tự xử lý EXIF).
 - **Gradio 6.33, `gr.HTML`:** prop tuỳ biến (`gr.HTML(..., foo=...)` hay `gr.update(props=...)`) **không tới được** template / `js_on_load`. Vì vậy crop editor truyền dữ liệu cả hai chiều qua `value`:
   - Python → JS: JSON `{"img": dataURL}`.
   - JS → Python: chuỗi `"cx,cy,size"`.

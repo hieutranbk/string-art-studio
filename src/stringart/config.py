@@ -51,6 +51,10 @@ class ThreadConfig(_Strict):
     background: str = Field("#f7f5ef", pattern=HEX_COLOR_PATTERN)
 
 
+ALPHA_BACKGROUND_WEIGHTS = {"light": 0.0, "dark": 0.3}
+"""Default importance of a removed background per `alpha_background` (measured, docs/benchmarks.md)."""
+
+
 class PreprocessConfig(_Strict):
     """Image preprocessing options (docs/03 §2)."""
 
@@ -60,6 +64,39 @@ class PreprocessConfig(_Strict):
     remove_background: bool = False
     face_importance: bool = True
     importance_strength: float = Field(2.0, ge=0)
+    background_weight: float = Field(
+        0.1,
+        ge=0,
+        le=1,
+        description="importance of a detected light, uniform background (connected to the rim); "
+        "1 = off. Chords must cross it, so full weight starves the subject of lines (docs/03 §2)",
+    )
+    alpha_background: Literal["light", "dark"] = Field(
+        "light",
+        description="background-removed PNG: treat the removed background as light (white board, "
+        "best SSIM) or dark (black: chords crossing it are rewarded, light hair / skin stand out)",
+    )
+    alpha_background_weight: float | None = Field(
+        None,
+        ge=0,
+        le=1,
+        description="importance of the removed background (alpha < 0.5); None = by alpha_background: "
+        "light 0 (ignored), dark 0.3 (must weigh something to reward chords); docs/benchmarks.md",
+    )
+
+    def cutout_background_weight(self) -> float:
+        """alpha_background_weight, or its default for alpha_background."""
+        if self.alpha_background_weight is not None:
+            return self.alpha_background_weight
+        return ALPHA_BACKGROUND_WEIGHTS[self.alpha_background]
+
+    tone_weight: float = Field(
+        0.4,
+        ge=0,
+        le=1.2,
+        description="importance *= max(B_target, 0.03)^-tone_weight: error is computed in linear light, "
+        "where light areas dominate; 1.17 ~ sRGB error, 0 = off (docs/03 §2)",
+    )
     auto_crop: Literal["center", "face"] = "face"  # 'face' falls back to center when no face found
     face_crop_scale: float = Field(2.6, ge=1.0, description="Square side = scale * detected face size")
 

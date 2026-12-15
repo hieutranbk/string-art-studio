@@ -30,6 +30,10 @@ preprocess:
   remove_background: false
   face_importance: true
   importance_strength: 2.0
+  background_weight: 0.1  # light uniform background (rim-connected): importance factor, 1 = off
+  alpha_background: light       # background-removed PNG: removed background is light | dark
+  alpha_background_weight: null # its importance; null = light 0 (ignored), dark 0.3
+  tone_weight: 0.4        # importance *= B_target^-0.4 (perceptual balance of the linear error), 0 = off
   auto_crop: face         # face | center (face falls back to center / upper part for tall images)
   face_crop_scale: 2.6   # square side = scale * detected face size
 

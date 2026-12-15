@@ -16,6 +16,8 @@ Ràng buộc thực tế:
    - `face` (mặc định): phát hiện mặt trên ảnh gốc thu nhỏ (cạnh dài 480 px), lấy mặt lớn nhất; cạnh vuông = `face_crop_scale` (mặc định 2,6) × cạnh khung mặt, tâm mặt ở 42% chiều cao (lấy cả tóc, vai); kẹp trong ảnh, tối đa bằng cạnh ngắn. Không thấy mặt: crop giữa, riêng ảnh dọc lệch lên trên (offset 25% thay vì 50%).
    - `center`: crop giữa.
    - Phát hiện mặt dùng NMS (IoU > 0,3 thì bỏ khung nhỏ hơn) và bỏ mặt có cạnh < 50% mặt lớn nhất.
+   - **Thử lại khi không thấy mặt** (`find_faces`): LBP cascade khá mong manh; chỉ cần resample khác một chút là mất mặt (Einstein bản tách nền). Nếu không thấy mặt, dò lại theo thứ tự: cạnh dài 480 px, rồi 640 px; với ảnh tách nền, ở mỗi cỡ còn thử thêm bản đặt nhân vật trên nền đen (gỡ phép ghép lên nền trắng bằng alpha). Importance vùng mặt cũng vậy: dò trên ảnh R×R, rồi bản nền đen, cuối cùng chiếu mặt tìm được trên ảnh gốc vào khung crop.
+   - Khi có nhiều mặt: độ tin cậy của mỗi mặt = ngưỡng `min_neighbor_number` cao nhất (4 / 8 / 16) mà mặt vẫn được phát hiện. Mặt được xếp theo độ tin cậy giảm dần (hoà thì mặt lớn hơn đứng trước); mặt có độ tin cậy dưới một nửa mặt tốt nhất bị bỏ vì là false positive (nếp áo, tóc). Ví dụ: với Newton nền trắng, LBP bắt nhầm một nếp áo to hơn mặt thật 5% (chỉ qua ngưỡng 4, mặt thật qua ngưỡng 16), khiến crop trước đây rơi vào áo.
 3. Resize về `resolution × resolution` (mặc định 600; cho phép 400/600/800/1000).
 4. Grayscale theo độ sáng cảm nhận (`0.299R + 0.587G + 0.114B`), tính trên giá trị sRGB.
 5. Tăng tương phản **trong miền sRGB (cảm nhận)**: CLAHE (clipLimit 2.0, tile 8×8), sau đó `gamma` tuỳ chỉnh (`b ← b^gamma`, gamma > 1 làm tối). Cuối cùng mới **chuyển sang tuyến tính** (gỡ gamma sRGB, `darkness.srgb_to_linear`) để mô hình chồng chỉ đúng vật lý. (CLAHE trong miền tuyến tính sẽ dàn đều histogram ánh sáng vật lý, nên khi hiển thị ra ảnh sẽ sáng bệch.) Ảnh hiển thị (`target.png`, preview, renderer) phải mã hoá ngược bằng `darkness.linear_to_srgb`.
@@ -24,6 +26,21 @@ Ràng buộc thực tế:
 8. **Mask tròn:** bán kính bằng vòng đinh (`R/2 − margin`, tâm `(R−1)/2`); ngoài vòng tròn thì `d = 0` và importance = 0.
 9. **Importance map** `w(x)` (mặc định 1):
    - Vùng mặt: `w = 1 + s · G(x)`, `s = importance_strength`, `G` = max theo các mặt của Gaussian (đỉnh 1) đặt tại tâm khung mặt, σx = 0,5·w_box, σy = 0,6·h_box. Phát hiện bằng **LBP cascade có sẵn trong scikit-image** (`skimage.feature.Cascade`, mặt nhìn thẳng, cạnh tối thiểu 8% R) trên ảnh R×R trước CLAHE; không cần thêm dependency. (OpenCV 5 đã bỏ Haar `CascadeClassifier`; có thể nâng cấp lên `cv2.FaceDetectorYN` (YuNet) nếu thêm file model ONNX.) Không thấy mặt thì `w = 1`. Khung mặt lưu trong `Target.faces`.
+   - **Nền sáng** (`background_weight`, mặc định 0,1; 1 = tắt):
+     - Cách phát hiện: lấy mức sáng chiếm đa số trên vành vòng tròn, tính trên ảnh sRGB trước CLAHE đã làm mờ nhẹ (σ 2 px). Nền là các pixel lệch khỏi mức đó không quá 0,08, nằm trong thành phần liên thông chạm vành, sau đó morphological open. Bỏ qua nếu nền chiếm dưới 5% hoặc trên 90% vòng tròn.
+     - Cách áp dụng: `w ×= 1 − (1 − background_weight) · light · core`.
+       - `light` tăng tuyến tính từ 0 lên 1 khi mức nền đi từ 0,55 lên 0,8. Nền tối giữ nguyên trọng số vì chỉ phủ tới được.
+       - `core` là mask nền đã erode 1,5% R rồi làm mờ 0,7% R. Một dải dọc đường viền chủ thể giữ đủ trọng số để viền sắc nét.
+       - Với `invert` (chỉ trắng trên nền tối), "nền sáng" được hiểu là nền tối.
+     - Lý do: chỉ chỉ làm tối được, và mọi dây nối hai phần của chủ thể đều phải băng qua nền. Nếu nền giữ đủ trọng số, sai số trên nền trắng lấn át hàm mục tiêu; solver né khuôn mặt và dừng sớm ở `no_gain`. Đổi lại, nền sẽ xám hơn trong kết quả.
+     - Vùng nền lưu trong `Target.background`.
+     - **Ảnh đã tách nền (PNG có alpha):** nếu file có pixel trong suốt (`load_alpha`; RGBA đục hoàn toàn coi như không có alpha), alpha được crop và resize giống ảnh. Pixel có alpha < 0,5 là nền. Mask này thay cho bước dò nền và luôn coi nền là "sáng" (`light = 1`) bất kể màu khi ghép, với hệ số `alpha_background_weight`. Ảnh vẫn được ghép lên nền trắng để làm target như trước.
+       - Lợi ích so với dò nền: mask chính xác. Không lẫn áo trắng hoặc tóc sáng chạm nền trắng vào nền, không bỏ sót nền chuyển màu, có bóng hoặc có hoạ tiết.
+       - Vì nền chắc chắn không quan trọng, `alpha_background_weight` mặc định thấp hơn (số đo ở `docs/benchmarks.md`).
+       - **`alpha_background: light | dark`** (mặc định `light`). Với `dark`, phần nền đã tách được ghép lên nền đen thay vì trắng (gỡ phép ghép trắng bằng alpha, sau crop, trước CLAHE). Dây băng qua nền tối được "thưởng", nên solver có nhiều hướng dây hơn, và phần sáng (tóc bạc, trán, da) nổi khối trên nền. Để có hiệu ứng này, nền phải giữ một phần trọng số; trọng số = 0 thì màu nền vô nghĩa.
+       - `alpha_background_weight`: `null` (mặc định) nghĩa là theo chế độ, `light` → 0 và `dark` → 0,3 (đo được: 0,3 tốt hơn 1). Đặt số cụ thể để ghi đè.
+       - Chọn được qua CLI `generate --cutout-bg light|dark` và ô "Nền đã tách" trên UI.
+   - **Trọng số tông** (`tone_weight`, mặc định 0,4; 0 = tắt): `w ×= max(1 − d, 0,03)^−tone_weight`, chuẩn hoá để trung bình trong vòng tròn bằng 1. Sai số bình phương tính trong miền tuyến tính, nơi cùng một khác biệt cảm nhận ở vùng sáng bị tính đắt hơn nhiều so với vùng tối. Số mũ 1,17 tương đương sai số sRGB (đo được tệ hơn); 0,4 cho MSE thấp hơn trên mọi ảnh test và face SSIM tăng hoặc giữ nguyên (`docs/benchmarks.md`, "Nền sáng").
    - Tuỳ chọn cạnh (Canny + dilate): `w += s_edge`.
    - Tuỳ chọn ảnh trọng số do người dùng vẽ hoặc upload (đen = quan trọng).
 

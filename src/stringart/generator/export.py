@@ -152,6 +152,10 @@ def build_sequence_file(
         "two_phase_split": cfg.two_phase_split,
         "face_importance": cfg.preprocess.face_importance,
         "importance_strength": cfg.preprocess.importance_strength,
+        "background_weight": cfg.preprocess.background_weight,
+        "alpha_background": cfg.preprocess.alpha_background,
+        "alpha_background_weight": cfg.preprocess.cutout_background_weight(),
+        "tone_weight": cfg.preprocess.tone_weight,
         "start_pin": cfg.start_pin,
     }
     if cfg.algorithm == "linear":

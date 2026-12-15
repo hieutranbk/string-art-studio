@@ -165,7 +165,10 @@ def test_face_weight_map_shape_and_peak() -> None:
 def test_face_importance_raises_weight_on_face() -> None:
     rgb = load_image(ASTRONAUT)
     cfg = GeneratorConfig(
-        resolution=128, num_pins=60, min_distance=5, preprocess={"importance_strength": 2.0}
+        resolution=128,
+        num_pins=60,
+        min_distance=5,
+        preprocess={"importance_strength": 2.0, "tone_weight": 0.0, "background_weight": 1.0},
     )
     t = preprocess(rgb, cfg, crop=(110, 0, 300))
     assert len(t.faces) == 1

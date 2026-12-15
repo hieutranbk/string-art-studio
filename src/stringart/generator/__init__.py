@@ -45,14 +45,14 @@ def generate_from_image(
     `v2.V2_PROGRESS_TOTAL` for the v2 stages (linear, refine after greedy)."""
     from stringart.generator.export import export_all, load_sequence_file
     from stringart.generator.greedy import solve_greedy
-    from stringart.generator.preprocess import load_image, preprocess, save_target_png
+    from stringart.generator.preprocess import load_alpha, load_image, preprocess, save_target_png
     from stringart.generator.v2 import refine_greedy, solve_linear
 
     image = Path(image)
     out_dir = Path(out_dir)
     name = name or image.stem
     rgb = load_image(image)
-    target = preprocess(rgb, cfg, crop)
+    target = preprocess(rgb, cfg, crop, load_alpha(image))
     if cfg.algorithm == "linear":
         result = solve_linear(target, cfg, progress)
     else:

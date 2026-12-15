@@ -78,11 +78,13 @@ def generator_config(
     num_pins: int | None = None,
     diameter_mm: float | None = None,
     algorithm: str | None = None,
+    cutout_background: str | None = None,
 ) -> GeneratorConfig:
     """Generator preset + slider values (None keeps the preset value). `gamma` is the contrast slider
     (> 1 darker mid-tones), `clahe` the local contrast switch (docs/03 §2). With a `num_pins` other than
     the preset's, max_lines / line_weight / min_distance left at None follow
-    `recommended_generator_params`. `algorithm` is an `ALGORITHMS` label or key (None keeps the preset's)."""
+    `recommended_generator_params`. `algorithm` is an `ALGORITHMS` label or key (None keeps the
+    preset's); `cutout_background` a `CUTOUT_BACKGROUNDS` label or key (background-removed PNGs)."""
     if num_pins is not None:
         base = load_generator_config(GENERATOR_DIR / f"{preset}.yaml")
         if int(num_pins) != base.num_pins:
@@ -99,9 +101,24 @@ def generator_config(
         "preprocess.gamma": None if gamma is None else float(gamma),
         "preprocess.clahe": clahe,
         "preprocess.auto_crop": auto_crop,
+        "preprocess.alpha_background": cutout_background_key(cutout_background),
         **algorithm_overrides(algorithm),
     }
     return load_generator_config(GENERATOR_DIR / f"{preset}.yaml", overrides)
+
+
+CUTOUT_BACKGROUNDS = {"light": "Sáng (mặc định)", "dark": "Tối"}
+"""Removed background of a PNG cutout (`preprocess.alpha_background`): key -> UI label."""
+
+
+def cutout_background_key(choice: str | None) -> str | None:
+    """UI choice (key or label of CUTOUT_BACKGROUNDS) -> config value; None stays None."""
+    if choice is None:
+        return None
+    for key, label in CUTOUT_BACKGROUNDS.items():
+        if choice in (key, label):
+            return key
+    raise ValueError(f"unknown cutout background {choice!r}")
 
 
 ALGORITHMS = {
@@ -600,15 +617,18 @@ def resolve_crop(
     cy: float = 0.5,
     size: float = 1.0,
     face_scale: float = 2.6,
+    alpha: np.ndarray | None = None,
 ) -> tuple[int, int, int]:
-    """The square crop the generator will use for `mode` (face: detected face, center: centred square)."""
+    """The square crop the generator will use for `mode` (face: detected face, center: centred square).
+
+    `alpha`: cutout mask of a background-removed PNG (`load_alpha`), as the generator uses it."""
     from stringart.generator.preprocess import face_crop_box, square_crop_box
 
     h, w = rgb.shape[:2]
     if mode == "manual":
         return manual_crop_box(w, h, cx, cy, size)
     if mode == "face":
-        return tuple(int(v) for v in face_crop_box(rgb, face_scale))  # center fallback without a face
+        return tuple(int(v) for v in face_crop_box(rgb, face_scale, alpha))  # center fallback without a face
     return tuple(int(v) for v in square_crop_box(h, w, None))
 
 
@@ -632,6 +652,13 @@ def crop_overlay(rgb: np.ndarray, box: tuple[int, int, int], max_side: int = 640
     cv2.rectangle(out, (x, y), (x + s - 1, y + s - 1), (255, 255, 255), lw)
     cv2.circle(out, (x + s // 2, y + s // 2), s // 2, (240, 200, 80), lw, lineType=cv2.LINE_AA)
     return out
+
+
+def load_alpha(path: Path) -> np.ndarray | None:
+    """Alpha of a background-removed PNG (float [0, 1]), None without transparency."""
+    from stringart.generator.preprocess import load_alpha as _load_alpha
+
+    return _load_alpha(Path(path))
 
 
 def load_rgb(path: Path) -> np.ndarray:

@@ -365,3 +365,12 @@ def test_composed_scene_saves_every_part(tmp_path: Path) -> None:
     assert back == cfg
     assert back.output.width == 1920 and back.background.wood_style == "rustic_barn"
     assert back.hands.style.nails == "glitter" and back.timing.speed_profile == "segments"
+
+
+def test_generator_config_cutout_background() -> None:
+    preset = logic.generator_presets()[0]
+    assert logic.generator_config(preset).preprocess.alpha_background == "light"
+    for choice in ("dark", logic.CUTOUT_BACKGROUNDS["dark"]):
+        assert logic.generator_config(preset, cutout_background=choice).preprocess.alpha_background == "dark"
+    with pytest.raises(ValueError, match="cutout background"):
+        logic.cutout_background_key("grey")

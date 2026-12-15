@@ -438,3 +438,131 @@ Preset `tilted_wood_34` (1920 × 1080, nghiêng 35°, fov 20°), đo trên cả 
   - Blender: khuỷu gập liên tục, ánh sáng không cần relight, chi tiết da và nếp khuỷu rõ hơn.
 - Chỗ chuyển frame 59 (Blender) → 60 (sprite) không thấy nhảy.
 - Ảnh / video trong `outputs/cinematic/`: `cine40.mp4` (intro Blender), `sprite40.mp4`, `compare_sprite_vs_cinematic.png`.
+
+## Nền sáng: trọng số nền + trọng số tông + chọn mặt theo độ tin cậy (2026-12-15)
+
+Vấn đề: cùng một bức chân dung, chỉ đổi nền tối thành nền trắng, khuôn mặt mất chi tiết. Có hai nguyên nhân:
+- Auto-crop chọn nhầm nếp áo của Newton nền trắng. Bộ dò mặt LBP bắt nhầm nếp áo to hơn mặt thật 5%, mà code cũ chọn mặt lớn nhất.
+- Nền trắng lấn át hàm mục tiêu tuyến tính (`docs/03` §2). Greedy dừng sớm ở `no_gain` sau 2000–3400 dây và né khuôn mặt.
+
+Cách sửa:
+- `background_weight` 0,1 cho nền sáng liền vành.
+- `tone_weight` 0,4.
+- Xếp hạng mặt theo độ tin cậy (`detect_faces`).
+
+Phép đo:
+- Cấu hình `default.yaml` (200 đinh, 4000 dây, greedy + refine).
+- Cùng crop cho cả cũ và mới. Cột "cũ" tắt cả hai trọng số. Phần crop sửa riêng, xem ghi chú dưới bảng.
+- Metric tính trên target của cấu hình cũ (importance chỉ có vùng mặt), nên cũ và mới so sánh trực tiếp được.
+
+| Ảnh | Nền | Dây cũ → mới | MSE cũ → mới | SSIM cũ → mới | face SSIM cũ → mới |
+|---|---|---|---|---|---|
+| Isaac_Newton.jpg | tối | 3997 → 4000 | 0,0438 → 0,0427 | 0,476 → 0,490 | 0,532 → 0,533 |
+| Isaac_Newton_whitebackground.png | trắng 31% | 3331 → 4000 | 0,0413 → 0,0364 | 0,491 → 0,480 | 0,477 → **0,542** |
+| Leonhard_Euler.jpg | tối | 3996 → 3995 | 0,0384 → 0,0370 | 0,491 → 0,499 | 0,606 → 0,608 |
+| Leonhard_Euler_whitebackground.png | trắng 29% | 3401 → 3998 | 0,0364 → 0,0343 | 0,564 → 0,536 | 0,493 → **0,575** |
+| Taylor_Swift_2.png | trắng 33% | 2421 → 3648 | 0,0407 → 0,0415 | 0,532 → 0,503 | 0,487 → **0,536** |
+| Taylor_Swift_3.png | trắng 39% | 1989 → 2956 | 0,0366 → 0,0376 | 0,609 → 0,555 | 0,433 → **0,520** |
+| Taylor_Swift_2.jpg | sáng 16% | 3865 → 3998 | 0,0277 → 0,0242 | 0,522 → 0,522 | 0,522 → 0,564 |
+| astronaut.png | sáng 32% | 3882 → 4000 | 0,0348 → 0,0308 | 0,455 → 0,454 | 0,522 → 0,530 |
+| Tesla.jpeg | sáng 21% | 4000 → 3997 | 0,0226 → 0,0199 | 0,517 → 0,519 | 0,604 → 0,615 |
+| Albert_Einstein.jpg | tối | 3994 → 3997 | 0,0414 → 0,0386 | 0,400 → 0,399 | 0,466 → 0,475 |
+| michael_jackson.jpg | tối | 3999 → 3998 | 0,0783 → 0,0763 | 0,387 → 0,380 | 0,476 → 0,460 |
+| Thomas_Edison.jpeg | tối | 3997 → 3999 | 0,0721 → 0,0705 | 0,439 → 0,443 | 0,573 → 0,555 |
+
+Nhận xét:
+- Ảnh nền trắng có face SSIM tăng từ +0,05 đến +0,09 và dùng hết ngân sách dây.
+- SSIM toàn ảnh giảm ở ảnh nền trắng, vì nền bị dây xám hoá: đây là đánh đổi có chủ ý để giữ chi tiết khuôn mặt.
+- Ảnh nền tối gần như không đổi, vì nền tối không bị giảm trọng số.
+- Hai ảnh nền tối (Michael Jackson, Edison) giảm face SSIM khoảng 0,017 do trọng số tông; trực quan gần như không khác.
+- Crop:
+  - Newton nền trắng trước đây crop `[296, 492, 664]` (vùng áo), nay `[239, 1, 632]` (mặt).
+  - Với crop sai, face SSIM là `None`; sau khi sửa crop nhưng chưa thêm trọng số là 0,477; với cả hai sửa là 0,542.
+- Bộ so sánh trực quan:
+  - `outputs/whitebg/ab/*.png`: target | cũ | mới.
+  - `outputs/whitebg/fixed/`: output CLI đầy đủ.
+
+### PNG đã tách nền: alpha làm mask nền (2026-12-15)
+
+Các phép đo dùng chung crop, và metric tính với importance chỉ gồm vùng mặt. Mô tả các hàng:
+- `Taylor_Swift_2.png` có alpha thật (45% pixel trong suốt).
+- Newton/Euler nền trắng: alpha mô phỏng từ mask nền dò được trên toàn ảnh.
+- "dò nền" là heuristic `background_weight` 0,1; "alpha w" là `alpha_background_weight` = w.
+
+| Ảnh | Không giảm nền | Dò nền 0,1 | alpha 0,1 | alpha 0,03 | alpha 0 |
+|---|---|---|---|---|---|
+| Taylor_Swift_2.png: face SSIM | 0,498 | 0,536 | 0,536 | 0,537 | **0,540** |
+| Newton nền trắng: face SSIM | 0,503 | 0,542 | 0,541 | 0,543 | **0,545** |
+| Euler nền trắng: face SSIM | 0,530 | 0,575 | 0,574 | 0,577 | **0,578** |
+
+Nhận xét:
+- Với cùng mức trọng số, mask alpha cho kết quả gần bằng mask dò được. Trên 3 ảnh này, nền đồng màu nên heuristic đã dò đúng.
+- Lợi ích thật của alpha nằm ở độ tin cậy. Heuristic sẽ sai với nền chuyển màu, có bóng hoặc có hoạ tiết, và với áo trắng hoặc tóc sáng chạm nền trắng.
+- Vì mask chắc chắn đúng, có thể bỏ hẳn trọng số nền: alpha 0 cho face SSIM cao nhất trên cả 3 ảnh. MSE toàn ảnh tăng (0,042 → 0,053 với Taylor) chỉ vì nền xám hơn, điều đã được chấp nhận.
+- Mặc định đặt `alpha_background_weight: 0`. Heuristic giữ `background_weight: 0.1` phòng trường hợp dò nhầm một phần chủ thể.
+- Ảnh so sánh: `outputs/whitebg/alpha/*.png`.
+
+### Bộ ảnh `*_background_removed.png` (2026-12-15)
+
+Thiết lập:
+- 9 ảnh đã tách nền bằng công cụ ngoài, nền trong suốt chiếm 28–67%, viền mềm 1–6%.
+- A: ảnh gốc, thuật toán cũ (không trọng số nền hay tông).
+- B: ảnh gốc, thuật toán hiện tại.
+- C: ảnh tách nền, thuật toán hiện tại (`alpha_background_weight` 0, `tone_weight` 0,4).
+- Cả ba dùng chung crop (auto-crop trên ảnh tách nền) và chung target tham chiếu.
+- "SSIM nhân vật" là SSIM trung bình trong mask alpha ≥ 0,5. Đây là thước đo chính, vì nền không quan trọng.
+
+| Ảnh | SSIM nhân vật A / B / C | face SSIM A / B / C |
+|---|---|---|
+| Albert_Einstein | 0,392 / 0,389 / **0,418** | 0,481 / 0,478 / **0,505** |
+| astronaut | 0,395 / 0,412 / 0,411 | 0,521 / 0,529 / **0,537** |
+| Isaac_Newton | 0,469 / 0,474 / **0,517** | 0,534 / 0,531 / **0,542** |
+| Leonhard_Euler | 0,512 / 0,513 / **0,527** | 0,591 / 0,587 / **0,592** |
+| michael_jackson | 0,326 / 0,324 / 0,326 | **0,483** / 0,469 / 0,468 |
+| Taylor_Swift_2 | 0,471 / 0,483 / **0,515** | 0,512 / 0,522 / **0,540** |
+| Taylor_Swift | 0,478 / 0,472 / **0,509** | (không thấy mặt) |
+| Tesla | 0,457 / 0,474 / **0,482** | 0,570 / 0,576 / **0,604** |
+| Thomas_Edison | 0,504 / 0,493 / **0,566** | 0,565 / 0,537 / **0,579** |
+
+`tone_weight` trên ảnh tách nền (trung bình 9 ảnh, SSIM nhân vật / face SSIM):
+
+| `tone_weight` | SSIM nhân vật | face SSIM |
+|---|---|---|
+| 0 | 0,460 | 0,535 |
+| 0,2 | 0,470 | 0,542 |
+| 0,4 | **0,475** | **0,543** |
+
+Mức 0,4 vẫn tốt nhất nên giữ mặc định. Riêng Michael Jackson giảm face SSIM 0,012.
+
+Nhận xét:
+- Ảnh tách nền cải thiện vùng nhân vật ở 8/9 ảnh, trung bình +0,027, nhiều nhất là Edison +0,062 và Newton +0,048.
+- Michael Jackson không đổi. Ở ảnh này, nền không phải vấn đề: tóc và áo tối chiếm phần lớn khung và hút hết dây, nên khuôn mặt nhỏ và sáng bị lấn át.
+
+Lỗi phát hiện và sửa khi chạy bộ ảnh:
+- Bộ dò mặt bỏ sót Einstein bản tách nền khi resample khác đi một chút. Đã thêm thử lại (`find_faces`). Kéo theo, `Taylor_Swift_3.png` giờ cũng tìm được mặt.
+- UI làm mất alpha: Gradio mặc định `image_mode="RGB"`.
+
+Ảnh so sánh: `outputs/removed/v1/*.png` (target | A | B | C), `outputs/removed/v2/Albert_Einstein.png` (sau khi sửa dò mặt).
+
+### PNG đã tách nền: nền tối hay nền sáng (`alpha_background`, 2026-12-15)
+
+Thiết lập: 9 ảnh `*_background_removed.png`, cùng crop. Metric so với target nền sáng ở cấu hình cũ, nên phần nhân vật giống nhau giữa các phương án. Các phương án:
+- C: nền sáng, trọng số nền 0 (mặc định).
+- D1: nền tối, trọng số 1.
+- D2: nền tối, trọng số 0,3.
+
+| Phương án | SSIM nhân vật (TB 9 ảnh) | face SSIM (TB) |
+|---|---|---|
+| C: sáng, w 0 | **0,475** | **0,543** |
+| D1: tối, w 1 | 0,430 | 0,504 |
+| D2: tối, w 0,3 | 0,449 | 0,521 |
+
+Theo SSIM, nền sáng thắng trên cả 9 ảnh. Bằng mắt thì hai chế độ có thế mạnh khác nhau:
+- Nền tối làm phần sáng của nhân vật nổi khối và tách khỏi nền: tóc bạc của Newton, trán và mặt của Edison. Với nền sáng, các vùng này hoà vào nền.
+- Nền sáng giữ chi tiết đổ bóng bên trong khuôn mặt tốt hơn, và đó là điều SSIM đo được.
+
+Quyết định:
+- Giữ `light` làm mặc định.
+- `dark` là tuỳ chọn, mặc định trọng số 0,3 vì tốt hơn 1.
+
+Ảnh so sánh: `outputs/removed/dark/*.png` (target | C | D1 | D2), `outputs/removed/cli_light/`, `outputs/removed/cli_dark/` (output CLI đầy đủ).
