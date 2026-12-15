@@ -411,8 +411,12 @@ def preprocess(
     cfg: GeneratorConfig,
     crop: CropBox | None = None,
     alpha: np.ndarray | None = None,
+    with_color: bool | None = None,
 ) -> Target:
     """Build the optimization target from an image path or uint8 RGB array (docs/03 §2).
+
+    `with_color` (default: when `thread.colors` is set) adds `Target.color` (docs/03 §3.2), e.g. to
+    pick an automatic palette before any thread colour is chosen.
 
     `alpha` (float [0, 1], same H x W; read from the file when `image` is a path) marks a removed
     background: transparent pixels are the background, used instead of detecting one.
@@ -467,7 +471,9 @@ def preprocess(
         importance = importance * tone_weight_map(darkness, mask, cfg.preprocess.tone_weight)
     # multicolor shares the importance map above (faces, removed / light background, tone), so a
     # removed background may come out off-colour or uneven; only its target colour differs
-    color = processed_color(square, cfg) if cfg.thread.colors else None
+    if with_color is None:
+        with_color = bool(cfg.thread.colors)
+    color = processed_color(square, cfg) if with_color else None
     return Target(
         darkness=darkness,
         importance=importance,

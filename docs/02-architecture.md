@@ -10,7 +10,7 @@
 | Vẽ chống răng cưa | `skia-python` | Vẽ line/arc/text/ảnh với AA, alpha blending, blur nhanh; fallback: `pycairo` |
 | Xuất video | `ffmpeg` (binary) qua pipe stdin, hoặc `imageio-ffmpeg` | Encode H.264 `yuv420p`, CRF 18–20, preset `veryfast` |
 | Cấu hình | `pydantic` v2 + `PyYAML` | Validate cấu hình, có default |
-| CLI | `typer` | `stringart generate …`, `stringart render …` |
+| CLI | `typer` | `stringart generate …`, `stringart render …`, `stringart palette …` |
 | UI (giai đoạn 4, task 4.1) | `gradio` (≥ 4; đang dùng 6.x) | Upload ảnh, chỉnh tham số, xem preview, bấm Render |
 | PDF tờ hướng dẫn | `reportlab` | Bảng số thứ tự đinh như tờ giấy trong video mẫu |
 | Test | `pytest`, `pytest-benchmark` | |
@@ -53,6 +53,7 @@ stringart-studio/
 │  │  ├─ linear.py              ← thuật toán v2 (LS / binary linear)
 │  │  ├─ refine.py              ← nhị phân hoá + tìm kiếm cục bộ thêm / bỏ / đổi (v1 và v2)
 │  │  ├─ euler.py               ← dây cầu nối + Hierholzer: tập dây thành một sợi liên tục
+│  │  ├─ palette.py             ← palette chỉ màu: thủ công / tự động (histogram + lỗi dithering)
 │  │  ├─ metrics.py             ← MSE, SSIM trên ảnh blur
 │  │  └─ export.py              ← JSON, TXT, PNG preview, PDF
 │  ├─ render/

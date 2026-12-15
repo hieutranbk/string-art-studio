@@ -605,3 +605,21 @@ Chuỗi Edison (200 đinh, 4000 dây, R = 600, r tiếp xúc 0,9 px), trung bìn
 
 - Chỉ đen: cả 3 kênh trùng từng bit với `render_brightness`; ảnh `compose_filter_rgb` trùng từng bit với `compose_rgb(..., "#000000", ...)` (cả ở 1200 px).
 - Ảnh: `outputs/multicolor/filter_demo.png` (trái: chỉ đen trên nền kem, như v1; phải: cùng các dây chia cho chỉ đỏ / xanh / vàng trên nền trắng, chỉ để minh hoạ cách màu trộn trừ, chưa tối ưu theo màu).
+
+## Task 5.13: palette tự động (2026-12-15)
+
+`stringart palette IMAGE -k 4` (config mặc định, nền khung `#f7f5ef`, PNG đã tách nền, nền `light`):
+
+| Ảnh | Palette (k = 4) | Lỗi dither ΔE00 |
+|---|---|---|
+| Thomas_Edison | black, orange, charcoal, yellow | 3,05 |
+| Taylor_Swift | black, orange, skin, red | 3,41 |
+| Taylor_Swift_2 | black, dark_brown, red, skin | 3,51 |
+| michael_jackson | black, dark_brown, orange, navy | 4,94 |
+| astronaut | black, brown, olive, gold | 3,95 |
+| Tesla (ảnh gần đơn sắc) | black, charcoal, blue, grey | 1,41 |
+
+- Thời gian (Edison): k = 3: 0,56 s; 4: 1,34 s; 5: 2,43 s (C(8, k−1) tổ hợp, mỗi tổ hợp một lần dither 192 px + CIEDE2000).
+- Ảnh tổng hợp đen / đỏ / xanh dương trên nền đã tách màu xanh lá: chọn đúng {black, red, blue} (k = 3), cả khi nền `dark`; lỗi < 5.
+- Nhận xét: palette bắt đúng tông chính (da, tóc, môi, áo); cam / vàng thường được chọn cho da vì dither trộn với đen ra màu da tối. Chọn lại sau khi có solver màu (5.14), lúc đó đo được ảnh sợi thật.
+- Ảnh: `outputs/palette/*.palette.png` (mục tiêu | dither | dải màu).

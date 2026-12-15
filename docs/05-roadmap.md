@@ -99,7 +99,7 @@ Ba hướng ưu tiên (người dùng chọn 2026-12-13), nghiên cứu và thi�
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
 | [x] 5.12 | `darkness.py` nhiều kênh (mô hình lọc màu, chỉ nền sáng), đơn sắc là trường hợp riêng (xong 2026-12-15, 03 §3.2) | Đơn sắc trùng từng bit với v1; config nền quá tối bị từ chối với thông báo rõ |
-| 5.13 | `palette.py`: palette thủ công + tự động (histogram + lỗi dithering, trên vùng nhân vật) | Ảnh tổng hợp 3 màu chọn lại đúng 3 màu; màu nền đã tách không vào palette |
+| [x] 5.13 | `palette.py`: palette thủ công + tự động (histogram + lỗi dithering, trên vùng nhân vật) | Ảnh tổng hợp 3 màu chọn lại đúng 3 màu; màu nền đã tách không vào palette (xong 2026-12-15, 03 §3.3) |
 | 5.14 | `multicolor.py`: greedy chung (dây, màu), importance chung với đơn sắc (nền đã tách thấp), mỗi màu một đường liên tục; metrics ΔE00 + SSIM L* trên vùng nhân vật | Số đo trên 3 ảnh màu trong benchmarks |
 | 5.15 | Schema `*.stringart.json` v2 (threads + order), TXT theo phần màu, vẫn đọc v1 | Validate schema; JSON v1 render như cũ |
 | 5.16 | Renderer màu: canvas 3 kênh, thứ tự phần màu, tay đổi chỉ, cuộn chỉ theo màu | Frame cuối khớp preview (MSE < 1e-3) |

@@ -124,6 +124,62 @@ def generate(
         typer.echo(f"  {p}")
 
 
+@app.command()
+def palette(
+    image: Path = typer.Argument(..., exists=True, dir_okay=False, help="Input image (PNG cutout or photo)"),
+    config: Path = typer.Option(Path("configs/generator/default.yaml"), "-c", "--config"),
+    output: Path = typer.Option(Path("outputs"), "-o", "--output", help="Output directory"),
+    k: int = typer.Option(4, "-k", "--colors-count", min=1, help="Threads in an automatic palette"),
+    colors: str | None = typer.Option(
+        None, "--colors", help="Manual palette: comma-separated thread names or #rrggbb (skips auto)"
+    ),
+    crop: str | None = typer.Option(None, "--crop", help="Square crop 'x,y,size' (default: as generate)"),
+    cutout_bg: str | None = typer.Option(
+        None, "--cutout-bg", help="Background-removed PNG: removed background is light | dark"
+    ),
+    name: str | None = typer.Option(None, "--name", help="Output base name (default: image stem)"),
+) -> None:
+    """Pick a thread palette for multicolor art and write a dithering preview (name.palette.png)."""
+    import numpy as np
+    from PIL import Image
+
+    from stringart.config import ConfigError, load_generator_config
+    from stringart.generator.darkness import check_light_background
+    from stringart.generator.palette import (
+        auto_palette,
+        dither_preview,
+        manual_palette,
+        swatches,
+        target_preview_rgb,
+    )
+    from stringart.generator.preprocess import preprocess
+
+    try:
+        cfg = load_generator_config(config, {"preprocess.alpha_background": cutout_bg})
+        bg = cfg.thread.background
+        check_light_background(bg)
+        target = preprocess(image, cfg, _parse_crop(crop), with_color=True)
+        if colors:
+            pal = manual_palette([c for c in colors.split(",") if c.strip()])
+        else:
+            pal = auto_palette(target, bg, k=k)
+    except (ConfigError, ValueError, OSError) as err:
+        typer.echo(f"Error: {err}", err=True)
+        raise typer.Exit(2) from err
+
+    left, right = target_preview_rgb(target, bg), dither_preview(target, pal, bg)
+    sheet = np.vstack([np.hstack([left, right]), swatches(pal, 2 * target.resolution)])
+    output.mkdir(parents=True, exist_ok=True)
+    path = output / f"{name or image.stem}.palette.png"
+    Image.fromarray(sheet, mode="RGB").save(path)
+    err = "" if pal.error is None else f" (dither error dE00 {pal.error:.2f})"
+    typer.echo(
+        "Palette" + err + ": " + ", ".join(f"{n} {c}" for n, c in zip(pal.names, pal.colors, strict=True))
+    )
+    typer.echo(f"  thread.colors: [{', '.join(repr(c) for c in pal.colors)}]")
+    typer.echo(f"  {path}")
+
+
 SCENE_DIR = Path("configs") / "scene"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

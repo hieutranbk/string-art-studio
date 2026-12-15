@@ -307,7 +307,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
 | [x] 5.12 | `darkness.py` nhiều kênh (mô hình lọc màu); đơn sắc là trường hợp riêng (xong 2026-12-15, 03 §3.2) | Ảnh đơn sắc trùng từng bit với v1; test màu: một dây đỏ trên nền trắng cho đúng giá trị kênh |
-| 5.13 | `palette.py`: palette thủ công + tự động (histogram + lỗi dithering, chỉ trên vùng nhân vật theo importance / alpha), xem trước dithering | Ảnh tổng hợp 3 màu chọn lại đúng 3 màu; palette có đen; màu nền đã tách không vào palette |
+| [x] 5.13 | `palette.py`: palette thủ công + tự động (histogram + lỗi dithering, chỉ trên vùng nhân vật theo importance / alpha), xem trước dithering | Ảnh tổng hợp 3 màu chọn lại đúng 3 màu; palette có đen; màu nền đã tách không vào palette |
 | 5.14 | `multicolor.py`: greedy chung (dây, màu) trên `filter_target` với importance chung (nền thấp), mỗi màu một đường liên tục; metrics ΔE00 + SSIM L* có trọng số / trên vùng nhân vật | Ảnh tổng hợp nhiều màu: ΔE00 giảm đơn điệu theo số dây; 3 ảnh chân dung màu với số đo trong benchmarks |
 | 5.15 | Schema `*.stringart.json` **v2** (threads + order; quyết định §E.5), export TXT theo phần màu, vẫn đọc v1 | Validate schema; JSON v1 cũ render như cũ |
 | 5.16 | Renderer màu: canvas 3 kênh, thứ tự phần màu, tay đổi chỉ (buộc / thắt nút), cuộn chỉ theo màu | Frame cuối khớp preview màu (MSE < 1e-3); video có cảnh đổi chỉ |

@@ -77,6 +77,17 @@ Mỗi kênh linear RGB có độ truyền sáng riêng: `T_ch(x) = Π_j (1 − m
   - `light`: nền đã tách ghép lên trắng, mục tiêu là mặt khung trần (T = 1); `dark`: ghép lên đen, mục tiêu T ≈ 0 với trọng số 0,3 (làm nhân vật sáng màu nổi khối).
   - Màu gốc của vùng nền trong file (phần alpha = 0) không bao giờ được dùng.
 
+### 3.3 Palette chỉ màu (`palette.py`, task 5.13)
+- **Từ điển** `THREAD_COLORS`: 24 màu chỉ có tên (gần các màu DMC thông dụng: đen, xám, nâu, da, đỏ, cam, vàng, xanh lá, xanh dương, navy, tím, hồng, …). **Không có trắng**: mặt khung sáng đã là trắng, chỉ trắng không làm gì trong mô hình lọc màu.
+- **Thủ công** `manual_palette(["black", "dark-red", "#1f4fbf"])`: tên (không phân biệt hoa thường, `-`/khoảng trắng như `_`) hoặc `#rrggbb`; tên lạ hay màu lặp báo lỗi.
+- **Tự động** `auto_palette(target, background, k=4)` (cần `Target.color`: `preprocess(..., with_color=True)`), làm việc ở 192 px:
+  1. **Histogram:** mỗi pixel bỏ phiếu cho màu chỉ có đoạn thẳng `1 → c` (mọi mức phủ của chỉ đó trong mô hình lọc màu) đi gần độ truyền sáng của nó nhất; trọng số = importance × độ tối (pixel sáng không cần chỉ). Lấy 8 màu nhiều phiếu nhất (ngoài đen).
+  2. **Lỗi dithering:** với **đen + mọi tổ hợp k − 1** trong 8 màu đó, dither Floyd–Steinberg (numba, trên độ truyền sáng linear) ảnh mục tiêu vào {mặt khung, các chỉ ở độ phủ tối đa}, blur σ 1,5 px, so với mục tiêu bằng **CIEDE2000 trung bình có trọng số importance** trên màu nhìn thấy `bg · T` (CIELAB). Tổ hợp lỗi nhỏ nhất thắng (`Palette.error`).
+  - Palette tự động **luôn có đen**. Không dùng k-means (cho màu trung bình, không phải màu thật sự có trong ảnh, 09 §C.1). Không ngẫu nhiên: duyệt cả ảnh nhỏ thay cho các mảng ngẫu nhiên.
+  - **Nền:** histogram và lỗi dithering đều nhân importance, nên nền đã tách (importance 0 ở `light`, 0,3 ở `dark` nhưng mục tiêu là đen) và nền sáng liền vành không kéo palette; màu gốc của vùng nền trong file không bao giờ được xét (§3.2).
+- **Xem trước:** `dither_preview(target, palette, background)` (ảnh dither như nhìn trên khung), `target_preview_rgb`, `swatches`. CLI `stringart palette IMAGE [-k 4 | --colors black,red,…] [--cutout-bg dark] [-o DIR]` in palette (kèm dòng `thread.colors: [...]` để dán vào config) và ghi `name.palette.png` (mục tiêu | dither | dải màu); nền khung tối bị từ chối (§3.2).
+- Thời gian (Edison, 600 px): k = 3: 0,6 s; 4: 1,3 s; 5: 2,4 s.
+
 ## 4. Thuật toán v1: Greedy cải tiến (`greedy.py`)
 
 ### 4.1 Hình học
