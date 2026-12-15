@@ -623,3 +623,33 @@ Chuỗi Edison (200 đinh, 4000 dây, R = 600, r tiếp xúc 0,9 px), trung bìn
 - Ảnh tổng hợp đen / đỏ / xanh dương trên nền đã tách màu xanh lá: chọn đúng {black, red, blue} (k = 3), cả khi nền `dark`; lỗi < 5.
 - Nhận xét: palette bắt đúng tông chính (da, tóc, môi, áo); cam / vàng thường được chọn cho da vì dither trộn với đen ra màu da tối. Chọn lại sau khi có solver màu (5.14), lúc đó đo được ảnh sợi thật.
 - Ảnh: `outputs/palette/*.palette.png` (mục tiêu | dither | dải màu).
+
+## Task 5.14: solver nhiều màu (2026-12-15)
+
+Palette tự động k = 4 (5.13), config mặc định (200 đinh, `line_weight` 46, R = 600, tiếp xúc sườn đinh), PNG đã tách nền (`light`). ΔE00 có trọng số importance (vùng nhân vật), SSIM trên L*:
+
+| Ảnh | Palette | Dây | Thời gian | ΔE00 | SSIM L* | Face SSIM L* | Dây theo màu |
+|---|---|---|---|---|---|---|---|
+| Taylor_Swift | black / orange / skin / red | 4000 | 6,3 s | 13,97 | 0,501 | 0,561 | 2482 / 809 / 141 / 568 |
+| Taylor_Swift | | 6000 (dừng 4646, no_gain) | 7,3 s | 13,43 | 0,504 | 0,568 | 2482 / 811 / 781 / 572 |
+| Thomas_Edison | black / orange / charcoal / yellow | 4000 | 5,9 s | 13,34 | 0,557 | 0,545 | 2427 / 604 / 888 / 81 |
+| Thomas_Edison | | 6000 | 9,0 s | 12,34 | 0,538 | 0,556 | 2715 / 1146 / 1327 / 812 |
+| astronaut | black / brown / olive / gold | 4000 | 6,1 s | 18,36 | 0,442 | 0,524 | 2466 / 504 / 794 / 236 |
+| astronaut | | 6000 (dừng 5884, no_gain) | 8,8 s | 15,24 | 0,431 | 0,535 | 2653 / 654 / 864 / 1713 |
+
+Biến thể (cùng palette; `ch` = `channel_tone`):
+
+| Ảnh | Biến thể | ΔE00 | SSIM L* | Face SSIM L* | Thời gian |
+|---|---|---|---|---|---|
+| Taylor_Swift | 46 / 6000, tông theo độ sáng (mặc định) | 13,43 | 0,504 | 0,568 | 9,4 s |
+| | 46 / 6000, `ch` | 13,71 | 0,505 | 0,569 | 9,7 s |
+| | 30 / 8000, `ch` | 14,45 | 0,531 | 0,593 | 13,8 s |
+| | 20 / 10000, `ch` | 15,27 | 0,545 | 0,595 | 19,0 s |
+| Thomas_Edison | 46 / 6000 (mặc định) | 12,34 | 0,538 | 0,556 | 11,8 s |
+| | 46 / 6000, `ch` | 12,57 | 0,543 | 0,557 | 11,7 s |
+| | 30 / 8000, `ch` | 13,28 | 0,600 | 0,592 | 15,6 s |
+| | 20 / 10000, `ch` | 14,33 | 0,628 | 0,595 | 18,6 s |
+
+- Ảnh tổng hợp (đen / đỏ / xanh, test): ΔE00 giảm đơn điệu theo số dây (0 → 25 → 50 → 100 → 200 → hết), giảm hơn một nửa.
+- Nhận xét: chỉ đen chiếm 40–60% số dây (bóng, tóc, viền); màu tổng thể đúng tông (nâu da, đỏ môi nhạt) nhưng còn nhạt, mặt xám do dây đen đi xuyên qua. Dây mảnh + nhiều hơn cho cấu trúc rõ hơn hẳn (SSIM L* +0,04–0,09) nhưng nhạt màu hơn (ΔE00 +2); chọn preset ở 5.17.
+- Ảnh: `outputs/multicolor/*_k4_compare.png` (mục tiêu | 4000 | 6000 dây), `outputs/multicolor/var/*.png` (mục tiêu | 4 biến thể theo thứ tự bảng), preview 1200 px `outputs/multicolor/*_k4_{4000,6000}.png`.

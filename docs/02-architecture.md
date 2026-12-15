@@ -54,7 +54,8 @@ stringart-studio/
 │  │  ├─ refine.py              ← nhị phân hoá + tìm kiếm cục bộ thêm / bỏ / đổi (v1 và v2)
 │  │  ├─ euler.py               ← dây cầu nối + Hierholzer: tập dây thành một sợi liên tục
 │  │  ├─ palette.py             ← palette chỉ màu: thủ công / tự động (histogram + lỗi dithering)
-│  │  ├─ metrics.py             ← MSE, SSIM trên ảnh blur
+│  │  ├─ multicolor.py          ← greedy chung (dây, màu), mỗi màu một sợi liên tục
+│  │  ├─ metrics.py             ← MSE, SSIM trên ảnh blur; ΔE00 + SSIM L* cho ảnh màu
 │  │  └─ export.py              ← JSON, TXT, PNG preview, PDF
 │  ├─ render/
 │  │  ├─ canvas.py              ← lớp chỉ tích lũy (thread layer)

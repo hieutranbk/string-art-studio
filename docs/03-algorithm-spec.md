@@ -88,6 +88,15 @@ Mỗi kênh linear RGB có độ truyền sáng riêng: `T_ch(x) = Π_j (1 − m
 - **Xem trước:** `dither_preview(target, palette, background)` (ảnh dither như nhìn trên khung), `target_preview_rgb`, `swatches`. CLI `stringart palette IMAGE [-k 4 | --colors black,red,…] [--cutout-bg dark] [-o DIR]` in palette (kèm dòng `thread.colors: [...]` để dán vào config) và ghi `name.palette.png` (mục tiêu | dither | dải màu); nền khung tối bị từ chối (§3.2).
 - Thời gian (Edison, 600 px): k = 3: 0,6 s; 4: 1,3 s; 5: 2,4 s.
 
+### 3.4 Solver nhiều màu (`multicolor.py`, task 5.14)
+- **Mục tiêu:** `E = Σ_x Σ_ch w_ch(x)·(T_ch(x) − T*_ch(x))²` trên độ truyền sáng linear, `T* = filter_target` (§3.2). Mặc định `w_ch = importance` của `preprocess` cho cả 3 kênh: **cùng chiến lược nền với đơn sắc** (nền đã tách 0 / 0,3, nền sáng 0,1, mặt, trọng số tông), nên nền có thể lệch màu, lệch độ đậm nhạt. Với một chỉ đen trên khung trắng, đây là mục tiêu của greedy v1 (nhân 3).
+- **Gain** của dây màu k tại pixel x: `δ_ch = T_ch · min(α·c, 1) · s_k,ch`, `gain = Σ w_ch · δ_ch · (2(T_ch − T*_ch) − δ_ch)` (kernel numba `color_gain`; tổng gain = độ giảm E, được kiểm thử với `pin_contact: center`).
+- **Mỗi màu một sợi liên tục:** mỗi màu giữ đinh hiện tại (bắt đầu `start_pin`, rồi rải đều quanh vòng), lịch sử đinh (`history_window`) và các cặp đã dùng riêng; mỗi bước đánh giá song song ứng viên của mọi màu (`prange` trên K × N) và căng dây (màu, đinh) có gain lớn nhất. Điểm tiếp xúc §3.1 như greedy v1 (sườn rời biết trước, sườn đến dời khi màu đó chọn đinh kế tiếp; canvas cuối dựng lại bằng `render_transmission`). Dừng: `max_lines` (tổng mọi màu) hoặc `patience`, bỏ các dây cuối không cải thiện.
+- **Kết quả** `MulticolorResult`: `colors`, `sequences` (chuỗi 0-based mỗi màu), `steps` (màu của từng bước, thứ tự căng, dùng cho schema v2 ở 5.15), `gains`, `transmission`. `render_multicolor(result, cfg, size, lines=n)` vẽ n bước đầu; `multicolor_preview` ra ảnh RGB. Chưa có refine trên mô hình màu (tuỳ chọn sau).
+- **Số đo** (`metrics.compute_color_metrics`): ΔE00 trung bình **có trọng số importance** (vùng nhân vật) giữa kết quả và mục tiêu, cả hai là màu nhìn thấy `bg·T` đã sRGB + blur σ 1,25 px rồi sang CIELAB; SSIM trên L* trong vòng tròn và trong khung mặt.
+- Tuỳ chọn `channel_tone` (thay hệ số tông theo độ sáng bằng hệ số theo từng kênh của mục tiêu màu): đo khác rất ít (face SSIM L* +0,001–0,01, ΔE00 +0,2), nên mặc định tắt.
+- **Tham số:** ảnh màu cần nhiều dây mảnh hơn đơn sắc: `line_weight` 30 / 8000 dây cho SSIM L* +0,03–0,06 và face +0,03 so với 46 / 6000, đổi lại ΔE00 +1 (ít chỉ hơn nên nhạt hơn); preset màu chốt ở 5.17 (`benchmarks.md`).
+
 ## 4. Thuật toán v1: Greedy cải tiến (`greedy.py`)
 
 ### 4.1 Hình học
