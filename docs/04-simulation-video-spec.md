@@ -62,6 +62,14 @@ Cài đặt (task 2.6, `render/canvas.py`, bật/tắt trong `thread:` của sce
 - `fresh_vibration`: dây kéo ≥ 0,1 s (< 10 dây/s) rung 0,25 s sau khi móc: lệch ngang `1,5 px·(S/800)·sin(πs)·e^{−t/0,07}·cos(2π·14·t)` (đa tuyến 12 đoạn), đậm thêm 30%·e^{−t/0,07}; vẽ ở lớp động, commit vào lớp tích luỹ khi lắng (giữ thứ tự). Dây đang kéo đi từ điểm tiếp xúc ở đinh xuất phát.
 - So với preview (Tesla 1080p): MSE từng pixel 1,4e-2 (sợi dịch vị trí, đúng ý đồ) nhưng sau blur σ=3 chỉ 3,3e-4, độ sáng trung bình lệch 0,002.
 
+### 3.3 Nhiều màu chỉ (task 5.16, file schema v2)
+- **Canvas** `ColorThreadCanvas` (`render/canvas.py`): cùng mô hình lọc màu với generator (03 §3.2). Lớp tích luỹ là độ truyền sáng 3 kênh `T_ch = Π(1 − min(α·c, 1)·s_ch)`, `s = 1 − màu chỉ linear`; màu nhìn thấy là `face_lin · T` (mặt khung của cảnh làm nền). Dây toàn cục g theo thứ tự đan (`order` của schema v2, 02 §4.1); đầu dây tiếp tuyến tính trên **cả đường đi của từng chỉ**, nên frame cuối trùng `compose_filter_rgb(render_transmission(...))` của preview (khác nhau chỉ ở thứ tự nhân từng pixel và LUT sRGB; test MSE < 1e-5, video H.264 < 1e-3). Một chỉ đen một phần cho frame trùng từng bit với canvas đơn sắc. Rung dây mới, jitter, tiếp tuyến dùng như đơn sắc. `scene.thread.color` không áp dụng (màu lấy từ file).
+- **Đổi chỉ:** giữa hai phần màu, timeline chèn một quãng `timing.color_change_s` (mặc định 3,5 s, là `Hold` loại `change`, ghi vào `markers.json` mục `color_changes`). Ở mode `target_duration`, tổng các quãng đổi chỉ tối đa 40% thời gian còn lại sau intro / outro / holds; dài hơn thì mỗi quãng co lại (có cảnh báo: tăng `target_duration_s` hoặc sinh với ít `multicolor.parts` hơn).
+- **Tay** (`PartHands`, `render/__init__.py`): mỗi phần một `HandAnimator` với đường đi liên tục của phần đó, dùng lại vũ đạo intro / outro (§5.1). 45% đầu quãng đổi chỉ là outro của phần cũ (buộc chốt ở đinh cuối, cắt chỉ, rút tay ra khỏi khung, giữ khung trống `CHANGE_CLEAN_S` = 0,3 s); phần còn lại là intro của phần mới (tay vào, thắt nút chỉ mới ở đinh đầu). Phần cuối giữ outro thường (khung trống 2 s). Các cửa sổ thời gian nối nhau nên luôn đúng một tay hoạt động; sprite nạp một lần, dùng chung. Nút chỉ của mọi phần đã xong vẫn hiện trên đinh, theo màu từng phần.
+- **Chỉ tự do và chỉ căng:** vẽ bằng màu của phần đang đan (`PartView.draw_strand`, mô hình lọc màu trên frame). Cuộn chỉ chưa có sprite riêng; chỉ tự do tới `spool_anchor` mang màu chỉ hiện tại.
+- **Overlay:** bộ đếm dùng cặp đinh (từ, tới) của từng dây theo thứ tự đan (đường đi không liên tục qua các phần) và có chấm màu của chỉ đang đan cạnh bộ đếm.
+- Chưa hỗ trợ: chế độ cinematic (`--hand-frames`, `cinematic-track`) với file v2 (báo lỗi rõ).
+
 ## 4. Đinh và vành số
 
 - Toạ độ đinh lấy từ `geometry/pins.py` (cùng quy ước với Generator).
@@ -464,6 +472,7 @@ timing:
     end_slow_lines: 5         # vài dây cuối chậm lại, có "khoảnh khắc hoàn thành"
     cruise_slowdown: 1.0      # < 1: tốc độ cruise giảm dần tới tỉ lệ này (dồn dây lên sớm, "hook" sớm hơn)
   holds: [ { at_progress: 0.5, seconds: 1.0 } ]   # tạm dừng ở các mốc (hợp với video kể chuyện)
+  color_change_s: 3.5         # file nhiều màu: quãng đổi chỉ giữa các phần màu (§3.3), tính vào target_duration_s
   fatigue:                    # nhịp người thật (mỏi tay); mặc định tắt
     amount: 0.2               # độ trôi chậm của tốc độ (độ lệch chuẩn log)
     period_lines: 60          # độ dài tương quan của độ trôi, tính bằng số dây

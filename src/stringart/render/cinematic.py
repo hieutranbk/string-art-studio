@@ -82,6 +82,8 @@ def export_track(
         raise CinematicError("the cinematic hand supports top-down scenes only (view.tilt_deg = 0)")
     rs = build_render(Path(sequence_file), scene)
     hands, tl, camera = rs.hands, rs.timeline, rs.camera
+    if hands is not None and not hasattr(hands, "samples"):  # PartHands
+        raise CinematicError("cinematic hand frames are not supported for multicolor (schema v2) files")
     if hands is None:
         raise CinematicError("the scene has no hand (hands.enabled is false or nothing to string)")
     if end_s is None:

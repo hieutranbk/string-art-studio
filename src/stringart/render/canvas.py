@@ -19,6 +19,11 @@ Realism (docs/04 §3.2, task 2.6), all optional; with them off the output equals
 - fresh-line vibration: a just-hooked line (only when it took >= 0.1 s, i.e. < 10 lines/s) wobbles
   sideways with a decaying sine for 0.25 s, slightly darker, in the dynamic layer; it is committed to
   the accumulated layer once settled (sequence order is preserved).
+
+`ColorThreadCanvas` (task 5.16, docs/04 §3.3): several coloured threads strung part by part (schema
+v2 `order`) on the colour-filter model of the generator (`darkness.apply_filter_coverage`,
+docs/03 §3.2): per-channel transmission T, seen colour = face_lin * T, so the last frame reproduces
+`export.multicolor` preview (`compose_filter_rgb(render_transmission(...))`).
 """
 
 from __future__ import annotations
@@ -32,6 +37,8 @@ from numba import njit, prange
 from stringart.config import PinNumbering
 from stringart.generator.darkness import (
     apply_coverage,
+    apply_filter_coverage,
+    filter_strength,
     hex_to_linear_rgb,
     linear_to_srgb,
     srgb_to_linear,
@@ -113,6 +120,129 @@ def _strand_into(
             frame[y, x, c] = lut[int(v * scale + np.float32(0.5))]
 
 
+@njit(cache=True)
+def _filter_strand_into(
+    frame: np.ndarray,
+    pts: np.ndarray,
+    alpha: float,
+    strength: np.ndarray,
+    u8_lin: np.ndarray,
+    lut: np.ndarray,
+) -> None:
+    """`_strand_into` on the colour-filter model: lin_ch *= 1 - min(alpha * coverage, 1) * s_ch."""
+    h, w = frame.shape[0], frame.shape[1]
+    m = 2 * (max(w, h) + 2)
+    idx = np.empty(m, dtype=np.int64)
+    cov = np.empty(m, dtype=np.float32)
+    scale = np.float32(lut.shape[0] - 1)
+    total = 0
+    all_idx = np.empty(m * max(pts.shape[0] - 1, 1), dtype=np.int64)
+    all_cov = np.empty(m * max(pts.shape[0] - 1, 1), dtype=np.float32)
+    for i in range(pts.shape[0] - 1):
+        n = wu_line(pts[i, 0], pts[i, 1], pts[i + 1, 0], pts[i + 1, 1], w, h, idx, cov)
+        all_idx[total : total + n] = idx[:n]
+        all_cov[total : total + n] = cov[:n]
+        total += n
+    order = np.argsort(all_idx[:total])
+    j = 0
+    while j < total:
+        p = all_idx[order[j]]
+        csum = all_cov[order[j]]
+        j += 1
+        while j < total and all_idx[order[j]] == p:
+            csum += all_cov[order[j]]
+            j += 1
+        if csum > np.float32(1.4142135):
+            csum = np.float32(1.4142135)
+        a = thread_cover(alpha, csum)
+        if a <= 0.0:
+            continue
+        y = p // w
+        x = p - y * w
+        for c in range(3):
+            v = u8_lin[frame[y, x, c]] * np.float32(1.0 - a * strength[c])
+            frame[y, x, c] = lut[int(v * scale + np.float32(0.5))]
+
+
+@njit(cache=True)
+def _apply_color_lines(
+    trans: np.ndarray,
+    ends: np.ndarray,
+    alphas: np.ndarray,
+    strengths: np.ndarray,
+    start: int,
+    end: int,
+    size: int,
+) -> None:
+    """Filter lines k in [start, end) into the transmission (3, S*S): T_ch *= 1 - a * s_k,ch."""
+    m = 2 * (size + 2)
+    idx = np.empty(m, dtype=np.int64)
+    cov = np.empty(m, dtype=np.float32)
+    for k in range(start, end):
+        n = wu_line(ends[k, 0], ends[k, 1], ends[k, 2], ends[k, 3], size, size, idx, cov)
+        apply_filter_coverage(trans, idx, cov, n, alphas[k], strengths[k])
+
+
+@njit(cache=True)
+def _apply_color_polyline(
+    trans: np.ndarray, pts: np.ndarray, alpha: float, strength: np.ndarray, size: int
+) -> None:
+    """Filter a polyline (M, 2) into the transmission (3, S*S)."""
+    m = 2 * (size + 2)
+    idx = np.empty(m, dtype=np.int64)
+    cov = np.empty(m, dtype=np.float32)
+    for i in range(pts.shape[0] - 1):
+        n = wu_line(pts[i, 0], pts[i, 1], pts[i + 1, 0], pts[i + 1, 1], size, size, idx, cov)
+        apply_filter_coverage(trans, idx, cov, n, alpha, strength)
+
+
+@njit(cache=True, parallel=True)
+def _compose_filter_box(
+    dst: np.ndarray, trans: np.ndarray, face_lin: np.ndarray, face_u8: np.ndarray, lut: np.ndarray
+) -> None:
+    """dst[y, x] = sRGB(face_lin * T); untouched pixels (T = 1) copy face_u8."""
+    size = dst.shape[0]
+    scale = np.float32(lut.shape[0] - 1)
+    for y in prange(size):
+        for x in range(size):
+            p = y * size + x
+            if trans[0, p] >= 1.0 and trans[1, p] >= 1.0 and trans[2, p] >= 1.0:
+                for c in range(3):
+                    dst[y, x, c] = face_u8[y, x, c]
+            else:
+                for c in range(3):
+                    v = face_lin[y, x, c] * np.float32(trans[c, p])
+                    if v < 0.0:
+                        v = np.float32(0.0)
+                    elif v > 1.0:
+                        v = np.float32(1.0)
+                    dst[y, x, c] = lut[int(v * scale + np.float32(0.5))]
+
+
+def _taut(
+    path_ends: np.ndarray,
+    first_xy: tuple[float, float],
+    origin: tuple[float, float],
+    line: int,
+    tip: tuple[float, float],
+    wrapping: bool,
+) -> np.ndarray:
+    """Taut thread (M, 2) frame px from the last hooked pin of a continuous path to `tip`."""
+    ox, oy = origin
+    k = path_ends.shape[0]
+    if k == 0 or line < 0:
+        return np.array([first_xy, tip], dtype=np.float64)
+    if line >= k:
+        e = path_ends[k - 1]
+        return np.array([(e[2] + ox, e[3] + oy), tip], dtype=np.float64)
+    e = path_ends[line]
+    pts = [(e[0] + ox, e[1] + oy)]
+    if wrapping:
+        pts.append((e[2] + ox, e[3] + oy))
+    pts.append(tip)
+    return np.ascontiguousarray(np.array(pts, dtype=np.float64))
+
+
 def encode_srgb_u8(linear: np.ndarray) -> np.ndarray:
     """Fast linear -> sRGB uint8 through a 16-bit lookup table."""
     idx = np.clip(linear, 0.0, 1.0) * np.float32(_LUT_MAX) + np.float32(0.5)
@@ -190,12 +320,26 @@ class ThreadCanvas:
         vibration: bool = False,
         seed: int = 0,
     ) -> None:
+        self._setup(layers, num_pins, numbering, opacity, resolution)
+        self.sequence = self._check_path(sequence)
+        k = self.num_lines
+
+        # path-direction ends (for the pulled line); raster ends put the lower pin index first like chord()
+        self.path_ends = tangent_endpoints(self.pins_local[self.sequence], pin_radius_px)
+        self._raster_ends = raster_ends(self.pins_local, self.sequence, pin_radius_px)
+        self._finish_setup(k, jitter, opacity_jitter, vibration, seed)
+        self._thread_lin = hex_to_linear_rgb(thread_color).astype(np.float32)
+
+    def _setup(
+        self, layers: StaticLayers, num_pins: int, numbering: PinNumbering, opacity: float, resolution: int
+    ) -> None:
         geo = layers.geometry
         if geo.thread_box is None or geo.resolution != resolution:
             raise ValueError(
                 "static layers must be built with the generator resolution (scene_geometry(..., R))"
             )
         self.layers = layers
+        self.num_pins = num_pins
         self.x0, self.y0, self.size = geo.thread_box
         scale = self.size / resolution
         self.alpha = float(opacity) * scale
@@ -203,38 +347,51 @@ class ThreadCanvas:
             warnings.warn(
                 f"alpha_render = {self.alpha:.2f} > 1: thread wider than a pixel is clamped "
                 "(lower line_weight or the board size)",
-                stacklevel=2,
+                stacklevel=3,
             )
         # same expressions as export.render_preview -> identical pin coordinates
         self.pins_local = np.ascontiguousarray(
             pin_positions_for_image(num_pins, self.size, numbering, margin=PIN_MARGIN_PX * scale),
             dtype=np.float64,
         )
-        self.sequence = np.ascontiguousarray(np.asarray(sequence, dtype=np.int64))
-        if self.sequence.size and (self.sequence.min() < 0 or self.sequence.max() >= num_pins):
-            raise ValueError("sequence must hold 0-based pin indices < num_pins")
-        k = self.num_lines
 
-        # path-direction ends (for the pulled line); raster ends put the lower pin index first like chord()
-        self.path_ends = tangent_endpoints(self.pins_local[self.sequence], pin_radius_px)
-        self._raster_ends = raster_ends(self.pins_local, self.sequence, pin_radius_px)
+    def _check_path(self, sequence: Sequence[int] | np.ndarray) -> np.ndarray:
+        seq = np.ascontiguousarray(np.asarray(sequence, dtype=np.int64))
+        if seq.size and (seq.min() < 0 or seq.max() >= self.num_pins):
+            raise ValueError("sequence must hold 0-based pin indices < num_pins")
+        return seq
+
+    def _finish_setup(self, k: int, jitter: float, opacity_jitter: float, vibration: bool, seed: int) -> None:
         rng = np.random.default_rng(seed)
         factor = (1.0 + jitter * rng.uniform(-1, 1, k)) * (1.0 + opacity_jitter * rng.uniform(-1, 1, k))
         self.alphas = np.ascontiguousarray(np.minimum(self.alpha * factor, 1.0))
         self.vibration = vibration
         self._vib_amp = VIB_AMP_PX_PER_800 * self.size / 800.0
 
-        self.brightness = np.ones(self.size * self.size, dtype=np.float64)
+        self.brightness = self._new_buffer()
         self.committed = 0
 
         box = (slice(self.y0, self.y0 + self.size), slice(self.x0, self.x0 + self.size))
         self._box = box
-        self._face_u8 = np.ascontiguousarray(layers.below[box][..., :3])
+        self._face_u8 = np.ascontiguousarray(self.layers.below[box][..., :3])
         self._face_lin = srgb_to_linear(self._face_u8.astype(np.float32) / 255.0)
-        self._thread_lin = hex_to_linear_rgb(thread_color).astype(np.float32)
-        ys, xs = np.nonzero(layers.pins[..., 3])
+        ys, xs = np.nonzero(self.layers.pins[..., 3])
         self._pin_px = (ys, xs)
-        self._pin_src = layers.pins[ys, xs].astype(np.float32)
+        self._pin_src = self.layers.pins[ys, xs].astype(np.float32)
+
+    # ------------------------------------------------------------ model hooks (ColorThreadCanvas overrides)
+
+    def _new_buffer(self) -> np.ndarray:
+        return np.ones(self.size * self.size, dtype=np.float64)
+
+    def _add_lines(self, buf: np.ndarray, start: int, end: int) -> None:
+        _apply_lines(buf, self._raster_ends, self.alphas, start, end, self.size)
+
+    def _add_polyline(self, buf: np.ndarray, pts: np.ndarray, alpha: float, line: int) -> None:
+        _apply_polyline(buf, pts, alpha, self.size)
+
+    def _compose(self, dst: np.ndarray, buf: np.ndarray) -> None:
+        _compose_box(dst, buf, self._face_lin, self._face_u8, self._thread_lin, _SRGB_LUT)
 
     @property
     def num_lines(self) -> int:
@@ -247,13 +404,13 @@ class ThreadCanvas:
         if k < self.committed:
             raise ValueError(f"cannot un-commit lines ({k} < {self.committed}); the layer is append-only")
         if k > self.committed:
-            _apply_lines(self.brightness, self._raster_ends, self.alphas, self.committed, k, self.size)
+            self._add_lines(self.brightness, self.committed, k)
             self.committed = k
 
     def thread_rgb(self) -> np.ndarray:
         """Board face with the committed threads inside the S x S box, uint8 (S, S, 3)."""
         out = np.empty((self.size, self.size, 3), dtype=np.uint8)
-        _compose_box(out, self.brightness, self._face_lin, self._face_u8, self._thread_lin, _SRGB_LUT)
+        self._compose(out, self.brightness)
         return out
 
     def active_end(self, progress: float, line: int | None = None) -> tuple[float, float] | None:
@@ -312,20 +469,20 @@ class ThreadCanvas:
             age = t - float(line_end[k]) if timed else VIB_DURATION_S
             if self.vibration and timed and age < VIB_DURATION_S and line_dur[k] >= VIB_MIN_LINE_S:
                 pts, a = self._wobble(k, max(age, 0.0))
-                _apply_polyline(b, pts, a, self.size)
+                self._add_polyline(b, pts, a, k)
             else:
-                _apply_lines(b, self._raster_ends, self.alphas, k, k + 1, self.size)
+                self._add_lines(b, k, k + 1)
         if pulling:
             e = self.path_ends[drawn]
             f = min(progress, 1.0)
             seg = np.array([[e[0], e[1]], [e[0] + f * (e[2] - e[0]), e[1] + f * (e[3] - e[1])]])
-            _apply_polyline(b, seg, float(self.alphas[drawn]), self.size)
+            self._add_polyline(b, seg, float(self.alphas[drawn]), drawn)
 
         if out is None:
             out = self.layers.below.copy()
         else:
             out[...] = self.layers.below
-        _compose_box(out[self._box], b, self._face_lin, self._face_u8, self._thread_lin, _SRGB_LUT)
+        self._compose(out[self._box], b)
         ys, xs = self._pin_px
         a = self._pin_src[:, 3:4] / 255.0
         dst = out[ys, xs, :3].astype(np.float32)
@@ -346,20 +503,8 @@ class ThreadCanvas:
         point the accumulated layer uses). While `wrapping` the target pin, the thread folds at the
         target's arrival contact. Before the first line it starts at the first pin; after the last
         line, at the last line's arrival contact."""
-        ox, oy = self.x0, self.y0
-        k = self.num_lines
-        if k == 0 or line < 0:
-            start = self.pin_frame(int(self.sequence[0])) if self.sequence.size else tip
-            return np.array([start, tip], dtype=np.float64)
-        if line >= k:
-            e = self.path_ends[k - 1]
-            return np.array([(e[2] + ox, e[3] + oy), tip], dtype=np.float64)
-        e = self.path_ends[line]
-        pts = [(e[0] + ox, e[1] + oy)]
-        if wrapping:
-            pts.append((e[2] + ox, e[3] + oy))
-        pts.append(tip)
-        return np.ascontiguousarray(np.array(pts, dtype=np.float64))
+        first = self.pin_frame(int(self.sequence[0])) if self.sequence.size else tip
+        return _taut(self.path_ends[: self.num_lines], first, (self.x0, self.y0), line, tip, wrapping)
 
     def line_alpha(self, line: int) -> float:
         """Darkness factor of a line (with jitter); the mean alpha outside the sequence."""
@@ -375,3 +520,143 @@ class ThreadCanvas:
     def compose(self, out: np.ndarray | None = None, progress: float = 0.0) -> np.ndarray:
         """Frame with the committed lines and the next line pulled by `progress` (no vibration)."""
         return self.render_frame(out, self.committed, progress)
+
+
+class ColorThreadCanvas(ThreadCanvas):
+    """Coloured threads strung part by part (schema v2), colour-filter model (docs/04 §3.3).
+
+    Global line g is line `g - part_start[p]` of part p in stringing order; each thread's ends are
+    computed on its whole path (tangent contact uses the neighbouring lines of the same thread), so
+    the final transmission equals `darkness.render_transmission` of the threads (up to the order of
+    the per-pixel products). `brightness` holds the transmission (3, S*S). The board face is the
+    background: seen colour = face_lin * T. `part(p)` gives the per-part view used by the hand."""
+
+    def __init__(
+        self,
+        layers: StaticLayers,
+        threads: Sequence[tuple[Sequence[int] | np.ndarray, str]],
+        parts: Sequence[tuple[int, int, int]],
+        num_pins: int,
+        numbering: PinNumbering,
+        opacity: float,
+        resolution: int,
+        pin_radius_px: float = 0.0,
+        jitter: float = 0.0,
+        opacity_jitter: float = 0.0,
+        vibration: bool = False,
+        seed: int = 0,
+    ) -> None:
+        self._setup(layers, num_pins, numbering, opacity, resolution)
+        paths = [self._check_path(seq) for seq, _ in threads]
+        self.colors = [str(c) for _, c in threads]
+        self.parts = [(int(k), int(a), int(b)) for k, a, b in parts]
+        t_path = [tangent_endpoints(self.pins_local[q], pin_radius_px) for q in paths]
+        t_raster = [raster_ends(self.pins_local, q, pin_radius_px) for q in paths]
+        strengths = [filter_strength(c) for c in self.colors]
+        pe, re, st, th, frm = [], [], [], [], []
+        starts = [0]
+        for k, a, b in self.parts:
+            if not (0 <= k < len(paths) and 0 <= a < b <= len(paths[k]) - 1):
+                raise ValueError(f"part {(k, a, b)} does not fit the threads")
+            pe.append(t_path[k][a:b])
+            re.append(t_raster[k][a:b])
+            st.append(np.repeat(strengths[k][None, :], b - a, axis=0))
+            th.append(np.full(b - a, k, dtype=np.int64))
+            frm.append(np.stack([paths[k][a:b], paths[k][a + 1 : b + 1]], axis=1))
+            starts.append(starts[-1] + b - a)
+        cat = lambda xs, shape: np.ascontiguousarray(np.concatenate(xs)) if xs else np.zeros(shape)  # noqa: E731
+        self.path_ends = cat(pe, (0, 4))
+        self._raster_ends = cat(re, (0, 4))
+        self._strengths = cat(st, (0, 3))
+        self.line_thread = cat(th, (0,)).astype(np.int64)
+        self.line_pins = cat(frm, (0, 2)).astype(np.int64)  # 0-based (from, to) of each global line
+        self.part_start = np.asarray(starts, dtype=np.int64)
+        self.paths = paths
+        first = paths[self.parts[0][0]][self.parts[0][1] :] if self.parts else np.zeros(1, np.int64)
+        self.sequence = np.ascontiguousarray(first)  # first part's path (camera focus, first knot)
+        self._num = int(starts[-1])
+        self._finish_setup(self._num, jitter, opacity_jitter, vibration, seed)
+        self._strand_strength = [np.ascontiguousarray(s) for s in strengths]
+
+    @property
+    def num_lines(self) -> int:
+        """Lines of all parts."""
+        return self._num
+
+    @property
+    def transmission(self) -> np.ndarray:
+        """Committed per-channel transmission (3, S, S)."""
+        return self.brightness.reshape(3, self.size, self.size)
+
+    def part_of(self, line: int) -> int:
+        """Part of global line `line` (the last part past the end)."""
+        return int(np.clip(np.searchsorted(self.part_start, line, side="right") - 1, 0, len(self.parts) - 1))
+
+    def line_color(self, line: int) -> str:
+        """Colour of global line `line`."""
+        return self.colors[int(self.line_thread[min(max(line, 0), self._num - 1)])]
+
+    def part(self, p: int) -> PartView:
+        """View of part p (its own continuous path, colour and local line numbers) for the hand."""
+        return PartView(self, p)
+
+    def _new_buffer(self) -> np.ndarray:
+        return np.ones((3, self.size * self.size), dtype=np.float64)
+
+    def _add_lines(self, buf: np.ndarray, start: int, end: int) -> None:
+        _apply_color_lines(buf, self._raster_ends, self.alphas, self._strengths, start, end, self.size)
+
+    def _add_polyline(self, buf: np.ndarray, pts: np.ndarray, alpha: float, line: int) -> None:
+        _apply_color_polyline(buf, np.ascontiguousarray(pts), alpha, self._strengths[line], self.size)
+
+    def _compose(self, dst: np.ndarray, buf: np.ndarray) -> None:
+        _compose_filter_box(dst, buf, self._face_lin, self._face_u8, _SRGB_LUT)
+
+    def taut_path(self, line: int, tip: tuple[float, float], wrapping: bool = False) -> np.ndarray:
+        """Taut thread of the part holding global line `line`."""
+        p = self.part_of(line)
+        return self.part(p).taut_path(line - int(self.part_start[p]), tip, wrapping)
+
+    def draw_strand(self, out: np.ndarray, pts: np.ndarray, alpha: float, thread: int = 0) -> None:
+        """Draw a polyline of thread `thread`'s colour over `out` (filter model, in place)."""
+        pts = np.ascontiguousarray(np.asarray(pts, dtype=np.float64))
+        if pts.shape[0] >= 2 and alpha > 0:
+            _filter_strand_into(
+                out, pts, float(min(alpha, 1.0)), self._strand_strength[thread], _U8_TO_LIN, _SRGB_LUT
+            )
+
+
+class PartView:
+    """One colour part of a `ColorThreadCanvas`, with the `ThreadCanvas` strand API the hand layers
+    use (local line numbers, the part's own colour)."""
+
+    def __init__(self, canvas: ColorThreadCanvas, p: int) -> None:
+        self.canvas = canvas
+        self.index = p
+        self.thread, a, b = canvas.parts[p]
+        self.offset = int(canvas.part_start[p])
+        self.num_lines = b - a
+        self.sequence = canvas.paths[self.thread][a : b + 1]
+        self.color = canvas.colors[self.thread]
+        self.alpha = canvas.alpha
+
+    def pin_frame(self, pin: int) -> tuple[float, float]:
+        """Frame coordinates of a pin."""
+        return self.canvas.pin_frame(pin)
+
+    def line_alpha(self, line: int) -> float:
+        """Darkness factor of local line `line` (the mean alpha outside the part)."""
+        if 0 <= line < self.num_lines:
+            return float(self.canvas.alphas[self.offset + line])
+        return self.alpha
+
+    def taut_path(self, line: int, tip: tuple[float, float], wrapping: bool = False) -> np.ndarray:
+        """Taut thread from the part's last hooked pin to `tip` (local line numbers)."""
+        c = self.canvas
+        ends = c.path_ends[self.offset : self.offset + self.num_lines]
+        first = c.pin_frame(int(self.sequence[0]))
+        return _taut(ends, first, (c.x0, c.y0), line, tip, wrapping)
+
+    def draw_strand(self, out: np.ndarray, pts: np.ndarray, alpha: float) -> None:
+        """Draw a polyline in the part's colour."""
+        self.canvas.draw_strand(out, pts, alpha, self.thread)

@@ -658,3 +658,16 @@ Biến thể (cùng palette; `ch` = `channel_tone`):
 
 `generate tests/data/Taylor_Swift_2__background_removed.png --pins 400 --colors black,dark_brown,red,skin` (6500 dây, `line_weight` 32 theo khuyến nghị 400 đinh): 22,2 s, ΔE00 13,86, SSIM L* 0,625, face SSIM L* 0,604, chỉ dài 2697,8 m. Dây theo màu 2981 / 606 / 1540 / 1373, chia thành 16 phần (4 vòng × skin → red → dark_brown → black). JSON v2 34 KB (mỗi đường đi một dòng). Ảnh cuối dựng lại từ `threads` trùng từng bit với canvas của solver. JSON v1 cũ (`outputs/v2_cli/Tesla.stringart.json`, ghi 2026-12-14) đọc và render preview như trước.
 
+## Task 5.16: renderer màu (2026-12-15)
+
+File v2 Taylor_Swift_2 đã tách nền (400 đinh, 6500 dây, 4 màu), cảnh `topdown_wood_vertical` có tay:
+
+| Thứ tự | Video | Đổi chỉ | Render |
+|---|---|---|---|
+| 16 phần (mặc định `multicolor.parts` 4) | 540×960, 15 fps, 24 s (`--preview`) | 15 × 0,51 s (co lại từ 3,5 s, có cảnh báo) | 18,5 s (19 fps) |
+| 4 phần (mỗi màu một phần) | 540×960, 15 fps, 40 s (`--preview`) | 3 × 3,5 s | khoảng 20 s |
+| 4 phần | 1080×1920, 30 fps, 40 s | 3 × 3,5 s | 41,3 s (29 fps) |
+
+- Frame cuối so với preview màu (test tổng hợp, 3 chỉ): MSE 1e-5 trên canvas, < 1e-3 sau H.264 (`test_color_render.py`).
+- 16 phần chỉ hợp với video dài: mỗi lần đổi chỉ cần khoảng 3,5 s để tay buộc, rời khung và thắt nút mới; video 24 s nên dùng ít phần hơn (preset ở 5.17).
+

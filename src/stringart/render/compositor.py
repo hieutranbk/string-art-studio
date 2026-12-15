@@ -183,12 +183,27 @@ class Overlay:
     """Counter, progress bar, title, watermark on the final frame (docs/04 §8). Drawn after the post
     effects, in screen space: crisp text that neither follows the camera nor gets vignette/grain."""
 
-    def __init__(self, cfg: OverlayConfig, width: int, height: int, labels: np.ndarray) -> None:
-        """`labels`: the sequence as displayed pin labels (1-based numbering of the board)."""
+    def __init__(
+        self,
+        cfg: OverlayConfig,
+        width: int,
+        height: int,
+        labels: np.ndarray,
+        pairs: np.ndarray | None = None,
+        line_colors: list[str] | None = None,
+    ) -> None:
+        """`labels`: the sequence as displayed pin labels (1-based numbering of the board).
+        Multicolor (task 5.16): `pairs` (K, 2) labels (from, to) of each line in stringing order
+        (the path is not continuous across colour parts) and `line_colors` (K,) '#rrggbb': the
+        counter then carries a swatch of the colour being strung."""
         self.cfg = cfg
         self.w, self.h = width, height
-        self.labels = np.asarray(labels)
-        self.total = max(len(self.labels) - 1, 0)
+        if pairs is None:
+            lab = np.asarray(labels)
+            pairs = np.stack([lab[:-1], lab[1:]], axis=1) if len(lab) > 1 else np.zeros((0, 2), np.int64)
+        self.pairs = np.asarray(pairs)
+        self.total = len(self.pairs)
+        self.line_colors = line_colors
         self.font = str(cfg.font) if cfg.font is not None else None
 
     @property
@@ -200,7 +215,7 @@ class Overlay:
     def counter_text(self, committed: int) -> str:
         """Counter for `committed` strung lines; the pins are those of the line being strung."""
         k = min(max(committed, 0), max(self.total - 1, 0))
-        a, b = (int(self.labels[k]), int(self.labels[k + 1])) if self.total else (0, 0)
+        a, b = (int(self.pairs[k, 0]), int(self.pairs[k, 1])) if self.total else (0, 0)
         c = self.cfg
         return format_counter(c.counter_format, min(committed, self.total), self.total, a, b, c.thousands_sep)
 
@@ -224,7 +239,11 @@ class Overlay:
                 self.counter_text(committed), c.counter_size_px, c.color, self.font, 600,
                 c.backdrop_color, c.backdrop_opacity,
             )  # fmt: skip
-            blit_premul(frame, spr, *self._place(spr, c.counter_position, bar))
+            x, y = self._place(spr, c.counter_position, bar)
+            if self.line_colors and self.total:
+                k = min(max(committed, 0), self.total - 1)
+                x = self._swatch(frame, x, y, spr.shape[0], self.line_colors[k], c.counter_position)
+            blit_premul(frame, spr, x, y)
         if c.title and c.title_s > 0 and t < c.title_s:
             fade = min(t / TITLE_FADE_S, (c.title_s - t) / TITLE_FADE_S, 1.0)
             spr = text_sprite(
@@ -237,6 +256,25 @@ class Overlay:
             spr = text_sprite(c.watermark, c.watermark_size_px, c.color, self.font, 500)
             blit_premul(frame, spr, *self._place(spr, "bottom_right", bar), c.watermark_opacity)
         return frame
+
+    def _swatch(self, frame: np.ndarray, x: int, y: int, h: int, color: str, where: str) -> int:
+        """Colour swatch (disc with a light ring) of the thread being strung, beside the counter;
+        returns the counter's x (shifted right when the counter is left-aligned)."""
+        d = max(int(round(0.7 * h)), 6)
+        gap = max(d // 3, 2)
+        right = where.endswith("left")
+        sx = x if right else x - d - gap
+        sy = y + (h - d) // 2
+        yy, xx = np.mgrid[0:d, 0:d]
+        r = np.hypot(xx - (d - 1) / 2, yy - (d - 1) / 2)
+        disc = np.clip(d / 2 - r, 0.0, 1.0)
+        core = np.clip(d / 2 - 1.5 - r, 0.0, 1.0)
+        spr = np.zeros((d, d, 4), np.float32)
+        spr[..., :3] = np.array(hex_rgb("#ffffff"), np.float32) * (disc - core)[..., None]
+        spr[..., :3] += np.array(hex_rgb(color), np.float32) * core[..., None]
+        spr[..., 3] = disc * 255.0
+        blit_premul(frame, np.clip(np.rint(spr), 0, 255).astype(np.uint8), sx, sy)
+        return x + d + gap if right else x
 
     def _bar(self, frame: np.ndarray, fraction: float, height: int) -> None:
         """Thin progress bar along the bottom edge: dim track + filled part (sub-pixel end)."""

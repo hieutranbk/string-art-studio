@@ -1420,6 +1420,7 @@ TIE_S = 0.5
 WITHDRAW_S = 0.7
 MIN_WITHDRAW_S = 0.3
 CLEAN_HOLD_S = 2.0  # final frames without the hand (docs/04 §5.1, §11)
+CHANGE_CLEAN_S = 0.3  # thread change (multicolor, task 5.16): the hand is out of frame this long
 MIN_CHOREO_S = 0.4  # shorter intros keep the hand resting at the first pin
 OFFSTAGE_EXTRA = 0.15  # beyond the shoulder anchor, x board diameter: the hand is fully out of frame
 KNOT_RING_GAP_PX = 0.8  # knot ring radius = pin radius + this (x px_unit)
@@ -1614,12 +1615,14 @@ class HandMotion:
         spool_xy: tuple[float, float] | None = None,
         rest_share: np.ndarray | None = None,
         sequences: dict[str, tuple[str, ...]] | None = None,
+        clean_hold_s: float = CLEAN_HOLD_S,
     ) -> None:
         """`rest_share[k]`: share of line k spent resting (relaxed hand, still) before its gesture.
         `sequences`: finger frames of the wrap and tug phases (`HandSpriteSet.sequences`).
         With `offstage_xy` (a point outside the frame, towards the shoulder) the hand enters and ties a
         knot on the first pin during [intro_start, first line start], and after the last line ties off,
-        cuts the thread and leaves the frame, keeping >= CLEAN_HOLD_S clean before `outro_end`."""
+        cuts the thread and leaves the frame, keeping >= `clean_hold_s` clean before `outro_end`
+        (CLEAN_HOLD_S at the end of the video, CHANGE_CLEAN_S before a thread change)."""
         self.cfg = cfg
         self.points = np.asarray(geometry.pins_xy, float)[np.asarray(sequence)]
         self.center = np.asarray(geometry.center, float)
@@ -1668,11 +1671,11 @@ class HandMotion:
         if self.k and self.offstage is not None and outro_end is not None:
             t2 = float(self.line_end[-1])
             outro = float(outro_end) - t2
-            avail = outro - CLEAN_HOLD_S
+            avail = outro - clean_hold_s
             if avail < MIN_WITHDRAW_S:
                 warnings.warn(
-                    f"timing.outro_s is {outro:.2f}s: the hand needs >= {CLEAN_HOLD_S + MIN_WITHDRAW_S:.1f}s "
-                    f"to leave and keep {CLEAN_HOLD_S:.0f}s of clean final frames",
+                    f"timing.outro_s is {outro:.2f}s: the hand needs >= {clean_hold_s + MIN_WITHDRAW_S:.1f}s "
+                    f"to leave and keep {clean_hold_s:.1f}s of clean frames",
                     stacklevel=2,
                 )
             tie = min(TIE_S, 0.4 * avail) if avail >= 0.5 else 0.0
@@ -1982,10 +1985,12 @@ class HandAnimator:
         line_pace: np.ndarray | None = None,
         line_rest: np.ndarray | None = None,
         view: TiltView | None = None,
+        clean_hold_s: float = CLEAN_HOLD_S,
     ) -> None:
         """With `intro_start` / `outro_end` (video times) the hand ties a knot on the first pin in the
         intro and ties off / leaves the frame in the outro (docs/04 §5.1). `line_pace` / `line_rest`
-        (timeline fatigue) set the real length of each line and its rest share (timelapse)."""
+        (timeline fatigue) set the real length of each line and its rest share (timelapse).
+        `clean_hold_s`: frames without the hand at the end of the outro (shorter for a thread change)."""
         self.cfg = cfg
         self.timelapse = cfg.fast_mode == "timelapse"
         line_start, line_end = np.asarray(line_start, float), np.asarray(line_end, float)
@@ -2030,6 +2035,7 @@ class HandAnimator:
             spool_xy=cfg.spool_anchor,
             rest_share=rest,
             sequences=self.rig.sprites.sequences,
+            clean_hold_s=clean_hold_s,
         )
         self.center = np.asarray(geometry.center, float)
         self.rim_radius = geometry.pin_circle_radius + cfg.wrap_radius_px

@@ -102,7 +102,7 @@ Ba hướng ưu tiên (người dùng chọn 2026-12-13), nghiên cứu và thi�
 | [x] 5.13 | `palette.py`: palette thủ công + tự động (histogram + lỗi dithering, trên vùng nhân vật) | Ảnh tổng hợp 3 màu chọn lại đúng 3 màu; màu nền đã tách không vào palette (xong 2026-12-15, 03 §3.3) |
 | [x] 5.14 | `multicolor.py`: greedy chung (dây, màu), importance chung với đơn sắc (nền đã tách thấp), mỗi màu một đường liên tục; metrics ΔE00 + SSIM L* trên vùng nhân vật (xong 2026-12-15, 03 §3.4) | Số đo trên 3 ảnh màu trong benchmarks |
 | [x] 5.15 | Schema `*.stringart.json` v2 (threads + order), TXT theo phần màu, vẫn đọc v1 (xong 2026-12-15, 02 §4.1) | Validate schema; JSON v1 render như cũ |
-| 5.16 | Renderer màu: canvas 3 kênh, thứ tự phần màu, tay đổi chỉ, cuộn chỉ theo màu | Frame cuối khớp preview (MSE < 1e-3) |
+| [x] 5.16 | Renderer màu: canvas 3 kênh, thứ tự phần màu, tay đổi chỉ, cuộn chỉ theo màu (xong 2026-12-15, 04 §3.3) | Frame cuối khớp preview (MSE < 1e-3) |
 | 5.17 | UI + preset màu + benchmark tổng | Trọn quy trình màu trong UI |
 
 ### Backlog giai đoạn 5 (chưa xếp lịch)

@@ -277,9 +277,7 @@ def test_v2_threads_reproduce_the_final_image(mc_run: tuple[Path, GeneratorConfi
     np.testing.assert_array_equal(t, result.transmission)
 
 
-def test_cli_generate_colors_and_render_refuses_v2(
-    tmp_path: Path, mc_run: tuple[Path, GeneratorConfig]
-) -> None:
+def test_cli_generate_colors_and_render_v2(tmp_path: Path, mc_run: tuple[Path, GeneratorConfig]) -> None:
     path, _ = mc_run
     img = path.parent.parent / "mc.png"
     res = CliRunner().invoke(
@@ -294,5 +292,7 @@ def test_cli_generate_colors_and_render_refuses_v2(
     assert bad.exit_code == 2 and "unknown thread colour" in bad.output
     scene_file = tmp_path / "s.yaml"
     scene_file.write_text(SMALL_SCENE, encoding="utf-8")
-    with pytest.raises(ValueError, match="5.16"):
-        build_render(path, load_scene_config(scene_file))
+    assert (
+        build_render(path, load_scene_config(scene_file)).canvas.num_lines
+        == load_sequence_file(path).stats.num_lines
+    )  # task 5.16: v2 files render in colour

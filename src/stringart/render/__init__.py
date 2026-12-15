@@ -1,7 +1,9 @@
 """Simulator: *.stringart.json -> making-of video (docs/04).
 
 `render_video` runs the Level 1 pipeline (static scene, accumulated threads, timeline, ffmpeg); it is
-shared by the CLI (task 2.5) and the UI (task 4.1).
+shared by the CLI (task 2.5) and the UI (task 4.1). Multicolor files (schema v2, task 5.16) use a
+`ColorThreadCanvas`, a thread-change pause between colour parts and one hand choreography per part
+(`PartHands`: tie off the old thread, leave, come back and knot the new one, docs/04 §3.3).
 """
 
 from __future__ import annotations
@@ -114,10 +116,31 @@ def unsupported_features(cfg: SceneConfig) -> list[str]:
     return notes
 
 
+class PartHands:
+    """One `HandAnimator` per colour part (multicolor, task 5.16). Part p's choreography covers
+    [start_p, end_p): its intro ties the new thread on, its outro ties off, cuts and leaves; the
+    windows tile the video, so exactly one animator is active at any time."""
+
+    def __init__(self, animators: list[HandAnimator], ends: list[float]) -> None:
+        self.animators = animators
+        self.ends = ends  # end of each part's window (video time)
+
+    def active(self, t: float) -> int:
+        """Index of the part whose hand works at video time t."""
+        import bisect
+
+        return min(bisect.bisect_right(self.ends, t), len(self.animators) - 1)
+
+    @property
+    def rig(self) -> object:
+        """Rig of the first animator (sprites are shared)."""
+        return self.animators[0].rig
+
+
 def draw_hand_layers(
     frame: np.ndarray,
     canvas: ThreadCanvas,
-    hands: HandAnimator,
+    hands: HandAnimator | PartHands,
     scene: SceneConfig,
     t: float,
     camera: CameraRig | None = None,
@@ -137,6 +160,13 @@ def draw_hand_layers(
     from stringart.render.scene import pin_radius
     from stringart.render.view import apply_h
 
+    knots: list[tuple[object, HandAnimator]] = []
+    if isinstance(hands, PartHands):  # multicolor: knots of every part so far, then the active part
+        p = hands.active(t)
+        knots = [(canvas.part(q), hands.animators[q]) for q in range(p + 1)]  # type: ignore[attr-defined]
+        canvas, hands = knots[-1][0], hands.animators[p]  # type: ignore[assignment]
+    else:
+        knots = [(canvas, hands)]
     samples = hands.samples(t, 1.0 / scene.output.fps)
     st, pl = samples[-1]
     cam, zoom = None, 1.0
@@ -150,9 +180,10 @@ def draw_hand_layers(
         pts = np.asarray(pts, dtype=np.float64)
         return pts if cam is None else apply_h(cam, pts)
 
-    for pin in hands.knot_pins(t):  # a few turns of thread left on the first / last pin
-        ring = knot_ring(pin, pin_radius(scene, hands.rig.geometry), hands.motion.px_unit)
-        canvas.draw_strand(frame, out(ring), min(3.0 * canvas.alpha * zoom, 1.0))
+    for view_k, anim in knots:  # a few turns of thread left on the first / last pin
+        for pin in anim.knot_pins(t):
+            ring = knot_ring(pin, pin_radius(scene, anim.rig.geometry), anim.motion.px_unit)
+            view_k.draw_strand(frame, out(ring), min(3.0 * canvas.alpha * zoom, 1.0))  # type: ignore[attr-defined]
     holding = st.phase not in ("withdraw", "gone")  # the thread is cut before the hand leaves
     fade = hands.opacity  # fast_mode: fade also fades the threads held by the hand
     if scene.thread.free_end_to_spool and holding:
@@ -183,7 +214,7 @@ class RenderSetup:
     canvas: ThreadCanvas
     timeline: Timeline
     camera: CameraRig
-    hands: HandAnimator | None
+    hands: HandAnimator | PartHands | None
 
 
 def build_render(sequence_file: Path, scene: SceneConfig) -> RenderSetup:
@@ -198,32 +229,37 @@ def build_render(sequence_file: Path, scene: SceneConfig) -> RenderSetup:
     from stringart.render.view import TiltView
 
     doc = load_sequence_file(Path(sequence_file))
-    if doc.is_multicolor:
-        raise ValueError(f"{sequence_file}: multicolor (schema v2) video rendering is task 5.16")
-    seq = doc.indices()
     n_pins, numbering = doc.board.num_pins, doc.board.pin_numbering
     resolution = int(doc.algorithm.params.get("resolution", 600))
-    thread_color = scene.thread.color or doc.thread.color
 
     view = TiltView.from_scene(scene)  # task 5.10: 3/4 tilted camera (None: top-down)
     plane = scene if view is None else view.plane_scene(scene)  # the flat layout the scene is drawn on
     layers = build_static_layers(plane, n_pins, numbering, resolution)
     th = scene.thread
-    canvas = ThreadCanvas(
-        layers,
-        seq,
-        n_pins,
-        numbering,
-        doc.thread.opacity,
-        resolution,
-        thread_color,
-        pin_radius_px=pin_radius(scene, layers.geometry) if th.tangent_offset else 0.0,
-        jitter=th.jitter,
-        opacity_jitter=th.opacity_jitter,
-        vibration=th.fresh_vibration,
-        seed=th.seed,
-    )
-    timeline = build_timeline(canvas.num_lines, scene.timing, scene.output.fps)
+    realism = {
+        "pin_radius_px": pin_radius(scene, layers.geometry) if th.tangent_offset else 0.0,
+        "jitter": th.jitter,
+        "opacity_jitter": th.opacity_jitter,
+        "vibration": th.fresh_vibration,
+        "seed": th.seed,
+    }
+    changes: list[int] = []
+    if doc.is_multicolor:  # colours come from the file (scene.thread.color does not apply)
+        from stringart.render.canvas import ColorThreadCanvas
+
+        threads = list(zip(doc.thread_indices(), doc.thread_colors(), strict=True))
+        parts = [(o.thread, o.start, o.end) for o in doc.parts()]
+        canvas = ColorThreadCanvas(
+            layers, threads, parts, n_pins, numbering, doc.thread.opacity, resolution, **realism
+        )
+        changes = [int(x) for x in canvas.part_start[1:-1]]
+    else:
+        thread_color = scene.thread.color or doc.thread.color
+        canvas = ThreadCanvas(
+            layers, doc.indices(), n_pins, numbering, doc.thread.opacity, resolution, thread_color, **realism
+        )
+    seq = canvas.sequence
+    timeline = build_timeline(canvas.num_lines, scene.timing, scene.output.fps, changes)
 
     use_hands = scene.hands.enabled and canvas.num_lines > 0  # nothing to string: no hand
     focus = None
@@ -242,27 +278,89 @@ def build_render(sequence_file: Path, scene: SceneConfig) -> RenderSetup:
         focus_deg=focus,
         project=None if view is None else view.project,
     )
-    hands = None
+    hands: HandAnimator | PartHands | None = None
     if use_hands:
         from stringart.render.hand import HandAnimator
 
-        hands = HandAnimator(
-            plane.hands,
-            layers.geometry,
-            (plane.output.width, plane.output.height),
-            seq,
-            timeline.line_start,
-            timeline.line_end,
-            detail=scene.camera.intro_zoom if camera.enabled else 1.0,
-            intro_start=0.0,
-            outro_end=timeline.duration_s,
-            line_pace=timeline.line_pace,
-            line_rest=timeline.line_rest,
-            view=view,
-        )
+        detail = scene.camera.intro_zoom if camera.enabled else 1.0
+        size = (plane.output.width, plane.output.height)
+        if not doc.is_multicolor:
+            hands = HandAnimator(
+                plane.hands,
+                layers.geometry,
+                size,
+                seq,
+                timeline.line_start,
+                timeline.line_end,
+                detail=detail,
+                intro_start=0.0,
+                outro_end=timeline.duration_s,
+                line_pace=timeline.line_pace,
+                line_rest=timeline.line_rest,
+                view=view,
+            )
+        else:
+            hands = _part_hands(plane, layers, size, canvas, timeline, detail, view)  # type: ignore[arg-type]
     return RenderSetup(
         seq, n_pins, numbering, resolution, view, plane, layers, canvas, timeline, camera, hands
     )
+
+
+CHANGE_OUT_SHARE = 0.45  # share of a thread change spent tying off and leaving (the rest: the new knot)
+
+
+def _part_hands(
+    plane: SceneConfig,
+    layers: object,
+    size: tuple[int, int],
+    canvas: object,
+    timeline: Timeline,
+    detail: float,
+    view: TiltView | None,
+) -> PartHands:
+    """One hand choreography per colour part: part p ties its thread on in the second share of the
+    change pause before it and ties off / leaves in the first share of the pause after it."""
+    from stringart.render.hand import CHANGE_CLEAN_S, CLEAN_HOLD_S, HandAnimator
+
+    starts = canvas.part_start  # type: ignore[attr-defined]
+    n_parts = len(starts) - 1
+    animators: list[HandAnimator] = []
+    ends: list[float] = []
+    sprites = None
+    for p in range(n_parts):
+        g0, g1 = int(starts[p]), int(starts[p + 1])
+        last = p == n_parts - 1
+        if p == 0:
+            t_in = 0.0
+        else:
+            gap = float(timeline.line_start[g0] - timeline.line_end[g0 - 1])
+            t_in = float(timeline.line_end[g0 - 1]) + CHANGE_OUT_SHARE * gap
+        if last:
+            t_out = timeline.duration_s
+        else:
+            gap = float(timeline.line_start[g1] - timeline.line_end[g1 - 1])
+            t_out = float(timeline.line_end[g1 - 1]) + CHANGE_OUT_SHARE * gap
+        part = canvas.part(p)  # type: ignore[attr-defined]
+        anim = HandAnimator(
+            plane.hands,
+            layers.geometry,  # type: ignore[attr-defined]
+            size,
+            part.sequence,
+            timeline.line_start[g0:g1],
+            timeline.line_end[g0:g1],
+            sprites=sprites,
+            detail=detail,
+            intro_start=t_in,
+            outro_end=t_out,
+            line_pace=timeline.line_pace[g0:g1] if len(timeline.line_pace) else None,
+            line_rest=timeline.line_rest[g0:g1] if len(timeline.line_rest) else None,
+            view=view,
+            clean_hold_s=CLEAN_HOLD_S if last else CHANGE_CLEAN_S,
+        )
+        sprites = anim.rig.sprites  # loaded once, shared by every part
+        animators.append(anim)
+        ends.append(t_out)
+    return PartHands(animators, ends)
 
 
 def render_video(
@@ -297,6 +395,8 @@ def render_video(
     if hand_frames is not None:
         from stringart.render.cinematic import CinematicFrames
 
+        if isinstance(hands, PartHands):
+            raise ValueError("--hand-frames (cinematic) is not supported for multicolor files")
         if hands is None:
             raise ValueError("--hand-frames needs a scene with hands enabled")
         cine = CinematicFrames.load(Path(hand_frames), scene, timeline.n_frames)
@@ -317,7 +417,14 @@ def render_video(
         camera.set_hires_source(hires, zoom)
     post = PostFx(scene.post, scene.output.width, scene.output.height, seed=th.seed)
     labels = indices_to_labels(seq, n_pins, numbering.first_index)
-    overlay = Overlay(scene.overlay, scene.output.width, scene.output.height, np.asarray(labels))
+    pairs, line_colors = None, None
+    if hasattr(canvas, "line_pins"):  # multicolor: (from, to) per line in stringing order + colours
+        first = numbering.first_index
+        pairs = np.asarray(indices_to_labels(canvas.line_pins.ravel(), n_pins, first)).reshape(-1, 2)
+        line_colors = [canvas.colors[int(k)] for k in canvas.line_thread]
+    overlay = Overlay(
+        scene.overlay, scene.output.width, scene.output.height, np.asarray(labels), pairs, line_colors
+    )
 
     output = Path(output)
     stem = output.with_suffix("")

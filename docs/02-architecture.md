@@ -58,7 +58,7 @@ stringart-studio/
 │  │  ├─ metrics.py             ← MSE, SSIM trên ảnh blur; ΔE00 + SSIM L* cho ảnh màu
 │  │  └─ export.py              ← JSON, TXT, PNG preview, PDF
 │  ├─ render/
-│  │  ├─ canvas.py              ← lớp chỉ tích lũy (thread layer)
+│  │  ├─ canvas.py              ← lớp chỉ tích lũy (thread layer); ColorThreadCanvas cho file nhiều màu
 │  │  ├─ scene.py               ← dựng cảnh: bàn, khung, đinh, số
 │  │  ├─ hand.py                ← tay người thợ: đặt tay, cử chỉ đi chỉ, chỉ tự do
 │  │  ├─ relight.py             ← map relight của sprite tay (albedo / normal / AO / spec / độ cao), mô hình shading
@@ -158,7 +158,7 @@ File nhiều màu (`thread.colors`) ghi `version: 2`; file đơn sắc vẫn ghi
 - `order` là các phần theo thứ tự đan (03 §3.5): phần căng các đinh `threads[thread].sequence[start..end]`, tức `end − start` dây; `thread` là vị trí 0-based trong `threads`, `start` / `end` là vị trí trong `sequence` của chỉ đó.
 - Validate (`SequenceFile`): mỗi chỉ đúng như `sequence` v1 (nhãn trong khoảng, không dây độ dài 0); `Σ (len(sequence) − 1) = stats.num_lines`; các phần của cùng một chỉ nối tiếp nhau (`start` = `end` của phần trước, phần đầu từ 0) và phủ hết đường đi; v1 không được có `threads` / `order`, v2 không được có `sequence`.
 - Truy cập chung cho cả hai bản: `thread_indices()` (đường đi 0-based từng chỉ; v1 là một chỉ), `thread_colors()`, `parts()` (v1 là một phần), `is_multicolor`; `indices()` chỉ dùng cho v1.
-- Renderer video nhiều màu là task 5.16; trước đó `render` báo lỗi rõ ràng với file v2.
+- Renderer video đọc v2 từ task 5.16 (04 §3.3): canvas 3 kênh, đổi chỉ giữa các phần.
 
 ## 5. File cấu hình mẫu
 

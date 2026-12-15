@@ -638,6 +638,12 @@ class TimingConfig(_Strict):
     )
     realtime_seconds_per_line: float = Field(1.5, gt=0, description="mode realtime: constant time per line")
     holds: list[HoldConfig] = Field(default_factory=list)
+    color_change_s: float = Field(
+        3.5,
+        ge=0,
+        description="multicolor (schema v2): pause between colour parts while the hand ties off the old "
+        "thread, leaves and ties the new one on (docs/04 §3.3); counted in target_duration_s",
+    )
     fatigue: FatigueConfig = Field(default_factory=FatigueConfig)
     segments: list[SpeedSegment] = Field(
         default_factory=list,

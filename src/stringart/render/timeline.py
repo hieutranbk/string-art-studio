@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import math
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,17 +37,22 @@ import numpy as np
 from stringart.config import FatigueConfig, TimingConfig
 
 PHASE_INTRO, PHASE_DRAW, PHASE_HOLD, PHASE_OUTRO = 0, 1, 2, 3
+CHANGE_MAX_SHARE = 0.4
+"""target_duration: thread changes take at most this share of the time left after intro, outro and
+holds; longer changes are shortened (with a warning)."""
 PHASE_NAMES = ("intro", "draw", "hold", "outro")
 _EPS = 1e-9
 
 
 @dataclass(frozen=True)
 class Hold:
-    """A pause after `after_lines` lines, from `start_s` for `seconds`."""
+    """A pause after `after_lines` lines, from `start_s` for `seconds`; kind "change" is a thread
+    change between colour parts (multicolor, task 5.16)."""
 
     after_lines: int
     start_s: float
     seconds: float
+    kind: str = "hold"
 
 
 @dataclass(frozen=True)
@@ -103,6 +109,12 @@ class Timeline:
             "holds": [
                 {"after_lines": h.after_lines, "start_s": round(h.start_s, 3), "seconds": h.seconds}
                 for h in self.holds
+                if h.kind == "hold"
+            ],
+            "color_changes": [
+                {"after_lines": h.after_lines, "start_s": round(h.start_s, 3), "seconds": h.seconds}
+                for h in self.holds
+                if h.kind == "change"
             ],
         }
 
@@ -242,21 +254,53 @@ def _solve_cruise(k: int, cfg: TimingConfig, t_draw: float) -> tuple[float, np.n
 # ---------------------------------------------------------------- build
 
 
-def _hold_list(k: int, cfg: TimingConfig) -> list[tuple[int, float]]:
+def change_seconds(cfg: TimingConfig, n_changes: int) -> float:
+    """Length of one thread change: `color_change_s`, shortened in target_duration mode so that all
+    changes take at most CHANGE_MAX_SHARE of the time left for drawing."""
+    if n_changes <= 0 or cfg.color_change_s <= 0:
+        return 0.0
+    if cfg.mode != "target_duration":
+        return cfg.color_change_s
+    free = cfg.target_duration_s - cfg.intro_s - cfg.outro_s - sum(h.seconds for h in cfg.holds)
+    cap = max(CHANGE_MAX_SHARE * free, 0.0) / n_changes
+    if cfg.color_change_s > cap:
+        warnings.warn(
+            f"{n_changes} thread changes x {cfg.color_change_s:.1f}s do not fit in target_duration_s="
+            f"{cfg.target_duration_s:g}: each change shortened to {cap:.2f}s (raise target_duration_s, "
+            "or generate with fewer multicolor.parts)",
+            stacklevel=3,
+        )
+        return cap
+    return cfg.color_change_s
+
+
+def _hold_list(k: int, cfg: TimingConfig, changes: Sequence[int] = ()) -> list[tuple[int, float, str]]:
+    """(after_lines, seconds, kind) sorted; at the same line a user hold comes before a change."""
     merged: dict[int, float] = {}
     for h in cfg.holds:
         after = min(max(int(math.floor(h.at_progress * k + _EPS)), 0), k)
         merged[after] = merged.get(after, 0.0) + h.seconds
-    return sorted(merged.items())
+    out = [(a, s, "hold") for a, s in merged.items()]
+    uniq = sorted(set(int(c) for c in changes))
+    secs = change_seconds(cfg, len(uniq))
+    if secs > 0:
+        for a in uniq:
+            if not 0 < a < k:
+                raise ValueError(f"colour change after line {a} is outside (0, {k})")
+            out.append((a, secs, "change"))
+    return sorted(out, key=lambda h: (h[0], h[2] == "change"))
 
 
-def build_timeline(num_lines: int, cfg: TimingConfig, fps: float) -> Timeline:
-    """Schedule `num_lines` lines at `fps` according to `cfg` (docs/04 §7)."""
+def build_timeline(num_lines: int, cfg: TimingConfig, fps: float, changes: Sequence[int] = ()) -> Timeline:
+    """Schedule `num_lines` lines at `fps` according to `cfg` (docs/04 §7).
+
+    `changes`: line counts after which the thread colour changes (multicolor parts, task 5.16); each
+    inserts a `timing.color_change_s` pause (a Hold of kind "change"), counted like the holds."""
     if fps <= 0:
         raise ValueError(f"fps must be > 0, got {fps}")
     k = max(int(num_lines), 0)
-    holds_in = _hold_list(k, cfg)
-    hold_total = sum(s for _, s in holds_in)
+    holds_in = _hold_list(k, cfg, changes)
+    hold_total = sum(s for _, s, _ in holds_in)
 
     if cfg.mode == "target_duration":
         n_frames = max(int(round(cfg.target_duration_s * fps)), 1)
@@ -289,13 +333,13 @@ def build_timeline(num_lines: int, cfg: TimingConfig, fps: float) -> Timeline:
     offsets = np.zeros(k + 1)
     holds: list[Hold] = []
     cum = np.concatenate([[0.0], np.cumsum(d)])
-    for after, secs in holds_in:
+    run = 0.0
+    for after, secs, kind in holds_in:  # sorted: each pause starts where the previous ones ended
+        holds.append(Hold(after, float(cfg.intro_s + cum[after] + run), secs, kind))
+        run += secs
         offsets[after:] += secs
     start = cfg.intro_s + cum[:-1] + offsets[:-1]
     end = start + d
-    for after, secs in holds_in:
-        t0 = cfg.intro_s + cum[after] + offsets[after] - secs
-        holds.append(Hold(after, float(t0), secs))
     if k > 0:
         end[-1] = draw_end - (offsets[k] - offsets[k - 1])  # exact; a final hold may follow
     draw_end = float(cfg.intro_s if k == 0 else end[-1] + (offsets[k] - offsets[k - 1]))
