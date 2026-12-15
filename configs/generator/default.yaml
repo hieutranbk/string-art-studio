@@ -23,6 +23,7 @@ thread:
   color: "#1d2433"
   width_mm: 0.15
   background: "#f7f5ef"
+  colors: []             # multicolor palette (task 5.14+); needs a light background (docs/03 §3.2)
 
 preprocess:
   gamma: 1.0

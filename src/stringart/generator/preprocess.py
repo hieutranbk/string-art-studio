@@ -19,7 +19,7 @@ from skimage import data as skdata
 from skimage.feature import Cascade
 
 from stringart.config import GeneratorConfig
-from stringart.generator.darkness import linear_to_srgb, srgb_to_linear
+from stringart.generator.darkness import hex_to_linear_rgb, linear_to_srgb, srgb_to_linear
 
 CLAHE_CLIP_LIMIT = 2.0
 CLAHE_TILE_GRID = (8, 8)
@@ -82,6 +82,7 @@ class Target:
     crop: CropBox
     faces: tuple[FaceBox, ...] = field(default=())
     background: np.ndarray | None = None  # bool (R, R): down-weighted light background, if any
+    color: np.ndarray | None = None  # (R, R, 3) linear RGB, only with thread.colors (docs/03 §3.2)
 
     @property
     def resolution(self) -> int:
@@ -157,6 +158,26 @@ def circle_mask(resolution: int, margin: float = PIN_MARGIN_PX) -> np.ndarray:
     r = resolution / 2.0 - margin
     yy, xx = np.mgrid[0:resolution, 0:resolution]
     return (xx - c) ** 2 + (yy - c) ** 2 <= r * r
+
+
+def processed_color(rgb_square: np.ndarray, cfg: GeneratorConfig) -> np.ndarray:
+    """Linear RGB (R, R, 3) float32 with the same tone curve as `processed_brightness`: each pixel
+    is scaled by processed / original luma, so CLAHE and gamma act on brightness and keep the hue."""
+    gray = luma(rgb_square)
+    ratio = processed_brightness(rgb_square, cfg) / np.maximum(gray, 1e-4)
+    srgb = np.clip(rgb_square.astype(np.float32) / 255.0 * ratio[..., None], 0.0, 1.0)
+    return srgb_to_linear(srgb)
+
+
+def filter_target(target: Target, background: str) -> np.ndarray:
+    """Target transmission (3, R, R) float32 of the colour-filter model (docs/03 §3.2): linear colour
+    over the board colour, clipped to [0, 1] (threads cannot brighten the board), 1 outside the circle.
+    Where the colour is less important (removed / light background) `target.importance` is low."""
+    if target.color is None:
+        raise ValueError("target has no colour: set thread.colors to preprocess for multicolor")
+    t = target.color / np.maximum(hex_to_linear_rgb(background), 1e-6)
+    t = np.where(target.mask[..., None], np.clip(t, 0.0, 1.0), 1.0)
+    return np.ascontiguousarray(np.moveaxis(t, -1, 0), dtype=np.float32)
 
 
 def processed_brightness(rgb_square: np.ndarray, cfg: GeneratorConfig) -> np.ndarray:
@@ -444,8 +465,17 @@ def preprocess(
             importance = (importance * factor).astype(np.float32)
     if cfg.preprocess.tone_weight > 0.0:
         importance = importance * tone_weight_map(darkness, mask, cfg.preprocess.tone_weight)
+    # multicolor shares the importance map above (faces, removed / light background, tone), so a
+    # removed background may come out off-colour or uneven; only its target colour differs
+    color = processed_color(square, cfg) if cfg.thread.colors else None
     return Target(
-        darkness=darkness, importance=importance, mask=mask, crop=box, faces=faces, background=background
+        darkness=darkness,
+        importance=importance,
+        mask=mask,
+        crop=box,
+        faces=faces,
+        background=background,
+        color=color,
     )
 
 

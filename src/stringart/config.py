@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -49,6 +49,19 @@ class ThreadConfig(_Strict):
     color: str = Field("#1d2433", pattern=HEX_COLOR_PATTERN)
     width_mm: float = Field(0.15, gt=0)
     background: str = Field("#f7f5ef", pattern=HEX_COLOR_PATTERN)
+    colors: list[Annotated[str, Field(pattern=HEX_COLOR_PATTERN)]] = Field(
+        default_factory=list,
+        description="multicolor palette (colour-filter model, docs/03 §3.2; solver from task 5.14); "
+        "empty = monochrome `color`",
+    )
+
+    @model_validator(mode="after")
+    def _light_background_for_colors(self) -> ThreadConfig:
+        if self.colors:
+            from stringart.generator.darkness import check_light_background
+
+            check_light_background(self.background)
+        return self
 
 
 ALPHA_BACKGROUND_WEIGHTS = {"light": 0.0, "dark": 0.3}
@@ -176,7 +189,13 @@ class GeneratorConfig(_Strict):
     @field_validator("thread", mode="after")
     @classmethod
     def _lowercase_colors(cls, v: ThreadConfig) -> ThreadConfig:
-        return v.model_copy(update={"color": v.color.lower(), "background": v.background.lower()})
+        return v.model_copy(
+            update={
+                "color": v.color.lower(),
+                "background": v.background.lower(),
+                "colors": [c.lower() for c in v.colors],
+            }
+        )
 
     @model_validator(mode="after")
     def _check_pin_ranges(self) -> GeneratorConfig:

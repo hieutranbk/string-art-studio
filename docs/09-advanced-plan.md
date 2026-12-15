@@ -278,6 +278,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
   ```
   - Chỉ màu `c` lọc bớt ánh sáng như một lớp kính màu; không phụ thuộc thứ tự. Tuyến tính trong miền log theo từng kênh, nên dùng lại được hạ tầng của phần A.
   - **Quyết định §E.3: chỉ hỗ trợ nền sáng** với mô hình lọc màu này. Mô hình không làm sáng được nền (chỉ trắng trên nền tối không biểu diễn được), và người dùng bảo đảm input không dùng nền tối. Không làm mô hình che phủ ("over"). Config nhiều màu nên kiểm tra và từ chối màu mặt khung quá tối (ví dụ độ sáng tương đối < 0,5), báo lỗi rõ ràng.
+- **Nền (cùng chiến lược với đơn sắc, quyết định của người dùng 2026-12-15):** input PNG luôn đã tách nền; nền chấp nhận lệch màu, lệch độ đậm nhạt giữa các vùng, chi tiết nhân vật mới quan trọng. Vì vậy module nhiều màu dùng **chung bản đồ importance** của `preprocess` (nền đã tách: `light` 0 / `dark` 0,3; nền sáng không alpha: `background_weight` 0,1; trọng số tông; mặt), chỉ khác mục tiêu là màu (`Target.color`, `filter_target`, 03 §3.2). Palette tự động (5.13) và metrics màu (ΔE00, SSIM L*, 5.14) tính trên vùng nhân vật (importance / alpha), không để màu nền kéo palette hay số đo.
 - **Palette** (`generator/palette.py`):
   - Thủ công: người dùng chọn K màu chỉ từ danh sách có tên (kiểu DMC rút gọn).
   - Tự động: từ điển khoảng 25 màu, lấy top màu theo histogram ảnh đã blur, chọn tổ hợp K màu (gồm đen) có lỗi dithering nhỏ nhất trên các mảng ngẫu nhiên.
@@ -305,9 +306,9 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 
 | Task | Mô tả | Nghiệm thu |
 |---|---|---|
-| 5.12 | `darkness.py` nhiều kênh (mô hình lọc màu); đơn sắc là trường hợp riêng | Ảnh đơn sắc trùng từng bit với v1; test màu: một dây đỏ trên nền trắng cho đúng giá trị kênh |
-| 5.13 | `palette.py`: palette thủ công + tự động (histogram + lỗi dithering), xem trước dithering | Ảnh tổng hợp 3 màu chọn lại đúng 3 màu; palette có đen |
-| 5.14 | `multicolor.py`: greedy chung (dây, màu), mỗi màu một đường liên tục; metrics ΔE00 + SSIM L* | Ảnh tổng hợp nhiều màu: ΔE00 giảm đơn điệu theo số dây; 3 ảnh chân dung màu với số đo trong benchmarks |
+| [x] 5.12 | `darkness.py` nhiều kênh (mô hình lọc màu); đơn sắc là trường hợp riêng (xong 2026-12-15, 03 §3.2) | Ảnh đơn sắc trùng từng bit với v1; test màu: một dây đỏ trên nền trắng cho đúng giá trị kênh |
+| 5.13 | `palette.py`: palette thủ công + tự động (histogram + lỗi dithering, chỉ trên vùng nhân vật theo importance / alpha), xem trước dithering | Ảnh tổng hợp 3 màu chọn lại đúng 3 màu; palette có đen; màu nền đã tách không vào palette |
+| 5.14 | `multicolor.py`: greedy chung (dây, màu) trên `filter_target` với importance chung (nền thấp), mỗi màu một đường liên tục; metrics ΔE00 + SSIM L* có trọng số / trên vùng nhân vật | Ảnh tổng hợp nhiều màu: ΔE00 giảm đơn điệu theo số dây; 3 ảnh chân dung màu với số đo trong benchmarks |
 | 5.15 | Schema `*.stringart.json` **v2** (threads + order; quyết định §E.5), export TXT theo phần màu, vẫn đọc v1 | Validate schema; JSON v1 cũ render như cũ |
 | 5.16 | Renderer màu: canvas 3 kênh, thứ tự phần màu, tay đổi chỉ (buộc / thắt nút), cuộn chỉ theo màu | Frame cuối khớp preview màu (MSE < 1e-3); video có cảnh đổi chỉ |
 | 5.17 | UI + preset màu + benchmark tổng | Người dùng chọn palette, sinh và render màu trọn quy trình trong UI |

@@ -592,3 +592,16 @@ So sánh trên 8 ảnh, mặc định (greedy + refine, 200 đinh, 4000 dây). "
 - SSIM / face SSIM **báo cáo** giảm (face TB 0,537 → 0,497) vì số cũ đo trên hình học không có thật. So trên cùng hình học thật, bản mới ngang hoặc nhỉnh hơn chuỗi cũ (face +0,002 TB). Greedy biết sườn đinh gần như không thêm gì vì refine + euler xếp lại dây theo mô hình tâm đinh; cái lợi chính là preview và số đo đúng với khung thật.
 - Thời gian: mỗi vòng refine như cũ (đo cùng lúc: tâm đinh 12,6 s, tiếp xúc 14,4 s với 18 / 20 vòng; máy đang tải nặng hơn lần đo 6,3 s trước).
 - Ảnh: `outputs/vortex/*_old_vs_new.png`, `*_old_vs_new_center.png` (preview cũ | mới), `outputs/vortex/ab/*.png` (cùng hình học thật: chuỗi cũ | mới), `outputs/vortex/Thomas_Edison_background_removed_pins.png` (200 / 300 / 400 đinh).
+
+## Task 5.12: mô hình lọc màu nhiều kênh (2026-12-15)
+
+Chuỗi Edison (200 đinh, 4000 dây, R = 600, r tiếp xúc 0,9 px), trung bình 5 lần:
+
+| Hàm | Thời gian |
+|---|---|
+| `render_brightness` (đơn sắc) | 7,2 ms |
+| `render_transmission`, 1 chỉ đen | 13,6 ms |
+| `render_transmission`, 3 màu (chia chuỗi làm 3) | 14,3 ms |
+
+- Chỉ đen: cả 3 kênh trùng từng bit với `render_brightness`; ảnh `compose_filter_rgb` trùng từng bit với `compose_rgb(..., "#000000", ...)` (cả ở 1200 px).
+- Ảnh: `outputs/multicolor/filter_demo.png` (trái: chỉ đen trên nền kem, như v1; phải: cùng các dây chia cho chỉ đỏ / xanh / vàng trên nền trắng, chỉ để minh hoạ cách màu trộn trừ, chưa tối ưu theo màu).

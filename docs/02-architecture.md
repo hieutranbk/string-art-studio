@@ -146,6 +146,7 @@ refine:                  # tinh chỉnh tập dây trên mô hình nhân + nối
   max_rounds: 20
   time_budget_s: 60
 linear: { max_iter: 300, tol: 1.0e-6, max_candidates: 0, memory_limit_mb: 2048 }
+thread: { color: "#1d2433", width_mm: 0.15, background: "#f7f5ef", colors: [] }   # colors: palette nhiều màu (03 §3.2), cần nền sáng
 preprocess:
   gamma: 1.0
   clahe: true
