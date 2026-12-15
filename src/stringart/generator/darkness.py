@@ -13,7 +13,7 @@ from collections.abc import Sequence
 import numpy as np
 from numba import njit
 
-from stringart.geometry.lines import chord
+from stringart.geometry.lines import chord, raster_ends, wu_line
 
 
 def srgb_to_linear(v: np.ndarray) -> np.ndarray:
@@ -73,10 +73,33 @@ def _render(pins_xy: np.ndarray, seq: np.ndarray, resolution: int, alpha: float)
     return b
 
 
+@njit(cache=True)
+def _render_ends(ends: np.ndarray, resolution: int, alpha: float) -> np.ndarray:
+    b = np.ones(resolution * resolution, dtype=np.float64)
+    m = 2 * (resolution + 2)
+    idx = np.empty(m, dtype=np.int64)
+    cov = np.empty(m, dtype=np.float32)
+    for k in range(ends.shape[0]):
+        n = wu_line(ends[k, 0], ends[k, 1], ends[k, 2], ends[k, 3], resolution, resolution, idx, cov)
+        apply_coverage(b, idx, cov, n, alpha)
+    return b
+
+
 def render_brightness(
-    pins_xy: np.ndarray, sequence: Sequence[int] | np.ndarray, resolution: int, alpha: float
+    pins_xy: np.ndarray,
+    sequence: Sequence[int] | np.ndarray,
+    resolution: int,
+    alpha: float,
+    pin_radius: float = 0.0,
 ) -> np.ndarray:
-    """Linear canvas brightness (R, R) float64 after stringing a 0-based pin sequence."""
+    """Linear canvas brightness (R, R) float64 after stringing a 0-based pin sequence.
+
+    `pin_radius` > 0: each line touches the nail flanks (`geometry.lines.tangent_endpoints`, docs/03
+    §3.1) instead of the pin centres."""
     seq = np.asarray(sequence, dtype=np.int64)
     xy = np.ascontiguousarray(pins_xy, dtype=np.float64)
-    return _render(xy, seq, int(resolution), float(alpha)).reshape(resolution, resolution)
+    if pin_radius > 0.0:
+        b = _render_ends(raster_ends(xy, seq, float(pin_radius)), int(resolution), float(alpha))
+    else:
+        b = _render(xy, seq, int(resolution), float(alpha))
+    return b.reshape(resolution, resolution)

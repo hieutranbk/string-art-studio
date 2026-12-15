@@ -170,6 +170,70 @@ def chord(
     )
 
 
+@njit(cache=True)
+def perp_unit(ux: float, uy: float, vx: float, vy: float) -> tuple[float, float]:
+    """Unit component of v perpendicular to the unit vector u; (0, 0) when they are parallel."""
+    d = vx * ux + vy * uy
+    wx = vx - d * ux
+    wy = vy - d * uy
+    n = math.sqrt(wx * wx + wy * wy)
+    if n > 1e-9:
+        return wx / n, wy / n
+    return 0.0, 0.0
+
+
+@njit(cache=True)
+def unit(ax: float, ay: float, bx: float, by: float) -> tuple[float, float]:
+    """Unit vector from a to b ((0, 0) for coincident points)."""
+    dx = bx - ax
+    dy = by - ay
+    n = max(math.sqrt(dx * dx + dy * dy), 1e-12)
+    return dx / n, dy / n
+
+
+def _perp_towards(base: np.ndarray, other: np.ndarray) -> np.ndarray:
+    """Unit component of `other` perpendicular to unit vectors `base` (rows), 0 when parallel."""
+    v = other - np.sum(other * base, axis=1, keepdims=True) * base
+    n = np.linalg.norm(v, axis=1, keepdims=True)
+    return np.where(n > 1e-9, v / np.maximum(n, 1e-12), 0.0)
+
+
+def tangent_endpoints(points: np.ndarray, radius: float) -> np.ndarray:
+    """Path segment ends (K, 4) = (start x, y, end x, y) touching nail flanks of radius `radius`.
+
+    For A -> B -> C the arriving segment touches B offset by r away from the outgoing direction and the
+    leaving segment touches B offset by r away from the incoming direction (a taut thread wrapped
+    around the outside of the nail, docs/03 §3.1). The first start and the last end stay at the pin
+    centres. Shared by the generator (preview, metrics, greedy) and the video canvas.
+    """
+    points = np.asarray(points, dtype=np.float64)
+    k = len(points) - 1
+    ends = np.empty((max(k, 0), 4))
+    if k <= 0:
+        return ends
+    ends[:, 0:2] = points[:-1]
+    ends[:, 2:4] = points[1:]
+    if radius <= 0 or k < 2:
+        return ends
+    d = np.diff(points, axis=0)
+    u = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+    u_in, u_out = u[:-1], u[1:]  # at interior vertices 1..k-1
+    ends[:-1, 2:4] -= radius * _perp_towards(u_in, u_out)  # arrival at the vertex
+    ends[1:, 0:2] -= radius * _perp_towards(u_out, -u_in)  # departure from the vertex
+    return ends
+
+
+def raster_ends(pins_xy: np.ndarray, sequence: np.ndarray, radius: float) -> np.ndarray:
+    """Tangent segment ends of a 0-based pin path, ordered for rasterization like `chord` (the end at
+    the lower pin index first), so that radius 0 reproduces `chord` exactly. (K, 4) float64."""
+    seq = np.asarray(sequence, dtype=np.int64)
+    ends = tangent_endpoints(np.asarray(pins_xy, dtype=np.float64)[seq], radius)
+    if len(seq) > 1:
+        swap = seq[:-1] > seq[1:]
+        ends[swap] = ends[swap][:, [2, 3, 0, 1]]
+    return np.ascontiguousarray(ends)
+
+
 def line_pixels(x0: float, y0: float, x1: float, y1: float, resolution: int) -> tuple[np.ndarray, np.ndarray]:
     """Convenience (allocating) wrapper: (flat int64 indices, float32 coverage)."""
     idx = np.empty(max_line_pixels(resolution), dtype=np.int64)

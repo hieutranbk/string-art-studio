@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from stringart.config import GeneratorConfig, PinNumbering
 from stringart.generator.darkness import compose_rgb, render_brightness
-from stringart.generator.greedy import GreedyResult
+from stringart.generator.greedy import GreedyResult, contact_radius
 from stringart.generator.metrics import Metrics, compute_metrics, error_map, thread_length_m
 from stringart.generator.preprocess import PIN_MARGIN_PX, CropBox, Target, crop_and_resize, target_preview
 from stringart.generator.v2 import V2Result
@@ -157,6 +157,7 @@ def build_sequence_file(
         "alpha_background_weight": cfg.preprocess.cutout_background_weight(),
         "tone_weight": cfg.preprocess.tone_weight,
         "start_pin": cfg.start_pin,
+        "pin_contact": cfg.pin_contact,
     }
     if cfg.algorithm == "linear":
         params["linear"] = cfg.linear.model_dump()
@@ -206,16 +207,18 @@ def render_preview(
     thread_color: str,
     background: str,
     size: int = PREVIEW_SIZE,
+    pin_radius: float = 0.0,
 ) -> np.ndarray:
     """Render a 0-based sequence at `size` px with the shared darkness model -> uint8 RGB (size, size, 3).
 
     Geometry is the working grid scaled by s = size/R. alpha is the thread width in pixel units
     (docs/03 §3), so it scales by s too; coverage stays ~1 px wide, hence the same physical
     darkness at any output size. Valid while alpha * s <= 1 (thread not wider than a pixel).
+    `pin_radius` (working-grid px, `greedy.contact_radius`): lines touch the nail flanks (docs/03 §3.1).
     """
     scale = size / resolution
     xy = pin_positions_for_image(num_pins, size, numbering, margin=PIN_MARGIN_PX * scale)
-    b = render_brightness(xy, sequence, size, opacity * scale)
+    b = render_brightness(xy, sequence, size, opacity * scale, pin_radius * scale)
     return compose_rgb(b, thread_color, background)
 
 
@@ -320,6 +323,7 @@ def export_all(
         cfg.thread.color,
         cfg.thread.background,
         preview_size,
+        contact_radius(cfg),
     )
     return ExportPaths(
         json=write_sequence_json(doc, out_dir / f"{name}.stringart.json"),

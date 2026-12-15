@@ -83,6 +83,8 @@ Ba lớp, từ nhanh tới chậm:
 
 ## 6. Bẫy đã gặp (đọc trước khi sửa)
 
+- **Dây chạm sườn đinh (`pin_contact: tangent`, mặc định, 03 §3.1):** preview, metrics, canvas của greedy và canvas cuối của v2 dùng điểm tiếp xúc, còn ma trận dây của refine / euler vẫn nối tâm đinh. Test kiểm bất biến chính xác của mô hình tâm đinh (tổng gain = độ giảm sai số, lỗi refine = lỗi greedy) phải đặt `pin_contact="center"`; so sánh canvas với `render_brightness` thì truyền `contact_radius(cfg)`.
+
 - **Gradio `gr.Image(type="filepath")` mặc định `image_mode="RGB"`:** Gradio chuyển PNG RGBA sang RGB và lưu file mới, làm **mất alpha** của ảnh đã tách nền. Ô ảnh gốc đặt `image_mode=None` để nhận nguyên file upload (bộ đọc của generator tự xử lý EXIF).
 - **Gradio 6.33, `gr.HTML`:** prop tuỳ biến (`gr.HTML(..., foo=...)` hay `gr.update(props=...)`) **không tới được** template / `js_on_load`. Vì vậy crop editor truyền dữ liệu cả hai chiều qua `value`:
   - Python → JS: JSON `{"img": dataURL}`.

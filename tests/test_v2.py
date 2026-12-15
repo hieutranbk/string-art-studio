@@ -13,7 +13,7 @@ from stringart.config import GeneratorConfig
 from stringart.generator import generate_from_image
 from stringart.generator.darkness import render_brightness
 from stringart.generator.export import load_sequence_file
-from stringart.generator.greedy import solve_greedy, weighted_error
+from stringart.generator.greedy import contact_radius, solve_greedy, weighted_error
 from stringart.generator.linear import matrix_for_config
 from stringart.generator.preprocess import PIN_MARGIN_PX, Target, circle_mask
 from stringart.generator.refine import line_error, trim
@@ -45,7 +45,7 @@ def _check_thread(res, cfg: GeneratorConfig) -> None:
     for a, b in zip(seq[:-1], seq[1:], strict=True):
         assert min(abs(a - b), cfg.num_pins - abs(a - b)) >= cfg.min_distance
     xy = pin_positions_for_image(cfg.num_pins, cfg.resolution, cfg.board.pin_numbering, PIN_MARGIN_PX)
-    b = render_brightness(xy, seq, cfg.resolution, cfg.thread_opacity)
+    b = render_brightness(xy, seq, cfg.resolution, cfg.thread_opacity, contact_radius(cfg))
     assert np.allclose(b, res.brightness, atol=1e-6)
 
 

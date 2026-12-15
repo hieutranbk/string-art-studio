@@ -38,7 +38,7 @@ from stringart.generator.darkness import (
     thread_cover,
 )
 from stringart.generator.preprocess import PIN_MARGIN_PX
-from stringart.geometry.lines import wu_line
+from stringart.geometry.lines import raster_ends, tangent_endpoints, wu_line
 from stringart.geometry.pins import pin_positions_for_image
 from stringart.render.scene import StaticLayers
 
@@ -143,36 +143,6 @@ def _apply_polyline(brightness: np.ndarray, pts: np.ndarray, alpha: float, size:
         apply_coverage(brightness, idx, cov, n, alpha)
 
 
-def _perp_towards(base: np.ndarray, other: np.ndarray) -> np.ndarray:
-    """Unit component of `other` perpendicular to unit vectors `base` (rows), 0 when parallel."""
-    v = other - np.sum(other * base, axis=1, keepdims=True) * base
-    n = np.linalg.norm(v, axis=1, keepdims=True)
-    return np.where(n > 1e-9, v / np.maximum(n, 1e-12), 0.0)
-
-
-def tangent_endpoints(points: np.ndarray, radius: float) -> np.ndarray:
-    """Path segment ends (K, 4) = (start x, y, end x, y) touching nail flanks of radius `radius`.
-
-    For A -> B -> C the arriving segment touches B offset by r away from the outgoing direction and the
-    leaving segment touches B offset by r away from the incoming direction (a taut thread wrapped
-    around the outside of the nail). The first start and the last end stay at the pin centres.
-    """
-    k = len(points) - 1
-    ends = np.empty((max(k, 0), 4))
-    if k <= 0:
-        return ends
-    ends[:, 0:2] = points[:-1]
-    ends[:, 2:4] = points[1:]
-    if radius <= 0 or k < 2:
-        return ends
-    d = np.diff(points, axis=0)
-    u = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
-    u_in, u_out = u[:-1], u[1:]  # at interior vertices 1..k-1
-    ends[:-1, 2:4] -= radius * _perp_towards(u_in, u_out)  # arrival at the vertex
-    ends[1:, 0:2] -= radius * _perp_towards(u_out, -u_in)  # departure from the vertex
-    return ends
-
-
 @njit(cache=True, parallel=True)
 def _compose_box(
     dst: np.ndarray,
@@ -247,11 +217,7 @@ class ThreadCanvas:
 
         # path-direction ends (for the pulled line); raster ends put the lower pin index first like chord()
         self.path_ends = tangent_endpoints(self.pins_local[self.sequence], pin_radius_px)
-        raster = self.path_ends.copy()
-        if k:
-            swap = self.sequence[:-1] > self.sequence[1:]
-            raster[swap] = raster[swap][:, [2, 3, 0, 1]]
-        self._raster_ends = np.ascontiguousarray(raster)
+        self._raster_ends = raster_ends(self.pins_local, self.sequence, pin_radius_px)
         rng = np.random.default_rng(seed)
         factor = (1.0 + jitter * rng.uniform(-1, 1, k)) * (1.0 + opacity_jitter * rng.uniform(-1, 1, k))
         self.alphas = np.ascontiguousarray(np.minimum(self.alpha * factor, 1.0))

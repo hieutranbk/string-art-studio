@@ -92,7 +92,7 @@ def test_refine_never_increases_error_and_reaches_a_local_optimum(lm, target) ->
 
 
 def test_refine_greedy_output(target) -> None:
-    cfg = _cfg()
+    cfg = _cfg(pin_contact="center")  # the line matrix models lines between pin centres
     g = solve_greedy(target, cfg)
     lm = matrix_for_config(cfg, target)
     d, w = _dw(target)

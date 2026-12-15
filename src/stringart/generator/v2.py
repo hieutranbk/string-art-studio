@@ -19,11 +19,13 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from stringart.config import GeneratorConfig
+from stringart.generator.darkness import render_brightness
 from stringart.generator.euler import EulerResult, euler_path
-from stringart.generator.greedy import GreedyResult
+from stringart.generator.greedy import GreedyResult, contact_radius
 from stringart.generator.linear import LineMatrix, log_target, matrix_for_config, solve_relaxed
-from stringart.generator.preprocess import Target
+from stringart.generator.preprocess import PIN_MARGIN_PX, Target
 from stringart.generator.refine import binarize, line_error, refine, trim
+from stringart.geometry.pins import pin_positions_for_image
 
 ProgressFn = Callable[[int, int], None]
 MAX_RETHREAD = 8
@@ -92,19 +94,36 @@ def _refine_kwargs(cfg: GeneratorConfig) -> dict:
     }
 
 
+def final_brightness(cfg: GeneratorConfig, sequence: list[int]) -> np.ndarray:
+    """Canvas of the threaded path with the shared contact geometry (docs/03 §3.1); the line matrix
+    of refine / euler models lines between pin centres."""
+    res = cfg.resolution
+    xy = pin_positions_for_image(cfg.num_pins, res, cfg.board.pin_numbering, PIN_MARGIN_PX)
+    return render_brightness(xy, sequence, res, cfg.thread_opacity, contact_radius(cfg))
+
+
+def _canvas_error(brightness: np.ndarray, d: np.ndarray, w: np.ndarray) -> float:
+    r = d - (1.0 - brightness.ravel())
+    return float(np.sum(w * r * r))
+
+
 def _finish(
-    lm: LineMatrix,
+    cfg: GeneratorConfig,
     e: EulerResult,
     t0: float,
     stop: str,
     stats: dict,
+    d: np.ndarray,
+    w: np.ndarray,
 ) -> V2Result:
+    sequence = [int(p) for p in e.sequence]
+    brightness = final_brightness(cfg, sequence)
     stats["bridges"] = len(e.bridges)
     stats["odd_pins"] = e.odd_before
-    stats["error_final"] = _sig(e.error_after)
+    stats["error_final"] = _sig(_canvas_error(brightness, d, w))  # with the contact geometry
     return V2Result(
-        sequence=[int(p) for p in e.sequence],
-        brightness=lm.brightness(e.x),
+        sequence=sequence,
+        brightness=brightness,
         elapsed_s=time.perf_counter() - t0,
         stop_reason=stop,
         extra_stats=stats,
@@ -167,7 +186,7 @@ def solve_linear(target: Target, cfg: GeneratorConfig, progress: ProgressFn | No
             "euler": round(t_end - t_ref, 3),
         },
     }
-    return _finish(lm, e, t0, r.stop_reason, stats)
+    return _finish(cfg, e, t0, r.stop_reason, stats, d, w)
 
 
 def refine_greedy(
@@ -180,7 +199,7 @@ def refine_greedy(
     d, w = _arrays(target)
     lm = matrix_for_config(cfg, target)
     x0 = lm.counts_from_sequence(np.asarray(greedy.sequence))
-    err_greedy = line_error(lm, x0, d, w)
+    err_greedy = _canvas_error(greedy.brightness, d, w)  # same geometry as error_final
     budget = max(min(int(x0.sum()), cfg.max_lines) - bridge_reserve(cfg), 1)
     x0 = trim(lm, x0, d, w, budget)
     t_trim = time.perf_counter()
@@ -213,7 +232,7 @@ def refine_greedy(
             "euler": round(t_end - t_ref, 3),
         },
     }
-    res = _finish(lm, e, t0, r.stop_reason, stats)
+    res = _finish(cfg, e, t0, r.stop_reason, stats, d, w)
     return V2Result(
         sequence=res.sequence,
         brightness=res.brightness,

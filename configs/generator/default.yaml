@@ -12,6 +12,7 @@ score_mode: sum          # sum | mean | two_phase
 two_phase_split: 0.8     # two_phase: fraction of max_lines scored with sum
 algorithm: greedy        # greedy | linear
 start_pin: 0             # 0-based
+pin_contact: tangent     # tangent: lines touch the nail flanks (board.pin_diameter_mm) | center
 
 board:
   diameter_mm: 500

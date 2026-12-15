@@ -59,6 +59,13 @@ Mỗi sợi chỉ phủ lên pixel `x` một lượng `a(x) = α · c_L(x)`, tro
 - `line_weight` (0–255) = `round(α · 255)`; mặc định 46 (α ≈ 0.18).
 - Gợi ý α theo vật lý: `α ≈ thread_width_mm / board_diameter_mm × resolution`. Ví dụ chỉ 0,15 mm, khung 500 mm, R = 600 cho α ≈ 0,18. Cho phép người dùng chỉnh tay (thị giác ở khoảng cách xa khác với tính toán).
 
+### 3.1 Điểm tiếp xúc đinh (`pin_contact`, mặc định `tangent`)
+Dây thật không đi qua tâm đinh mà **quấn mặt ngoài thân đinh** (⌀ `board.pin_diameter_mm`, mặc định 1,5 mm). Với chuỗi A → B → C, dây đến B chạm sườn đinh lệch `r` vuông góc với dây, về phía ngoài lòng chữ V; dây rời B lệch `r` về phía ngược hướng dây đến. Đầu dây đầu tiên và cuối cùng ở tâm đinh. Quy tắc là hàm dùng chung `geometry.lines.tangent_endpoints` (renderer video dùng cùng hàm, docs/04 §3.2); `raster_ends` sắp đầu dây cho rasterize giống `chord` (đinh index nhỏ trước), nên `r = 0` cho kết quả y hệt mô hình tâm đinh.
+- Bán kính trên lưới làm việc: `r = pin_diameter_mm / diameter_mm · (R/2 − margin)` (`GeneratorConfig.pin_radius_px`, `greedy.contact_radius`); 200 đinh, khung 500 mm, R = 600 cho r ≈ 0,9 px.
+- Dùng ở: preview / ảnh so sánh / metrics (`render_brightness(..., pin_radius)`, `render_preview(..., pin_radius)`), greedy (§4.3), canvas cuối của refine / v2 (§5). `pin_contact: center` trả về mô hình cũ (dây nối tâm đinh).
+- **Vì sao** (task "vân xoáy đồng tâm", `benchmarks.md`): với tâm đinh, khoảng cách từ dây (i, i+k) tới tâm khung chỉ nhận các giá trị rời rạc `p_k = R·|cos(πk/N)|`, gần tâm cách nhau ≈ πR/N (≈ 4 mm trên khung 500 mm, 200 đinh). Khi vùng mặt ở giữa khung cần nhiều dây, thuật toán dùng gần hết các góc xoay của cùng một lớp dây, nên các dây tiếp xúc cùng một vòng tròn và hiện thành **vân tròn đồng tâm** (caustic) trên preview. Dây thật lệch ±r theo chiều quấn nên các vòng này bị phá. Mô hình tâm đinh vì vậy vẽ ra vân mà khung thật không có, và số đo SSIM cũ lạc quan hơn thực tế.
+- Giới hạn còn lại: trong bán kính ≈ 4% R quanh tâm chỉ có 3–5 lớp dây gần đường kính đi qua, nên vẫn còn một "nút" hình sao nhỏ; giảm trọng số / độ tối ở tâm làm nút rõ hơn (ít dây, hình sao thưa hơn), tăng số đinh (300) mới làm nhỏ đi.
+
 ## 4. Thuật toán v1: Greedy cải tiến (`greedy.py`)
 
 ### 4.1 Hình học
@@ -108,14 +115,15 @@ Ghi chú cài đặt (task 1.5):
 - Vòng ngoài viết bằng Python (lọc ứng viên, lấy mẫu `rng.choice(..., replace=False)`, callback tiến độ); gain của mọi ứng viên tính song song bằng kernel numba `prange`, rasterize on-the-fly, mỗi ứng viên một buffer riêng nên kết quả deterministic. Hoà gain chọn đinh có index nhỏ nhất.
 - `history` = các đinh đã **rời đi** trong `window` bước gần nhất, `window = min(recent_pins_window, N // 10)` (4.4.1 luôn bật).
 - `no_gain` đếm số bước **liên tiếp** gain ≤ 0 (reset khi gain > 0). Khi dừng vì `patience`, các dây cuối có gain ≤ 0 bị **cắt bỏ** (chúng chỉ làm tăng sai số), canvas được dựng lại từ phần còn giữ.
-- Tổng gain các dây = độ giảm sai số có trọng số `Σ w·(d − D)²` (được kiểm thử).
+- Tổng gain các dây = độ giảm sai số có trọng số `Σ w·(d − D)²` (được kiểm thử với `pin_contact: center`).
+- `pin_contact: tangent` (§3.1): ứng viên `current → j` được đánh giá từ điểm rời sườn đinh `current` (biết từ đinh trước và j) tới **tâm** đinh j (sườn đến của j chỉ biết khi chọn đinh kế tiếp). Khi đã chọn j, đầu đến của dây trước được dời sang đúng sườn (gỡ dây cũ bằng phép chia `B /= 1 − a`, chính xác khi `α·√2 < 1`; nếu không thì bỏ qua bước dời). Cuối cùng canvas được dựng lại chính xác từ chuỗi bằng `render_brightness`. Gain ghi lại vì thế lệch nhẹ so với độ giảm sai số thật.
 
 ### 4.4 Cải tiến (bật/tắt bằng cấu hình, đo bằng metrics)
 1. **Lịch sử đinh tự co lại** khi N nhỏ (giống String Studio): `window = min(recent_pins_window, N // 10)`.
 2. **Hai pha** (`score_mode: two_phase`): `two_phase_split·max_lines` bước đầu (mặc định 80%) dùng `sum` (dựng khối), phần còn lại dùng `mean` (chi tiết mắt, môi). Khi chuyển pha, bộ đếm `patience` reset. Đo trên astronaut (task 1.8): hiệu quả không đáng kể (±0,01 SSIM vùng mặt), nên mặc định vẫn là `sum`.
 3. **Supersampling khi đánh giá:** tối ưu trên ảnh R, nhưng đánh giá chất lượng bằng cách render 2–3×R rồi downsample (ý tưởng Birsak 2018).
 4. **Lookahead 2 bước** (tuỳ chọn, chậm hơn ~N lần, chỉ xét top-k=8 ứng viên).
-5. **Pin sides (v2):** mô hình mỗi đinh có 2 "móc" trái/phải (2N điểm) để đúng hình học quấn chỉ. Kết quả xuất vẫn là số đinh nhưng thêm hướng quấn `cw/ccw`.
+5. **Pin sides:** đã thay bằng §3.1: chiều quấn suy ra từ chuỗi (quấn mặt ngoài chữ V, như renderer), không cần xuất `cw/ccw`. Thử nghiệm cho chọn tự do sườn đến (2N móc) cũng xoá vân như §3.1 nhưng không tốt hơn rõ rệt.
 
 ### 4.5 Điều kiện dừng
 - Đạt `max_lines`, hoặc
@@ -228,6 +236,7 @@ Cài đặt task 5.5 (`generator/v2.py`, tích hợp):
 - **`solve_linear`** (`algorithm: linear`): ma trận → FISTA → `binarize` → `refine` → `euler_path`.
 - **`refine_greedy`** (`refine.after_greedy`, **mặc định bật**): greedy v1 → `trim` về ngân sách → `refine` → `euler_path`.
 - **Ngân sách dây:** refine chạy với `max_lines − num_pins/4` (đo ở 5.4: đinh lẻ ≈ N/2, cầu nối ≈ N/4). Nếu sợi cuối vẫn vượt `max_lines` thì `trim` (bỏ dần dây ít hại nhất, Δ chính xác) rồi nối lại, tối đa 8 lần. Đo: 0–5 dây bị bỏ thêm.
+- **Hình học:** ma trận dây, refine và euler mô hình dây nối tâm đinh (sườn đinh phụ thuộc thứ tự, mà thứ tự chỉ có sau euler). Canvas cuối (`brightness`, metrics, `error_final`) và `error_greedy` tính bằng hình học tiếp xúc §3.1 (`v2.final_brightness`), nên hai số này so sánh được với nhau; `error_refined` vẫn theo tâm đinh.
 - **Kết quả** `V2Result` có các trường exporter cần như `GreedyResult`, thêm `extra_stats` ghi vào `stats` (02 §4). Schema không đổi; `algorithm.version` = `2.0` cho `linear`.
 - **Tiến độ:** các pha v2 gọi `progress(done, V2_PROGRESS_TOTAL)`; CLI đổi thanh tiến độ, UI chia thanh: greedy 0–50%, refine 50–100% (v2: 0–100% theo pha).
 - **CLI:** `-a/--algorithm greedy|linear`, `--refine/--no-refine`. **UI:** chọn "Greedy (nhanh)", "Greedy + tinh chỉnh", "Tối ưu tuyến tính v2".
@@ -235,7 +244,7 @@ Cài đặt task 5.5 (`generator/v2.py`, tích hợp):
 
 ## 6. Đánh giá chất lượng (`metrics.py`)
 
-- Render kết quả ở độ phân giải R (mô hình §3), chuyển cả kết quả và target sang **độ sáng sRGB** (cái mắt thấy) rồi **blur Gaussian σ = 1,25 px** (mô phỏng mắt nhìn từ xa).
+- Render kết quả ở độ phân giải R (mô hình §3, điểm tiếp xúc §3.1), chuyển cả kết quả và target sang **độ sáng sRGB** (cái mắt thấy) rồi **blur Gaussian σ = 1,25 px** (mô phỏng mắt nhìn từ xa).
 - `MSE` có trọng số importance (`Σ w·(res − tgt)² / Σ w`), `SSIM` (scikit-image, Gaussian weights) lấy trung bình **trong vòng tròn** (ngoài vòng tròn cả hai đều trắng nên làm SSIM đẹp giả). Lưu vào `stats`.
 - `face_ssim`: SSIM trung bình trong các khung mặt (nếu phát hiện được), ghi vào `stats.face_ssim`.
 - Tạo ảnh so sánh `compare.png`: gốc | target sau tiền xử lý | kết quả | bản đồ sai số.

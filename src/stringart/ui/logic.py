@@ -701,6 +701,7 @@ def run_generate(
     lines are chosen; the last update carries the GenerateOutput. Errors are re-raised."""
     from stringart.generator import generate_from_image
     from stringart.generator.export import render_preview
+    from stringart.generator.greedy import contact_radius
     from stringart.generator.v2 import V2_PROGRESS_TOTAL
 
     events: queue.Queue = queue.Queue()
@@ -725,7 +726,7 @@ def run_generate(
     def draw(seq: list[int]) -> np.ndarray:
         return render_preview(
             seq, cfg.num_pins, cfg.board.pin_numbering, cfg.thread_opacity, cfg.resolution,
-            cfg.thread.color, cfg.thread.background, preview_size,
+            cfg.thread.color, cfg.thread.background, preview_size, contact_radius(cfg),
         )  # fmt: skip
 
     t0 = time.perf_counter()

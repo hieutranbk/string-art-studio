@@ -122,7 +122,7 @@ stringart-studio/
 
 **Quy ước:**
 - `sequence` là danh sách đinh theo thứ tự đi chỉ; số đường = `len(sequence) - 1` (phải bằng `stats.num_lines`).
-- Schema được kiểm tra bằng model pydantic `generator.export.SequenceFile` (đọc bằng `load_sequence_file`). Key lạ ở cấp trên bị từ chối; `stats` cho phép thêm trường (hiện có `stop_reason`, `face_ssim` khi phát hiện được mặt; với refine / v2 thêm `bridges`, `odd_pins`, `trimmed`, `refine_rounds`, các lỗi `error_*` trước / sau từng pha và `phase_s` = thời gian từng pha); `algorithm.version` là `1.0` cho greedy, `2.0` cho `linear`, và `params` có thêm `linear` / `refine` khi dùng; `algorithm.params` chứa thêm `recent_pins_window`, `score_mode`, `two_phase_split`, `face_importance`, `importance_strength`, `background_weight`, `alpha_background`, `alpha_background_weight`, `tone_weight`, `start_pin` (0-based).
+- Schema được kiểm tra bằng model pydantic `generator.export.SequenceFile` (đọc bằng `load_sequence_file`). Key lạ ở cấp trên bị từ chối; `stats` cho phép thêm trường (hiện có `stop_reason`, `face_ssim` khi phát hiện được mặt; với refine / v2 thêm `bridges`, `odd_pins`, `trimmed`, `refine_rounds`, các lỗi `error_*` trước / sau từng pha và `phase_s` = thời gian từng pha); `algorithm.version` là `1.0` cho greedy, `2.0` cho `linear`, và `params` có thêm `linear` / `refine` khi dùng; `algorithm.params` chứa thêm `recent_pins_window`, `score_mode`, `two_phase_split`, `face_importance`, `importance_strength`, `background_weight`, `alpha_background`, `alpha_background_weight`, `tone_weight`, `start_pin` (0-based), `pin_contact`.
 - Đánh số đinh mặc định: **bắt đầu từ 1 ở đáy khung, tăng ngược chiều kim đồng hồ** (khớp vành số trong video mẫu: 200/1 ở đáy, 50 bên phải, 100 ở đỉnh, 150 bên trái). Có thể cấu hình (`start_angle_deg`, `direction`, `first_index`) để khớp khung thật đang có.
 - Bên trong code luôn dùng index 0-based; chỉ chuyển 1-based khi export và hiển thị.
 - Xuất kèm `*.txt` (mỗi dòng một số) để tương thích với tool khác.
@@ -140,6 +140,7 @@ recent_pins_window: 20   # không quay lại các đinh trong 20 bước gần n
 random_sample: 0         # 0 = xét tất cả đinh đích; >0 = lấy mẫu ngẫu nhiên
 stop_when_no_gain: true
 algorithm: greedy        # greedy | linear (v2, docs/09 §A)
+pin_contact: tangent     # dây chạm sườn đinh (board.pin_diameter_mm, 03 §3.1) | center
 refine:                  # tinh chỉnh tập dây trên mô hình nhân + nối lại một sợi (03 §5)
   after_greedy: true     # mặc định từ task 5.5; false = greedy thuần
   max_rounds: 20

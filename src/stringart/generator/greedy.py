@@ -2,6 +2,10 @@
 
 Outer loop in Python (candidate filtering, sampling, progress); the gain of every candidate
 chord is evaluated in a parallel numba kernel, rasterizing chords on the fly (docs/03 §4.1).
+
+With `pin_contact: tangent` (docs/03 §3.1) a line leaves the current nail from its flank (known from
+the previous and the candidate pin) and is evaluated up to the centre of the candidate pin; once the
+next pin is chosen, the arrival end of the previous line is moved to the right flank.
 """
 
 from __future__ import annotations
@@ -15,9 +19,9 @@ import numpy as np
 from numba import njit, prange
 
 from stringart.config import GeneratorConfig
-from stringart.generator.darkness import apply_coverage, thread_cover
+from stringart.generator.darkness import apply_coverage, render_brightness, thread_cover
 from stringart.generator.preprocess import PIN_MARGIN_PX, Target
-from stringart.geometry.lines import chord, max_line_pixels
+from stringart.geometry.lines import COV_MAX, max_line_pixels, perp_unit, unit, wu_line
 from stringart.geometry.pins import pin_positions_for_image
 
 StopReason = Literal["max_lines", "no_gain", "no_candidates"]
@@ -67,11 +71,57 @@ def line_gain(
     return g
 
 
+@njit(cache=True)
+def departure(pins_xy: np.ndarray, prev: int, current: int, nxt: int, radius: float) -> tuple[float, float]:
+    """Point where the line current -> nxt leaves the nail `current` (after prev -> current): offset by
+    `radius` away from the incoming direction (same rule as `geometry.lines.tangent_endpoints`)."""
+    cx, cy = pins_xy[current, 0], pins_xy[current, 1]
+    if prev < 0 or radius <= 0.0:
+        return cx, cy
+    ix, iy = unit(pins_xy[prev, 0], pins_xy[prev, 1], cx, cy)
+    ox, oy = unit(cx, cy, pins_xy[nxt, 0], pins_xy[nxt, 1])
+    px, py = perp_unit(ox, oy, -ix, -iy)
+    return cx - radius * px, cy - radius * py
+
+
+@njit(cache=True)
+def arrival(pins_xy: np.ndarray, prev: int, current: int, nxt: int, radius: float) -> tuple[float, float]:
+    """Point where the line prev -> current touches the nail `current` once nxt is known."""
+    cx, cy = pins_xy[current, 0], pins_xy[current, 1]
+    if radius <= 0.0:
+        return cx, cy
+    ix, iy = unit(pins_xy[prev, 0], pins_xy[prev, 1], cx, cy)
+    ox, oy = unit(cx, cy, pins_xy[nxt, 0], pins_xy[nxt, 1])
+    px, py = perp_unit(ix, iy, ox, oy)
+    return cx - radius * px, cy - radius * py
+
+
+@njit(cache=True)
+def segment(
+    pins_xy: np.ndarray,
+    i: int,
+    j: int,
+    ax: float,
+    ay: float,
+    bx: float,
+    by: float,
+    resolution: int,
+    out_idx: np.ndarray,
+    out_cov: np.ndarray,
+) -> int:
+    """Rasterize the line i -> j with ends a (at i) and b (at j), lower pin index first like `chord`."""
+    if i > j:
+        return wu_line(bx, by, ax, ay, resolution, resolution, out_idx, out_cov)
+    return wu_line(ax, ay, bx, by, resolution, resolution, out_idx, out_cov)
+
+
 @njit(cache=True, parallel=True)
 def _evaluate(
     pins_xy: np.ndarray,
+    prev: int,
     current: int,
     cands: np.ndarray,
+    radius: float,
     resolution: int,
     brightness: np.ndarray,
     darkness: np.ndarray,
@@ -83,7 +133,11 @@ def _evaluate(
     out: np.ndarray,
 ) -> None:
     for k in prange(cands.shape[0]):
-        n = chord(pins_xy, current, cands[k], resolution, buf_idx[k], buf_cov[k])
+        j = cands[k]
+        sx, sy = departure(pins_xy, prev, current, j, radius)
+        n = segment(
+            pins_xy, current, j, sx, sy, pins_xy[j, 0], pins_xy[j, 1], resolution, buf_idx[k], buf_cov[k]
+        )
         out[k] = line_gain(brightness, darkness, weight, buf_idx[k], buf_cov[k], n, alpha, mean_mode)
 
 
@@ -92,14 +146,30 @@ def _apply(
     pins_xy: np.ndarray,
     i: int,
     j: int,
+    ax: float,
+    ay: float,
+    bx: float,
+    by: float,
     resolution: int,
     brightness: np.ndarray,
     alpha: float,
+    sign: float,
     buf_idx: np.ndarray,
     buf_cov: np.ndarray,
 ) -> None:
-    n = chord(pins_xy, i, j, resolution, buf_idx, buf_cov)
-    apply_coverage(brightness, buf_idx, buf_cov, n, alpha)
+    """String (sign +1) or unstring (sign -1, exact inverse while alpha * c < 1) the line i -> j."""
+    n = segment(pins_xy, i, j, ax, ay, bx, by, resolution, buf_idx, buf_cov)
+    if sign > 0.0:
+        apply_coverage(brightness, buf_idx, buf_cov, n, alpha)
+    else:
+        for t in range(n):
+            brightness[buf_idx[t]] /= 1.0 - thread_cover(alpha, buf_cov[t])
+
+
+def contact_radius(cfg: GeneratorConfig, size: int | None = None) -> float:
+    """Nail radius (px) on a size x size render of the working grid (default: the grid itself)."""
+    size = cfg.resolution if size is None else size
+    return cfg.pin_radius_px(size / 2.0 - PIN_MARGIN_PX * size / cfg.resolution)
 
 
 def history_window(cfg: GeneratorConfig) -> int:
@@ -147,6 +217,9 @@ def solve_greedy(
     weight = np.ascontiguousarray(target.importance, dtype=np.float64).ravel()
     brightness = np.ones(res * res, dtype=np.float64)
 
+    radius = contact_radius(cfg)
+    # moving the arrival end needs unstringing, exact only while alpha * c < 1
+    fix_arrival = radius > 0.0 and alpha * COV_MAX < 1.0
     m = max_line_pixels(res)
     buf_idx = np.empty((n_pins, m), dtype=np.int64)
     buf_cov = np.empty((n_pins, m), dtype=np.float32)
@@ -158,6 +231,8 @@ def solve_greedy(
     last_left = np.full(n_pins, -(10**9), dtype=np.int64)  # step at which we last left each pin
 
     current = cfg.start_pin
+    prev = -1  # pin before `current` (-1 at the start)
+    start_xy = (0.0, 0.0)  # where the last strung line left its start pin
     sequence = [current]
     gains: list[float] = []
     last_good = 0  # number of lines up to and including the last positive-gain line
@@ -182,8 +257,10 @@ def solve_greedy(
         out = gains_buf[: cands.size]
         _evaluate(
             pins_xy,
+            prev,
             current,
             cands,
+            radius,
             res,
             brightness,
             darkness,
@@ -205,26 +282,37 @@ def solve_greedy(
         else:
             no_gain = 0
 
-        _apply(pins_xy, current, best_j, res, brightness, alpha, buf_idx[0], buf_cov[0])
+        cx, cy = pins_xy[current]
+        if fix_arrival and prev >= 0:
+            # the previous line now knows its arrival flank on `current`
+            ax, ay = arrival(pins_xy, prev, current, best_j, radius)
+            sx, sy = start_xy
+            bi, bc = buf_idx[0], buf_cov[0]
+            _apply(pins_xy, prev, current, sx, sy, cx, cy, res, brightness, alpha, -1.0, bi, bc)
+            _apply(pins_xy, prev, current, sx, sy, ax, ay, res, brightness, alpha, 1.0, bi, bc)
+        start_xy = departure(pins_xy, prev, current, best_j, radius)
+        bx, by = pins_xy[best_j]
+        _apply(
+            pins_xy, current, best_j, *start_xy, bx, by, res, brightness, alpha, 1.0, buf_idx[0], buf_cov[0]
+        )
         used[current, best_j] = used[best_j, current] = True
         last_left[current] = step
         sequence.append(best_j)
         gains.append(best_gain)
         if best_gain > 0.0:
             last_good = len(gains)
-        current = best_j
+        prev, current = current, best_j
         if progress is not None and (step + 1) % progress_every == 0:
             progress(step + 1, cfg.max_lines)
         if snapshot is not None and (step + 1) % snapshot_every == 0:
             snapshot(list(sequence))
 
     if stop == "no_gain" and last_good < len(gains):
-        # drop trailing non-improving lines and rebuild the canvas from the kept prefix
+        # drop trailing non-improving lines (the canvas is rebuilt below)
         sequence = sequence[: last_good + 1]
         gains = gains[:last_good]
-        brightness = np.ones(res * res, dtype=np.float64)
-        for a, b in zip(sequence[:-1], sequence[1:], strict=True):
-            _apply(pins_xy, a, b, res, brightness, alpha, buf_idx[0], buf_cov[0])
+    # exact canvas of the final path (the last arrival end and float drift of the incremental updates)
+    brightness = render_brightness(pins_xy, sequence, res, alpha, radius).ravel()
 
     if progress is not None:
         progress(len(gains), cfg.max_lines)

@@ -16,7 +16,7 @@ from stringart.generator.export import (
     load_sequence_file,
     render_preview,
 )
-from stringart.generator.greedy import solve_greedy
+from stringart.generator.greedy import contact_radius, solve_greedy
 from stringart.generator.preprocess import preprocess
 from stringart.geometry.pins import pin_positions_for_image
 
@@ -83,11 +83,13 @@ def test_schema_rejects_inconsistent_documents(solved: tuple) -> None:
 def test_preview_matches_model_at_working_resolution(solved: tuple) -> None:
     cfg, _, result, _, _ = solved
     numbering = cfg.board.pin_numbering
+    r = contact_radius(cfg)
+    assert r > 0  # default pin_contact: tangent
     rgb = render_preview(
-        result.sequence, cfg.num_pins, numbering, cfg.thread_opacity, R, "#000000", "#ffffff", R
+        result.sequence, cfg.num_pins, numbering, cfg.thread_opacity, R, "#000000", "#ffffff", R, r
     )
     b = render_brightness(
-        pin_positions_for_image(cfg.num_pins, R, numbering), result.sequence, R, cfg.thread_opacity
+        pin_positions_for_image(cfg.num_pins, R, numbering), result.sequence, R, cfg.thread_opacity, r
     )
     np.testing.assert_allclose(b, result.brightness)
     from stringart.generator.darkness import linear_to_srgb

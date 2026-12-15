@@ -39,7 +39,7 @@ class BoardConfig(_Strict):
     """Physical circular board."""
 
     diameter_mm: float = Field(500.0, gt=0)
-    pin_diameter_mm: float = Field(1.5, gt=0, description="Nail shank diameter, for thread length")
+    pin_diameter_mm: float = Field(1.5, gt=0, description="Nail shank: thread length, tangent contact")
     pin_numbering: PinNumbering = Field(default_factory=PinNumbering)
 
 
@@ -148,6 +148,11 @@ class GeneratorConfig(_Strict):
     )
     algorithm: Literal["greedy", "linear"] = "greedy"
     start_pin: int = Field(0, ge=0)
+    pin_contact: Literal["tangent", "center"] = Field(
+        "tangent",
+        description="tangent: lines touch the nail flanks (board.pin_diameter_mm, docs/03 §3.1); "
+        "center: pin centres",
+    )
 
     board: BoardConfig = Field(default_factory=BoardConfig)
     thread: ThreadConfig = Field(default_factory=ThreadConfig)
@@ -161,6 +166,12 @@ class GeneratorConfig(_Strict):
     def thread_opacity(self) -> float:
         """Thread alpha in [0, 1] used by the shared darkness model (docs/03 §3)."""
         return self.line_weight / 255.0
+
+    def pin_radius_px(self, circle_radius_px: float) -> float:
+        """Nail radius in px for a pin circle of `circle_radius_px` (0 when `pin_contact` is center)."""
+        if self.pin_contact == "center":
+            return 0.0
+        return self.board.pin_diameter_mm / self.board.diameter_mm * circle_radius_px
 
     @field_validator("thread", mode="after")
     @classmethod

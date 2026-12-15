@@ -566,3 +566,29 @@ Quyết định:
 - `dark` là tuỳ chọn, mặc định trọng số 0,3 vì tốt hơn 1.
 
 Ảnh so sánh: `outputs/removed/dark/*.png` (target | C | D1 | D2), `outputs/removed/cli_light/`, `outputs/removed/cli_dark/` (output CLI đầy đủ).
+
+## Vân xoáy đồng tâm: dây chạm sườn đinh (`pin_contact: tangent`, 2026-12-15)
+
+Hiện tượng: preview 200 đinh có các vòng tròn đồng tâm phủ nửa trong khung, dày nhất quanh tâm (mũi). Đo trên Edison (PNG tách nền):
+- 9,8% số dây đi trong 0,05 R quanh tâm (chọn đều ngẫu nhiên: 4,1%); 10,7% cặp dây liên tiếp cùng đi qua tâm.
+- **Chỉ số vân** = phần năng lượng tần số cao (D − blur σ8, r < 0,4 R, render 1200 px) nằm trong trung bình theo góc, tức phần đồng tâm. Mốc: 200 đinh 0,059; 300 đinh 0,028 (vân gần như hết, face SSIM 0,579 → 0,613); 400 đinh 0,019.
+- Không giúp: giảm trọng số / độ tối mục tiêu quanh tâm (vân phủ cả vùng mặt, chỉ số tăng), `max_lines` 3000, R = 900. Dây đậm hơn (`line_weight` 60) giảm còn 0,039 nhưng SSIM giảm 0,035.
+- Cùng chuỗi Edison cũ, chỉ vẽ lại với dây chạm sườn đinh ⌀1,5 mm: 0,059 → 0,027. Vân chủ yếu do mô hình tâm đinh, khung thật không có.
+
+So sánh trên 8 ảnh, mặc định (greedy + refine, 200 đinh, 4000 dây). "Cũ báo" = số trong `stats` trước đây (hình học tâm đinh). "Cũ thật" = cùng chuỗi đó đo bằng hình học tiếp xúc. "Mới" = `pin_contact: tangent`, đo bằng hình học tiếp xúc.
+
+| Ảnh | Cũ báo: SSIM / mặt / vân | Cũ thật: SSIM / mặt / vân | Mới: SSIM / mặt / vân |
+|---|---|---|---|
+| Thomas_Edison (tách nền) | 0,535 / 0,579 / 0,059 | 0,524 / 0,528 / 0,027 | 0,525 / 0,530 / 0,027 |
+| Isaac_Newton | 0,488 / 0,535 / 0,076 | 0,470 / 0,501 / 0,037 | 0,471 / 0,505 / 0,036 |
+| Albert_Einstein | 0,399 / 0,475 / 0,070 | 0,386 / 0,445 / 0,031 | 0,386 / 0,441 / 0,032 |
+| Leonhard_Euler (tách nền) | 0,522 / 0,572 / 0,066 | 0,508 / 0,526 / 0,032 | 0,507 / 0,527 / 0,034 |
+| Tesla (tách nền) | 0,492 / 0,591 / 0,063 | 0,483 / 0,544 / 0,032 | 0,482 / 0,545 / 0,032 |
+| Taylor_Swift (tách nền) | 0,477 / 0,557 / 0,076 | 0,468 / 0,510 / 0,039 | 0,467 / 0,510 / 0,039 |
+| astronaut | 0,454 / 0,530 / 0,053 | 0,447 / 0,490 / 0,026 | 0,447 / 0,491 / 0,028 |
+| michael_jackson | 0,380 / 0,460 / 0,077 | 0,364 / 0,423 / 0,038 | 0,367 / 0,430 / 0,039 |
+
+- Vân giảm một nửa ở mọi ảnh (TB 0,067 → 0,033). Các vòng lớn trên mặt biến mất; còn một nút hình sao nhỏ trong ≈ 4% R quanh tâm (03 §3.1).
+- SSIM / face SSIM **báo cáo** giảm (face TB 0,537 → 0,497) vì số cũ đo trên hình học không có thật. So trên cùng hình học thật, bản mới ngang hoặc nhỉnh hơn chuỗi cũ (face +0,002 TB). Greedy biết sườn đinh gần như không thêm gì vì refine + euler xếp lại dây theo mô hình tâm đinh; cái lợi chính là preview và số đo đúng với khung thật.
+- Thời gian: mỗi vòng refine như cũ (đo cùng lúc: tâm đinh 12,6 s, tiếp xúc 14,4 s với 18 / 20 vòng; máy đang tải nặng hơn lần đo 6,3 s trước).
+- Ảnh: `outputs/vortex/*_old_vs_new.png`, `*_old_vs_new_center.png` (preview cũ | mới), `outputs/vortex/ab/*.png` (cùng hình học thật: chuỗi cũ | mới), `outputs/vortex/Thomas_Edison_background_removed_pins.png` (200 / 300 / 400 đinh).

@@ -90,7 +90,8 @@ def test_constraints_min_distance_pairs_history() -> None:
 
 def test_gains_account_for_error_reduction_and_canvas_matches_renderer() -> None:
     target = _noise_target(seed=3)
-    cfg = _cfg(max_lines=150, stop_when_no_gain=False, line_weight=90)
+    # exact gain bookkeeping holds for pin centres (tangent mode moves arrival ends afterwards)
+    cfg = _cfg(max_lines=150, stop_when_no_gain=False, line_weight=90, pin_contact="center")
     res = solve_greedy(target, cfg)
     before = weighted_error(target, np.ones(R * R))
     after = weighted_error(target, res.brightness)
