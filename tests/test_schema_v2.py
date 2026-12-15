@@ -296,3 +296,28 @@ def test_cli_generate_colors_and_render_v2(tmp_path: Path, mc_run: tuple[Path, G
         build_render(path, load_scene_config(scene_file)).canvas.num_lines
         == load_sequence_file(path).stats.num_lines
     )  # task 5.16: v2 files render in colour
+
+
+def test_cli_generate_auto_palette(tmp_path: Path, mc_run: tuple[Path, GeneratorConfig]) -> None:
+    img = mc_run[0].parent.parent / "mc.png"
+    res = CliRunner().invoke(
+        app,
+        [
+            "generate",
+            str(img),
+            "-o",
+            str(tmp_path),
+            "--pins",
+            "48",
+            "--max-lines",
+            "150",
+            "--colors",
+            "auto:3",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    assert "Palette: black" in res.output
+    doc = load_sequence_file(tmp_path / "mc.stringart.json")
+    assert doc.is_multicolor and len(doc.algorithm.params["colors"]) == 3
+    bad = CliRunner().invoke(app, ["generate", str(img), "-o", str(tmp_path), "--colors", "auto:x", "-q"])
+    assert bad.exit_code == 2 and "auto:K" in bad.output

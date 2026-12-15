@@ -18,6 +18,8 @@ from __future__ import annotations
 import itertools
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -26,6 +28,9 @@ from skimage.color import deltaE_ciede2000, rgb2lab
 
 from stringart.generator.darkness import hex_to_linear_rgb, linear_to_srgb
 from stringart.generator.preprocess import Target, filter_target
+
+if TYPE_CHECKING:
+    from stringart.config import GeneratorConfig
 
 THREAD_COLORS: dict[str, str] = {
     "black": "#000000",
@@ -213,6 +218,22 @@ def auto_palette(
     return best
 
 
+def palette_for_image(
+    image: Path,
+    cfg: GeneratorConfig,
+    crop: tuple[int, int, int] | None = None,
+    k: int = DEFAULT_K,
+) -> tuple[Palette, Target]:
+    """Automatic palette of an image file as `generate` would preprocess it (crop, alpha cutout),
+    with the colour target (shared by `generate --colors auto`, the UI and the palette preview)."""
+    from stringart.generator.darkness import check_light_background
+    from stringart.generator.preprocess import load_alpha, preprocess
+
+    check_light_background(cfg.thread.background)
+    target = preprocess(Path(image), cfg, crop, load_alpha(Path(image)), with_color=True)
+    return auto_palette(target, cfg.thread.background, k=k), target
+
+
 def dither_preview(target: Target, palette: Palette, background: str, size: int | None = None) -> np.ndarray:
     """uint8 RGB (S, S, 3): the target dithered into {board, palette threads}, as seen on the board."""
     size = target.resolution if size is None else size
@@ -250,6 +271,7 @@ __all__ = [
     "dither_fs",
     "dither_preview",
     "manual_palette",
+    "palette_for_image",
     "swatches",
     "target_preview_rgb",
 ]

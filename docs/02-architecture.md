@@ -28,8 +28,8 @@ stringart-studio/
 ├─ configs/
 │  ├─ generator/
 │  │  ├─ default.yaml
-│  │  ├─ portrait_200.yaml
-│  │  └─ portrait_300.yaml
+│  │  ├─ portrait_200.yaml … portrait_400.yaml
+│  │  └─ color_400.yaml      ← preset nhiều màu (task 5.17)
 │  └─ scene/
 │     ├─ topdown_wood_vertical.yaml     ← giống video mẫu (9:16)
 │     ├─ topdown_wood_landscape.yaml, horizontal_wood.yaml, minimal_bg.yaml, <preset lưu từ UI>.yaml

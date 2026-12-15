@@ -48,7 +48,8 @@ def generate(
     colors: str | None = typer.Option(
         None,
         "--colors",
-        help="Multicolor: comma-separated thread names or #rrggbb (thread.colors; see the palette command)",
+        help="Multicolor: 'auto' / 'auto:K' (automatic palette of K threads, default 4) or comma-separated "
+        "thread names / #rrggbb (thread.colors; see the palette command)",
     ),
     name: str | None = typer.Option(None, "--name", help="Output base name (default: image stem)"),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="No progress bar"),
@@ -76,7 +77,7 @@ def generate(
         "preprocess.alpha_background": cutout_bg,
     }
     try:
-        if colors is not None:
+        if colors is not None and not colors.strip().lower().startswith("auto"):
             from stringart.generator.palette import manual_palette
 
             overrides["thread.colors"] = list(manual_palette(colors.split(",")).colors)
@@ -90,6 +91,18 @@ def generate(
                     "Note: --pins " + str(pins) + ": " + ", ".join(f"{k}={v}" for k, v in auto.items())
                 )
         cfg = load_generator_config(config, overrides)
+        if colors is not None and colors.strip().lower().startswith("auto"):
+            from stringart.generator.palette import palette_for_image
+
+            head, _, k = colors.strip().partition(":")
+            if head.lower() != "auto" or (k and not k.isdigit()):
+                raise ValueError(f"--colors {colors!r}: expected 'auto' or 'auto:K'")
+            pal, _ = palette_for_image(image, cfg, crop_box, int(k or 4))
+            cfg = cfg.model_copy(
+                update={"thread": cfg.thread.model_copy(update={"colors": list(pal.colors)})}
+            )
+            if not quiet:
+                typer.echo("Palette: " + ", ".join(pal.names))
     except (ConfigError, ValueError) as err:
         typer.echo(f"Error: {err}", err=True)
         raise typer.Exit(2) from err

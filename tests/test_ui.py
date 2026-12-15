@@ -374,3 +374,89 @@ def test_generator_config_cutout_background() -> None:
         assert logic.generator_config(preset, cutout_background=choice).preprocess.alpha_background == "dark"
     with pytest.raises(ValueError, match="cutout background"):
         logic.cutout_background_key("grey")
+
+
+# ---------------------------------------------------------------- multicolor (task 5.17)
+
+
+@pytest.fixture()
+def color_png(tmp_path: Path) -> Path:
+    """Disc subject: red top, skin middle, dark bottom; transparent background."""
+    size = 128
+    yy, xx = np.mgrid[:size, :size]
+    rgba = np.zeros((size, size, 4), dtype=np.uint8)
+    rgba[..., :3] = (232, 180, 143)
+    rgba[yy < size // 3, :3] = (200, 16, 46)
+    rgba[yy > 2 * size // 3, :3] = (30, 30, 30)
+    rgba[..., 3] = np.where((xx - size / 2) ** 2 + (yy - size / 2) ** 2 < (0.45 * size) ** 2, 255, 0)
+    p = tmp_path / "colour.png"
+    Image.fromarray(rgba).save(p)
+    return p
+
+
+def test_color_modes_and_presets() -> None:
+    assert logic.color_mode_key(None) == "mono"
+    assert logic.color_mode_key(logic.COLOR_MODES["auto"]) == "auto" == logic.color_mode_key("auto")
+    with pytest.raises(ValueError):
+        logic.color_mode_key("rainbow")
+    assert "color_400" in logic.generator_presets()
+    assert (
+        logic.preset_color_mode("color_400") == "auto" and logic.preset_color_mode("portrait_200") == "mono"
+    )
+    names = [n for _, n in logic.thread_color_choices()]
+    assert "black" in names and "skin" in names and "white" not in names
+    cfg = logic.generator_config("color_400")
+    assert cfg.thread.colors == [] and cfg.max_lines == 8000 and cfg.multicolor.parts == 2
+    cfg = logic.generator_config("portrait_200", colors=["#000000", "#C8102E"])
+    assert cfg.thread.colors == ["#000000", "#c8102e"]
+
+
+def test_pick_palette_auto_and_manual(color_png: Path) -> None:
+    cfg = _small_cfg(thread={"background": "#ffffff"})
+    pal, target = logic.pick_palette(color_png, cfg, None, "auto", k=3)
+    assert len(pal) == 3 and pal.colors[0] == "#000000" and target.color is not None
+    sheet = logic.palette_sheet(target, pal, "#ffffff", side=100)
+    assert sheet.shape == (140, 200, 3)
+    assert "Palette 3 màu" in logic.palette_text(pal) and "ΔE00" in logic.palette_text(pal)
+    man, _ = logic.pick_palette(color_png, cfg, None, logic.COLOR_MODES["manual"], names=["red", "skin"])
+    assert man.names == ("black", "red", "skin")  # black is always there
+    with pytest.raises(ValueError, match="ít nhất"):
+        logic.pick_palette(color_png, cfg, None, "manual", names=[])
+    with pytest.raises(ValueError, match="multicolor"):
+        logic.pick_palette(color_png, cfg, None, "mono")
+    with pytest.raises(ValueError, match="light"):
+        logic.pick_palette(color_png, _small_cfg(thread={"background": "#202020"}), None, "auto")
+
+
+def test_run_generate_multicolor_and_estimate(color_png: Path, tmp_path: Path) -> None:
+    colors = ["#000000", "#c8102e", "#e8b48f"]
+    cfg = _small_cfg(
+        thread={"background": "#ffffff", "colors": colors}, multicolor={"parts": 2, "min_part_lines": 20}
+    )
+    ups = list(logic.run_generate(color_png, cfg, tmp_path / "out", None))
+    prog = [u.progress for u in ups]
+    assert prog == sorted(prog) and prog[-1] == 1.0
+    assert any("Đang tính 3 màu" in u.message for u in ups[1:-1])
+    last = ups[-1]
+    assert "ΔE00" in last.message and "phần màu" in last.message and last.preview.ndim == 3
+    doc = last.output.document
+    assert doc.is_multicolor and logic.document_parts(doc) == [p.end - p.start for p in doc.parts()]
+    scene = logic.scene_config("topdown_wood_vertical", "duration", duration_s=60)
+    parts = logic.document_parts(doc)
+    assert logic.estimate_duration(scene, doc.stats.num_lines, parts) == pytest.approx(60, abs=0.1)
+    scene = logic.scene_config("topdown_wood_vertical", "seconds_per_line", seconds_per_line=0.05)
+    mono = logic.estimate_duration(scene, doc.stats.num_lines)
+    color = logic.estimate_duration(scene, doc.stats.num_lines, parts)
+    assert color == pytest.approx(mono + (len(parts) - 1) * scene.timing.color_change_s, abs=0.15)
+
+
+@pytest.mark.slow
+def test_ui_color_render_preview(color_png: Path, tmp_path: Path) -> None:
+    colors = ["#000000", "#c8102e", "#e8b48f"]
+    cfg = _small_cfg(thread={"background": "#ffffff", "colors": colors}, multicolor={"parts": 1})
+    out = list(logic.run_generate(color_png, cfg, tmp_path, None))[-1].output
+    scene = logic.scene_config("topdown_wood_vertical", "duration", duration_s=20, preview=True)
+    res = logic.run_render(out.paths.json, scene, tmp_path / "v.mp4")
+    n_changes = len(out.document.parts()) - 1  # colours without lines are left out of the file
+    assert n_changes >= 1 and res.video.is_file()
+    assert len([h for h in res.timeline.holds if h.kind == "change"]) == n_changes

@@ -11,7 +11,7 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 | 2. Simulator Level 1 | Xong, mốc M2 | Cảnh, lớp chỉ, timeline, camera, hậu kỳ, encoder |
 | 3. Tay người thợ | Xong, mốc M3 | Sprite Blender + MPFB2, cử chỉ đi chỉ, **timelapse** (3.10), nhịp mỏi tay, intro/outro, overlay, 3 preset |
 | 4. UI và hoàn thiện | **Tạm dừng sau 4.1** | 4.1 Gradio app xong; 4.2–4.5 chưa làm |
-| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; **5A xong** (5.1–5.5: ma trận miền log, FISTA, `refine.py`, `euler.py`, tích hợp `algorithm: linear`; mặc định mới greedy + refine, 09 §A.4); 5B: **5.7–5.10 xong** (pass relight + `hands.json` v2, relight lúc chạy theo hướng sáng cảnh, bộ v3 hai lớp: cánh tay theo mức với tới IK + chuỗi khung quấn / giật, cảnh nghiêng 3/4 + bộ sprite `tilt35` theo 12 góc phương vị, chế độ cinematic thử nghiệm: tay Blender từng frame cho intro, 09 §B.4–B.8); **5B xong**; 5C: **5.12–5.14 xong** (mô hình lọc màu nhiều kênh trong `darkness.py`, 03 §3.2; `palette.py` + CLI `palette`, 03 §3.3; `multicolor.py` greedy (dây, màu) + ΔE00 / SSIM L*, 03 §3.4); **5.15 xong** (schema v2 `threads` + `order`, TXT theo phần màu, `generate --colors`, 02 §4.1, 03 §3.5); **5.16 xong** (`ColorThreadCanvas`, quãng đổi chỉ `timing.color_change_s`, tay theo từng phần `PartHands`, 04 §3.3), tiếp theo 5.17 (UI + preset màu) |
+| 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; **5A xong** (5.1–5.5: ma trận miền log, FISTA, `refine.py`, `euler.py`, tích hợp `algorithm: linear`; mặc định mới greedy + refine, 09 §A.4); 5B: **5.7–5.10 xong** (pass relight + `hands.json` v2, relight lúc chạy theo hướng sáng cảnh, bộ v3 hai lớp: cánh tay theo mức với tới IK + chuỗi khung quấn / giật, cảnh nghiêng 3/4 + bộ sprite `tilt35` theo 12 góc phương vị, chế độ cinematic thử nghiệm: tay Blender từng frame cho intro, 09 §B.4–B.8); **5B xong**; 5C: **5.12–5.14 xong** (mô hình lọc màu nhiều kênh trong `darkness.py`, 03 §3.2; `palette.py` + CLI `palette`, 03 §3.3; `multicolor.py` greedy (dây, màu) + ΔE00 / SSIM L*, 03 §3.4); **5.15 xong** (schema v2 `threads` + `order`, TXT theo phần màu, `generate --colors`, 02 §4.1, 03 §3.5); **5.16 xong** (`ColorThreadCanvas`, quãng đổi chỉ `timing.color_change_s`, tay theo từng phần `PartHands`, 04 §3.3); **5.17 xong** (khối "Chỉ màu" trong UI, preset `color_400`, `generate --colors auto`); **5C xong**. Tiếp theo: giai đoạn 4 còn lại (4.2–4.5) hoặc backlog giai đoạn 5 |
 
 - Test: `python -m pytest -q -m "not slow"` → 398 test nhanh; `python -m pytest -q -m ""` → 417 (thêm 19 test `slow` chạm ffmpeg / render). Ruff sạch (2026-12-15, sau 5.11).
 - Số liệu đo: `docs/benchmarks.md` (theo từng task).
@@ -41,7 +41,7 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 | `render/camera.py`, `compositor.py`, `encoder.py` | Camera intro/outro + rung, hậu kỳ, overlay, pipe ffmpeg | `test_camera_post`, `test_overlay`, `test_encoder` |
 | `render/__init__.py` | `render_video` (pipeline frame, 04 §9), `scale_scene` / `preview_scene` | `test_render`, `test_presets` |
 | `cli.py` | `generate`, `render`, `ui` | `test_cli`, `test_pin_count` |
-| `ui/logic.py` | **Mọi logic UI, không import Gradio**: preset, config từ widget, crop, job generate (thread + snapshot), ghép cảnh (bố cục, nền, tay, Draw Speed), lưu preset | `test_ui` |
+| `ui/logic.py` | **Mọi logic UI, không import Gradio**: preset, config từ widget, crop, job generate (thread + snapshot; nhiều màu: tiến độ theo số dây), chế độ chỉ màu + palette (`pick_palette`, `palette_sheet`), ghép cảnh (bố cục, nền, tay, Draw Speed), lưu preset | `test_ui` |
 | `ui/app.py` | Chỉ dựng widget Gradio và nối sự kiện | `test_ui::test_app_builds` |
 | `ui/crop_editor.py` | Khung crop thủ công (canvas JS trong `gr.HTML`) | `test_ui::test_crop_editor_values` |
 | `render/view.py`, `render/hand_tilt.py` | Cảnh nghiêng 3/4 (task 5.10): `TiltView` (camera pinhole, canvas mặt phẳng, homography mặt bàn → màn hình, `project3`); `TiltHandSet` / `TiltDrawer` (bộ sprite theo góc phương vị, chọn góc có trễ, vẽ qua homography + hiệu chỉnh điểm neo cao) | `test_view.py`, `test_hand_tilt.py` |
@@ -67,6 +67,7 @@ python -m stringart generate tests\data\Tesla.jpeg -c configs\generator\portrait
 python -m stringart render outputs\tesla\Tesla.stringart.json --preset topdown_wood_vertical --preview
 python -m stringart palette tests\data\Taylor_Swift_background_removed.png -k 4 -o outputs\palette   # --colors black,red,#1f4fbf: thủ công
 python -m stringart generate tests\data\Taylor_Swift_2__background_removed.png --pins 400 --colors black,dark_brown,red,skin -o outputs\mc   # nhiều màu -> schema v2
+python -m stringart generate tests\data\Taylor_Swift_2__background_removed.png -c configs\generator\color_400.yaml --colors auto -o outputs\mc   # preset màu + palette tự động (auto:K)
 python -m stringart ui                        # http://127.0.0.1:7860 (--port, --no-browser, --share)
 ```
 
@@ -77,6 +78,7 @@ Ba lớp, từ nhanh tới chậm:
 2. **API thật qua `gradio_client`** (đã có trong venv): chạy `python -m stringart ui --port 7861 --no-browser`, rồi `Client("http://127.0.0.1:7861/")`, `client.view_api(return_format="dict")` để xem tên endpoint (tên hàm callback, ví dụ `/on_generate`, `/on_render_preview`). Lưu ý:
    - Input `gr.State` **không** xuất hiện trong API, nhưng được giữ theo phiên của client. Ví dụ gọi `/on_generate` trước thì `/on_render_preview` thấy `seq_state`.
    - In tiếng Việt ra console Windows cần `PYTHONIOENCODING=utf-8`.
+   - Quy trình màu (task 5.17): `/on_palette` (ảnh, crop, 10 tham số generator, chế độ màu, số màu, màu tự chọn) trả ảnh palette + mô tả và lưu palette vào state; `/on_generate` cùng tham số dùng lại palette đó; `/on_scene` trả `gr.update` (lấy `value`) để điền bố cục / nền cho `/on_render_preview`. Đã chạy trọn trên Taylor_Swift_2 đã tách nền (`color_400`): palette 3,5 s, sinh 34 s, render preview 60 s video trong 16 s.
 3. **Trình duyệt thật (Chrome headless + DevTools Protocol)**, cho các tương tác JS như con lăn và kéo ở crop editor:
    - Mở Chrome với `--headless=new --remote-debugging-port=9333`, lấy `webSocketDebuggerUrl` từ `http://127.0.0.1:9333/json`.
    - Dùng `Input.dispatchMouseEvent` (`mouseWheel`, `mousePressed` / `mouseMoved` / `mouseReleased`), `DOM.setFileInputFiles` để upload, `Page.captureScreenshot` để chụp. Toạ độ chuột là toạ độ viewport; vùng `clip` khi chụp là toạ độ trang (cộng `scrollY`).

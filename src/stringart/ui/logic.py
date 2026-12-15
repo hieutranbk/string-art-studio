@@ -79,12 +79,14 @@ def generator_config(
     diameter_mm: float | None = None,
     algorithm: str | None = None,
     cutout_background: str | None = None,
+    colors: list[str] | None = None,
 ) -> GeneratorConfig:
     """Generator preset + slider values (None keeps the preset value). `gamma` is the contrast slider
     (> 1 darker mid-tones), `clahe` the local contrast switch (docs/03 §2). With a `num_pins` other than
     the preset's, max_lines / line_weight / min_distance left at None follow
     `recommended_generator_params`. `algorithm` is an `ALGORITHMS` label or key (None keeps the
-    preset's); `cutout_background` a `CUTOUT_BACKGROUNDS` label or key (background-removed PNGs)."""
+    preset's); `cutout_background` a `CUTOUT_BACKGROUNDS` label or key (background-removed PNGs).
+    `colors`: multicolor palette ('#rrggbb', task 5.17); [] forces monochrome, None keeps the preset's."""
     if num_pins is not None:
         base = load_generator_config(GENERATOR_DIR / f"{preset}.yaml")
         if int(num_pins) != base.num_pins:
@@ -102,9 +104,93 @@ def generator_config(
         "preprocess.clahe": clahe,
         "preprocess.auto_crop": auto_crop,
         "preprocess.alpha_background": cutout_background_key(cutout_background),
+        "thread.colors": None if colors is None else list(colors),
         **algorithm_overrides(algorithm),
     }
     return load_generator_config(GENERATOR_DIR / f"{preset}.yaml", overrides)
+
+
+COLOR_MODES = {
+    "mono": "Một màu",
+    "auto": "Nhiều màu: palette tự động",
+    "manual": "Nhiều màu: tự chọn màu chỉ",
+}
+"""Thread colour mode of step 2 (task 5.17): key -> UI label."""
+COLOR_PRESET_PREFIX = "color_"
+"""Generator presets named color_* are tuned for multicolor: picking one switches to `auto`."""
+
+
+def color_mode_key(choice: str | None) -> str:
+    """UI choice (key or label of COLOR_MODES) -> key; None -> mono."""
+    if choice is None:
+        return "mono"
+    for key, label in COLOR_MODES.items():
+        if choice in (key, label):
+            return key
+    raise ValueError(f"unknown colour mode {choice!r}")
+
+
+def preset_color_mode(preset: str) -> str:
+    """Colour mode a generator preset suggests (color_* presets -> auto)."""
+    return "auto" if preset.startswith(COLOR_PRESET_PREFIX) else "mono"
+
+
+def thread_color_choices() -> list[tuple[str, str]]:
+    """(label, name) of the named thread colours, for the manual palette picker."""
+    from stringart.generator.palette import THREAD_COLORS
+
+    return [(f"{name.replace('_', ' ')} ({hex_})", name) for name, hex_ in THREAD_COLORS.items()]
+
+
+def pick_palette(
+    image: Path,
+    cfg: GeneratorConfig,
+    crop: tuple[int, int, int] | None,
+    mode: str,
+    k: int = 4,
+    names: list[str] | None = None,
+):  # -> tuple[Palette, Target]
+    """Palette for the colour mode: auto (`palette.auto_palette`, k threads incl. black, on the subject)
+    or manual (`names` from `thread_color_choices`, black added first when missing). Returns
+    (palette, colour target) - the target is reused by `palette_sheet`."""
+    from stringart.generator.palette import manual_palette, palette_for_image
+
+    key = color_mode_key(mode)
+    if key == "mono":
+        raise ValueError("palette needs a multicolor mode")
+    pal, target = palette_for_image(Path(image), cfg, crop, int(k))
+    if key == "auto":
+        return pal, target
+    chosen = [n for n in (names or []) if n]
+    if not chosen:
+        raise ValueError("chọn ít nhất một màu chỉ")
+    if "black" not in chosen:
+        chosen = ["black", *chosen]
+    return manual_palette(chosen), target
+
+
+def palette_sheet(target, palette, background: str, side: int = 360) -> np.ndarray:  # noqa: ANN001
+    """Colour target | dithering into the palette, over the palette swatches -> uint8 RGB."""
+    import cv2
+
+    from stringart.generator.palette import dither_preview, swatches, target_preview_rgb
+
+    def fit(img: np.ndarray) -> np.ndarray:
+        return cv2.resize(img, (side, side), interpolation=cv2.INTER_AREA)
+
+    row = np.hstack(
+        [fit(target_preview_rgb(target, background)), fit(dither_preview(target, palette, background))]
+    )
+    return np.vstack([row, swatches(palette, row.shape[1], 40)])
+
+
+def palette_text(palette) -> str:  # noqa: ANN001
+    """One Markdown line naming the palette threads (and the dithering error of an auto palette)."""
+    names = ", ".join(
+        f"{n.replace('_', ' ')} `{c}`" for n, c in zip(palette.names, palette.colors, strict=True)
+    )
+    err = "" if palette.error is None else f" · lỗi dithering ΔE00 {palette.error:.1f}"
+    return f"Palette {len(palette)} màu: {names}{err}"
 
 
 CUTOUT_BACKGROUNDS = {"light": "Sáng (mặc định)", "dark": "Tối"}
@@ -590,11 +676,20 @@ def save_scene_preset(name: str, cfg: SceneConfig, directory: Path = SCENE_DIR) 
     return path
 
 
-def estimate_duration(scene: SceneConfig, num_lines: int) -> float:
-    """Video length (s) of `num_lines` lines under the scene timing."""
+def estimate_duration(scene: SceneConfig, num_lines: int, parts: list[int] | None = None) -> float:
+    """Video length (s) of `num_lines` lines under the scene timing; `parts` (lines of each colour
+    part in stringing order, multicolor) adds the thread-change pauses."""
     from stringart.render.timeline import build_timeline
 
-    return build_timeline(num_lines, scene.timing, scene.output.fps).duration_s
+    changes = [] if not parts else [int(x) for x in np.cumsum(parts)[:-1]]
+    return build_timeline(num_lines, scene.timing, scene.output.fps, changes).duration_s
+
+
+def document_parts(doc) -> list[int] | None:  # noqa: ANN001
+    """Lines of each colour part of a schema v2 document (None for v1)."""
+    if not doc.is_multicolor:
+        return None
+    return [p.end - p.start for p in doc.parts()]
 
 
 # ---------------------------------------------------------------------------------------------- crop
@@ -729,6 +824,10 @@ def run_generate(
             cfg.thread.color, cfg.thread.background, preview_size, contact_radius(cfg),
         )  # fmt: skip
 
+    if cfg.thread.colors:
+        yield from _run_generate_color(image, cfg, out_dir, crop, events, result, work)
+        return
+
     t0 = time.perf_counter()
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
@@ -772,6 +871,53 @@ def run_generate(
     msg = (
         f"Xong: {s.num_lines:,} dây trong {s.elapsed_s:.1f} s · SSIM {s.ssim:.3f} · "
         f"chỉ dài {s.thread_length_m:,.0f} m"
+    ).replace(",", ".")
+    preview = np.asarray(_read_png(out.paths.preview))  # type: ignore[attr-defined]
+    yield GenerateUpdate(preview, 1.0, msg, out)
+
+
+def _run_generate_color(
+    image: Path,
+    cfg: GeneratorConfig,
+    out_dir: Path,
+    crop: tuple[int, int, int] | None,
+    events: queue.Queue,
+    result: dict[str, object],
+    work: Callable[[], None],
+) -> Iterator[GenerateUpdate]:
+    """Multicolor job: line-count progress (no partial preview), then the colour preview and dE00."""
+    t0 = time.perf_counter()
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    k = len(cfg.thread.colors)
+    yield GenerateUpdate(None, 0.0, f"Đang tiền xử lý ảnh màu ({k} màu chỉ)…")
+    while True:
+        ev = events.get()
+        if ev[0] == "done":
+            break
+        if ev[0] != "progress":
+            continue
+        while not events.empty():  # keep only the newest progress
+            nxt = events.get()
+            if nxt[0] == "done":
+                events.put(nxt)
+                break
+            if nxt[0] == "progress":
+                ev = nxt
+        done, total = ev[1], max(ev[2], 1)
+        msg = f"Đang tính {k} màu: {done:,} / {total:,} dây ({time.perf_counter() - t0:.0f} s)"
+        yield GenerateUpdate(None, min(done / total, 1.0), msg.replace(",", "."))
+    worker.join()
+    if "error" in result:
+        raise result["error"]  # type: ignore[misc]
+    out = result["out"]
+    doc = out.document  # type: ignore[attr-defined]
+    s, extra = doc.stats, doc.stats.model_extra or {}
+    per = " / ".join(f"{t.name or t.color} {len(t.sequence) - 1:,}" for t in doc.threads or [])
+    msg = (
+        f"Xong: {s.num_lines:,} dây ({per}) trong {s.elapsed_s:.1f} s · "
+        f"ΔE00 {extra.get('delta_e', 0):.1f} · SSIM L* {extra.get('ssim_l', 0):.3f} · "
+        f"{len(doc.parts())} phần màu · chỉ dài {s.thread_length_m:,.0f} m"
     ).replace(",", ".")
     preview = np.asarray(_read_png(out.paths.preview))  # type: ignore[attr-defined]
     yield GenerateUpdate(preview, 1.0, msg, out)

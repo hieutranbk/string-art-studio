@@ -671,3 +671,32 @@ File v2 Taylor_Swift_2 đã tách nền (400 đinh, 6500 dây, 4 màu), cảnh `
 - Frame cuối so với preview màu (test tổng hợp, 3 chỉ): MSE 1e-5 trên canvas, < 1e-3 sau H.264 (`test_color_render.py`).
 - 16 phần chỉ hợp với video dài: mỗi lần đổi chỉ cần khoảng 3,5 s để tay buộc, rời khung và thắt nút mới; video 24 s nên dùng ít phần hơn (preset ở 5.17).
 
+## Task 5.17: preset màu và benchmark tổng (2026-12-15)
+
+Chọn preset `color_400` (400 đinh, palette tự động k = 4, PNG đã tách nền):
+
+| Ảnh | Dây × line_weight | ΔE00 | SSIM L* | Face SSIM L* | Solver |
+|---|---|---|---|---|---|
+| Taylor_Swift_2 | 6500 × 32 | 13,51 | 0,617 | 0,610 | 25,9 s |
+| | **8000 × 26** | 13,51 | 0,638 | 0,623 | 30,7 s |
+| | 10000 × 20 | 13,79 | 0,666 | 0,633 | 38,2 s |
+| Thomas_Edison | 6500 × 32 | 12,38 | 0,654 | 0,614 | 23,3 s |
+| | **8000 × 26** | 12,53 | 0,674 | 0,630 | 32,0 s |
+| | 10000 × 20 | 12,88 | 0,703 | 0,644 | 38,0 s |
+| Leonhard_Euler | 6500 × 32 | 12,86 | 0,638 | 0,683 | 23,3 s |
+| | **8000 × 26** | 12,85 | 0,652 | 0,696 | 28,4 s |
+| | 10000 × 20 | 13,27 | 0,675 | 0,704 | 34,4 s |
+
+Cả ba mức đều chạy hết `max_lines`. Chọn 8000 × 26: rõ hơn mà màu không lệch thêm, chỉ khoảng 3,3 km.
+
+Trọn quy trình CLI (`generate -c color_400.yaml --colors auto`, rồi `render --preset topdown_wood_vertical --duration 60`, 1080×1920, 30 fps, có tay):
+
+| Ảnh | Palette | Dây theo màu | Phần màu | ΔE00 | SSIM L* | Sinh | Render 60 s |
+|---|---|---|---|---|---|---|---|
+| Taylor_Swift_2 | black / dark_brown / red / skin | 3863 / 795 / 1803 / 1539 | 7 | 13,51 | 0,638 | 25,2 s | 57,4 s (31 fps) |
+| Thomas_Edison | black / orange / charcoal / yellow | 5257 / 893 / 1290 / 560 | 7 | 12,53 | 0,674 | 24,1 s | 54,5 s (33 fps) |
+| Leonhard_Euler | black / dark_brown / navy / skin | 3950 / 1148 / 2081 / 821 | 8 | 12,85 | 0,652 | 24,2 s | 54,6 s (33 fps) |
+
+- 7 lần đổi chỉ × 3,5 s vừa video 60 s (tối đa 40% thời gian vẽ); 8 phần thì mỗi lần co còn 3,14 s.
+- UI thật (`gradio_client`, Taylor_Swift_2, `color_400`): xem trước palette 3,5 s, sinh 34 s, render preview 60 s video trong 16 s.
+

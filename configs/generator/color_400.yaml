@@ -1,0 +1,42 @@
+# Multicolor preset for 400 pins (roadmap task 5.17): thinner, more numerous lines than portrait_400.
+# Sweep on 3 background-removed portraits, auto palette k = 4 (docs/benchmarks.md, task 5.17):
+# 8000 lines x weight 26 vs 6500 x 32 -> SSIM L* +0.014-0.021, face SSIM L* +0.012-0.016, same dE00.
+# The UI switches to multicolor (auto palette) when a color_* preset is picked.
+num_pins: 400
+max_lines: 8000
+line_weight: 26
+min_distance: 30
+resolution: 600
+recent_pins_window: 20
+random_sample: 0
+stop_when_no_gain: true
+patience: 50
+score_mode: sum
+two_phase_split: 0.8
+algorithm: greedy
+start_pin: 0
+board:
+  diameter_mm: 500.0
+  pin_diameter_mm: 1.5
+  pin_numbering:
+    start_angle_deg: 270.0
+    direction: ccw
+    first_index: 1
+thread:
+  color: '#1d2433'
+  width_mm: 0.15
+  background: '#f7f5ef'
+  colors: []            # filled by the UI palette / generate --colors
+preprocess:
+  gamma: 1.0
+  clahe: true
+  invert: false
+  remove_background: false
+  face_importance: true
+  importance_strength: 6.0
+  auto_crop: face
+  face_crop_scale: 2.6
+multicolor:
+  parts: 2               # 2 parts per colour: ~7 thread changes for 4 colours (fits a 60 s video)
+  min_part_lines: 400
+seed: 42

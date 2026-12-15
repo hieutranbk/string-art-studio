@@ -19,6 +19,7 @@ SPEED_CHOICES = [
 ]
 SEGMENT_HEADERS = ["% số dây (trống = phần còn lại)", "Giây mỗi dây"]
 DEFAULT_GENERATOR = "portrait_200"
+DEFAULT_MANUAL_COLORS = ["black", "dark_brown", "red", "skin"]
 DEFAULT_SCENE = "topdown_wood_vertical"
 
 
@@ -38,6 +39,7 @@ def build_app():  # -> gr.Blocks
     def on_preset(preset: str):
         cfg = logic.generator_config(preset)
         return (
+            gr.update(value=logic.COLOR_MODES[logic.preset_color_mode(preset)]),
             gr.update(value=cfg.num_pins),
             gr.update(value=cfg.board.diameter_mm),
             logic.pin_info(cfg.num_pins, cfg.board.diameter_mm, cfg.board.pin_diameter_mm),
@@ -85,6 +87,58 @@ def build_app():  # -> gr.Blocks
         mode = "center" if mode == "manual" else mode
         return logic.resolve_crop(rgb, mode, face_scale=face_scale, alpha=alpha)
 
+    def gen_config(
+        preset, pins, diameter, max_lines, weight, min_dist, gamma, clahe, algo, cutout_bg, colors
+    ):
+        try:
+            return logic.generator_config(
+                preset, max_lines, weight, min_dist, gamma, clahe, num_pins=pins, diameter_mm=diameter,
+                algorithm=algo, cutout_background=cutout_bg, colors=colors,
+            )  # fmt: skip
+        except Exception as err:
+            raise gr.Error(f"Cấu hình không hợp lệ: {err}") from err
+
+    def palette_key(image, mode, frac, cmode, n_colors, picks) -> list:
+        return [
+            str(image),
+            mode,
+            list(frac or []),
+            logic.color_mode_key(cmode),
+            int(n_colors),
+            sorted(picks or []),
+        ]
+
+    def compute_palette(image, mode, frac, gen_vals, cmode, n_colors, picks):
+        """(palette, target, crop) for the current widgets."""
+        cfg = gen_config(*gen_vals, [])
+        rgb = logic.load_rgb(Path(image))
+        crop = resolve(rgb, mode, frac, cfg.preprocess.face_crop_scale, logic.load_alpha(Path(image)))
+        try:
+            pal, target = logic.pick_palette(Path(image), cfg, crop, cmode, int(n_colors), picks)
+        except ValueError as err:
+            raise gr.Error(f"Không chọn được palette: {err}") from err
+        return pal, target, cfg
+
+    def on_palette(image, mode, frac, *vals):
+        if not image:
+            raise gr.Error("Hãy tải ảnh lên trước.")
+        gen_vals, (cmode, n_colors, picks) = vals[:10], vals[10:13]
+        if logic.color_mode_key(cmode) == "mono":
+            return gr.update(visible=False), "", None
+        pal, target, cfg = compute_palette(image, mode, frac, gen_vals, cmode, n_colors, picks)
+        sheet = logic.palette_sheet(target, pal, cfg.thread.background)
+        state = {"key": palette_key(image, mode, frac, cmode, n_colors, picks), "colors": list(pal.colors)}
+        return gr.update(value=sheet, visible=True), logic.palette_text(pal), state
+
+    def on_color_mode(cmode):
+        key = logic.color_mode_key(cmode)
+        return (
+            gr.update(visible=key == "auto"),
+            gr.update(visible=key == "manual"),
+            gr.update(visible=key != "mono"),
+            gr.update(visible=False),
+        )
+
     def on_generate(
         image,
         mode,
@@ -99,17 +153,24 @@ def build_app():  # -> gr.Blocks
         clahe,
         algo,
         cutout_bg,
+        cmode,
+        n_colors,
+        picks,
+        pal_state,
         progress=gr.Progress(),
     ):
         if not image:
             raise gr.Error("Hãy tải ảnh lên trước.")
-        try:
-            cfg = logic.generator_config(
-                preset, max_lines, weight, min_dist, gamma, clahe, num_pins=pins, diameter_mm=diameter,
-                algorithm=algo, cutout_background=cutout_bg,
-            )  # fmt: skip
-        except Exception as err:
-            raise gr.Error(f"Cấu hình không hợp lệ: {err}") from err
+        gen_vals = (preset, pins, diameter, max_lines, weight, min_dist, gamma, clahe, algo, cutout_bg)
+        colors: list[str] = []
+        if logic.color_mode_key(cmode) != "mono":
+            key = palette_key(image, mode, frac, cmode, n_colors, picks)
+            if pal_state and pal_state.get("key") == key:  # palette already previewed for these widgets
+                colors = list(pal_state["colors"])
+            else:
+                progress(0.0, desc="Đang chọn palette")
+                colors = list(compute_palette(image, mode, frac, gen_vals, cmode, n_colors, picks)[0].colors)
+        cfg = gen_config(*gen_vals, colors)
         rgb = logic.load_rgb(Path(image))
         crop = resolve(rgb, mode, frac, cfg.preprocess.face_crop_scale, logic.load_alpha(Path(image)))
         out_dir = logic.session_dir(Path(image))
@@ -238,8 +299,9 @@ def build_app():  # -> gr.Blocks
             return f"Cấu hình không hợp lệ: {err}"
         if not seq_json:
             return "Chưa có thứ tự nối đinh: bấm **Sinh thứ tự** trước để ước tính độ dài video."
-        n = load_sequence_file(Path(seq_json)).stats.num_lines
-        secs = logic.estimate_duration(cfg, n)
+        doc = load_sequence_file(Path(seq_json))
+        n = doc.stats.num_lines
+        secs = logic.estimate_duration(cfg, n, logic.document_parts(doc))
         m, s = divmod(round(secs), 60)
         return f"{n:,} dây → video dài khoảng **{m} phút {s} giây** ({secs:.0f} s).".replace(",", ".")
 
@@ -355,8 +417,31 @@ def build_app():  # -> gr.Blocks
                     list(logic.ALGORITHMS.values()),
                     value=logic.algorithm_choice(gen0),
                     label="Thuật toán",
-                    info="v2: giải bình phương tối thiểu + tinh chỉnh + nối thành một sợi (docs/09 §A)",
+                    info="v2: giải bình phương tối thiểu + tinh chỉnh + nối thành một sợi (docs/09 §A). "
+                    "Nhiều màu luôn dùng greedy màu",
                 )
+                mode0 = logic.preset_color_mode(_pick(gen_presets, DEFAULT_GENERATOR) or "")
+                with gr.Accordion("Chỉ màu", open=True):
+                    color_mode = gr.Radio(
+                        list(logic.COLOR_MODES.values()), value=logic.COLOR_MODES[mode0], label="Màu chỉ",
+                        info="Nhiều màu cần mặt khung sáng; ảnh PNG đã tách nền cho màu tốt nhất. "
+                        "Preset color_* đã chỉnh cho ảnh màu", elem_id="color-mode",
+                    )  # fmt: skip
+                    n_colors = gr.Slider(
+                        2, 6, 4, step=1, label="Số màu chỉ (gồm đen)", visible=mode0 == "auto",
+                        elem_id="n-colors",
+                    )  # fmt: skip
+                    color_pick = gr.CheckboxGroup(
+                        logic.thread_color_choices(), value=DEFAULT_MANUAL_COLORS,
+                        label="Màu chỉ (đen luôn có)", visible=False, elem_id="color-pick",
+                    )  # fmt: skip
+                    pal_btn = gr.Button("Xem trước palette", visible=mode0 != "mono", elem_id="palette-btn")
+                    pal_view = gr.Image(
+                        label="Mục tiêu màu | dithering vào palette", interactive=False, visible=False,
+                        elem_id="palette-view",
+                    )  # fmt: skip
+                    pal_note = gr.Markdown()
+                pal_state = gr.State(None)  # {"key": widget values, "colors": ['#rrggbb', ...]}
                 gen_btn = gr.Button("Sinh thứ tự", variant="primary")
                 live = gr.Image(label="Preview (cập nhật dần)", interactive=False)
                 gen_status = gr.Markdown()
@@ -483,7 +568,27 @@ def build_app():  # -> gr.Blocks
         crop_mode.change(crop_preview, [image, crop_mode], [crop_view, editor])
         editor.change(on_editor, editor, crop_frac)
         gen_preset.change(
-            on_preset, gen_preset, [pins, diameter, pin_note, max_lines, line_weight, min_dist, gamma, clahe]
+            on_preset,
+            gen_preset,
+            [color_mode, pins, diameter, pin_note, max_lines, line_weight, min_dist, gamma, clahe],
+        )
+        color_mode.change(on_color_mode, color_mode, [n_colors, color_pick, pal_btn, pal_view])
+        gen_inputs = [
+            gen_preset,
+            pins,
+            diameter,
+            max_lines,
+            line_weight,
+            min_dist,
+            gamma,
+            clahe,
+            algo,
+            cutout_bg,
+        ]
+        pal_btn.click(
+            on_palette,
+            [image, crop_mode, crop_frac, *gen_inputs, color_mode, n_colors, color_pick],
+            [pal_view, pal_note, pal_state],
         )
         pins.input(on_pins, [pins, diameter], [max_lines, line_weight, min_dist, pin_note])
         diameter.input(on_diameter, [pins, diameter], pin_note)
@@ -503,6 +608,10 @@ def build_app():  # -> gr.Blocks
                 clahe,
                 algo,
                 cutout_bg,
+                color_mode,
+                n_colors,
+                color_pick,
+                pal_state,
             ],  # fmt: skip
             [live, gen_status, gen_files, seq_state],
         )

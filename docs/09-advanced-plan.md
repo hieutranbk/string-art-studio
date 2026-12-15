@@ -300,7 +300,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
   - Chỉ tự do và cuộn chỉ theo màu hiện tại.
   - Overlay hiện màu đang đan.
 - **Đánh giá:** `metrics.py` thêm ΔE00 trên ảnh Lab đã blur (`skimage.color.deltaE_ciede2000`, đã có) + SSIM trên L*.
-- **UI:** chọn số màu, palette tự động / thủ công, xem trước dithering và kết quả.
+- **UI (task 5.17):** khối "Chỉ màu" ở bước 2: một màu / palette tự động (số màu 2–6, gồm đen) / tự chọn màu chỉ (đen luôn có); nút xem trước palette (mục tiêu màu | dithering + dải màu, palette được giữ lại cho lần sinh nếu widget không đổi); chọn preset `color_*` tự chuyển sang palette tự động. Sinh nhiều màu báo tiến độ theo số dây rồi hiện preview màu, ΔE00, số phần màu; bước 3 render file v2 như thường, ước tính thời lượng có tính quãng đổi chỉ.
 
 ### C.3 Task
 
@@ -311,7 +311,7 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 | [x] 5.14 | `multicolor.py`: greedy chung (dây, màu) trên `filter_target` với importance chung (nền thấp), mỗi màu một đường liên tục; metrics ΔE00 + SSIM L* có trọng số / trên vùng nhân vật | Ảnh tổng hợp nhiều màu: ΔE00 giảm đơn điệu theo số dây; 3 ảnh chân dung màu với số đo trong benchmarks |
 | [x] 5.15 | Schema `*.stringart.json` **v2** (threads + order; quyết định §E.5), export TXT theo phần màu, vẫn đọc v1 (xong 2026-12-15, 02 §4.1, 03 §3.5) | Validate schema; JSON v1 cũ render như cũ |
 | [x] 5.16 | Renderer màu: canvas 3 kênh, thứ tự phần màu, tay đổi chỉ (buộc / thắt nút), cuộn chỉ theo màu (xong 2026-12-15, 04 §3.3) | Frame cuối khớp preview màu (MSE < 1e-3); video có cảnh đổi chỉ |
-| 5.17 | UI + preset màu + benchmark tổng | Người dùng chọn palette, sinh và render màu trọn quy trình trong UI |
+| [x] 5.17 | UI + preset màu + benchmark tổng (xong 2026-12-15, preset `color_400`, `benchmarks.md`) | Người dùng chọn palette, sinh và render màu trọn quy trình trong UI |
 
 ## D. Thứ tự đề xuất và ước lượng
 
