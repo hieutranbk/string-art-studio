@@ -25,6 +25,10 @@ thread:
   background: "#f7f5ef"
   colors: []             # multicolor palette (task 5.14+); needs a light background (docs/03 §3.2)
 
+multicolor:              # used when thread.colors is set (docs/03 §3.5)
+  parts: 4               # each colour's path split into at most 4 parts, interleaved light -> dark
+  min_part_lines: 60
+
 preprocess:
   gamma: 1.0
   clahe: true

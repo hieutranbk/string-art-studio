@@ -198,6 +198,8 @@ def build_render(sequence_file: Path, scene: SceneConfig) -> RenderSetup:
     from stringart.render.view import TiltView
 
     doc = load_sequence_file(Path(sequence_file))
+    if doc.is_multicolor:
+        raise ValueError(f"{sequence_file}: multicolor (schema v2) video rendering is task 5.16")
     seq = doc.indices()
     n_pins, numbering = doc.board.num_pins, doc.board.pin_numbering
     resolution = int(doc.algorithm.params.get("resolution", 600))

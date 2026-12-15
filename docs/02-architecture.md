@@ -129,6 +129,37 @@ stringart-studio/
 - Bên trong code luôn dùng index 0-based; chỉ chuyển 1-based khi export và hiển thị.
 - Xuất kèm `*.txt` (mỗi dòng một số) để tương thích với tool khác.
 
+### 4.1 Schema v2: nhiều màu chỉ (task 5.15, quyết định 09 §E.5)
+
+File nhiều màu (`thread.colors`) ghi `version: 2`; file đơn sắc vẫn ghi **v1**, bố cục giữ nguyên từng byte (không có key `threads` / `order`). `load_sequence_file` đọc cả hai.
+
+```json
+{
+  "format": "stringart-sequence",
+  "version": 2,
+  "thread": { "width_mm": 0.15, "opacity": 0.125, "background": "#ffffff" },
+  "algorithm": { "name": "multicolor", "version": "1.0", "params": { "colors": ["#000000", "#c8102e"], "parts": 4, "min_part_lines": 60, "...": "..." } },
+  "stats": { "num_lines": 6500, "thread_length_m": 2697.8, "elapsed_s": 22.2, "stop_reason": "max_lines",
+             "lines_per_thread": [2981, 1540], "delta_e": 13.86, "ssim_l": 0.625, "face_ssim_l": 0.604 },
+  "threads": [
+    { "color": "#000000", "name": "black", "sequence": [1, 229, 397] },
+    { "color": "#c8102e", "name": "red", "sequence": [201, 376, 203] }
+  ],
+  "order": [
+    {"thread": 1, "start": 0, "end": 1},
+    {"thread": 0, "start": 0, "end": 2},
+    {"thread": 1, "start": 1, "end": 2}
+  ]
+}
+```
+
+**Quy ước v2:**
+- Không có `sequence` cấp trên và không có `thread.color`; mỗi phần tử `threads` là **một sợi liên tục** của một màu (`sequence` là nhãn đinh, gồm đinh bắt đầu; `name` theo `palette.THREAD_COLORS`, `null` với màu tự chọn). Chỉ ghi các màu có dây.
+- `order` là các phần theo thứ tự đan (03 §3.5): phần căng các đinh `threads[thread].sequence[start..end]`, tức `end − start` dây; `thread` là vị trí 0-based trong `threads`, `start` / `end` là vị trí trong `sequence` của chỉ đó.
+- Validate (`SequenceFile`): mỗi chỉ đúng như `sequence` v1 (nhãn trong khoảng, không dây độ dài 0); `Σ (len(sequence) − 1) = stats.num_lines`; các phần của cùng một chỉ nối tiếp nhau (`start` = `end` của phần trước, phần đầu từ 0) và phủ hết đường đi; v1 không được có `threads` / `order`, v2 không được có `sequence`.
+- Truy cập chung cho cả hai bản: `thread_indices()` (đường đi 0-based từng chỉ; v1 là một chỉ), `thread_colors()`, `parts()` (v1 là một phần), `is_multicolor`; `indices()` chỉ dùng cho v1.
+- Renderer video nhiều màu là task 5.16; trước đó `render` báo lỗi rõ ràng với file v2.
+
 ## 5. File cấu hình mẫu
 
 ### `configs/generator/default.yaml`

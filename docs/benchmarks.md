@@ -653,3 +653,8 @@ Biến thể (cùng palette; `ch` = `channel_tone`):
 - Ảnh tổng hợp (đen / đỏ / xanh, test): ΔE00 giảm đơn điệu theo số dây (0 → 25 → 50 → 100 → 200 → hết), giảm hơn một nửa.
 - Nhận xét: chỉ đen chiếm 40–60% số dây (bóng, tóc, viền); màu tổng thể đúng tông (nâu da, đỏ môi nhạt) nhưng còn nhạt, mặt xám do dây đen đi xuyên qua. Dây mảnh + nhiều hơn cho cấu trúc rõ hơn hẳn (SSIM L* +0,04–0,09) nhưng nhạt màu hơn (ΔE00 +2); chọn preset ở 5.17.
 - Ảnh: `outputs/multicolor/*_k4_compare.png` (mục tiêu | 4000 | 6000 dây), `outputs/multicolor/var/*.png` (mục tiêu | 4 biến thể theo thứ tự bảng), preview 1200 px `outputs/multicolor/*_k4_{4000,6000}.png`.
+
+## Task 5.15: schema v2 (2026-12-15)
+
+`generate tests/data/Taylor_Swift_2__background_removed.png --pins 400 --colors black,dark_brown,red,skin` (6500 dây, `line_weight` 32 theo khuyến nghị 400 đinh): 22,2 s, ΔE00 13,86, SSIM L* 0,625, face SSIM L* 0,604, chỉ dài 2697,8 m. Dây theo màu 2981 / 606 / 1540 / 1373, chia thành 16 phần (4 vòng × skin → red → dark_brown → black). JSON v2 34 KB (mỗi đường đi một dòng). Ảnh cuối dựng lại từ `threads` trùng từng bit với canvas của solver. JSON v1 cũ (`outputs/v2_cli/Tesla.stringart.json`, ghi 2026-12-14) đọc và render preview như trước.
+

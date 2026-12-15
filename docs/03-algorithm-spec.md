@@ -95,7 +95,14 @@ Mỗi kênh linear RGB có độ truyền sáng riêng: `T_ch(x) = Π_j (1 − m
 - **Kết quả** `MulticolorResult`: `colors`, `sequences` (chuỗi 0-based mỗi màu), `steps` (màu của từng bước, thứ tự căng, dùng cho schema v2 ở 5.15), `gains`, `transmission`. `render_multicolor(result, cfg, size, lines=n)` vẽ n bước đầu; `multicolor_preview` ra ảnh RGB. Chưa có refine trên mô hình màu (tuỳ chọn sau).
 - **Số đo** (`metrics.compute_color_metrics`): ΔE00 trung bình **có trọng số importance** (vùng nhân vật) giữa kết quả và mục tiêu, cả hai là màu nhìn thấy `bg·T` đã sRGB + blur σ 1,25 px rồi sang CIELAB; SSIM trên L* trong vòng tròn và trong khung mặt.
 - Tuỳ chọn `channel_tone` (thay hệ số tông theo độ sáng bằng hệ số theo từng kênh của mục tiêu màu): đo khác rất ít (face SSIM L* +0,001–0,01, ΔE00 +0,2), nên mặc định tắt.
+- **Pipeline:** `generate` dùng solver này khi `thread.colors` có màu (CLI `generate --colors black,red,#e8b48f`, tên chỉ hoặc hex như lệnh `palette`); `algorithm` / `refine` không áp dụng. Xuất schema v2 (§3.5, 02 §4).
 - **Tham số:** ảnh màu cần nhiều dây mảnh hơn đơn sắc: `line_weight` 30 / 8000 dây cho SSIM L* +0,03–0,06 và face +0,03 so với 46 / 6000, đổi lại ΔE00 +1 (ít chỉ hơn nên nhạt hơn); preset màu chốt ở 5.17 (`benchmarks.md`).
+
+### 3.5 Thứ tự đan theo phần màu (`multicolor.stringing_order`, task 5.15)
+- Mô hình lọc màu không phụ thuộc thứ tự, nên thứ tự chỉ phục vụ video và cách làm thật; đường đi mỗi màu giữ nguyên (ảnh cuối trùng từng bit với canvas của solver, có test).
+- Mỗi màu k chia đường đi thành `p_k = clamp(lines_k // multicolor.min_part_lines, 1, multicolor.parts)` phần liên tục dài gần bằng nhau (mặc định tối đa 4 phần, mỗi phần ≥ 60 dây); màu không có dây bị bỏ khỏi file.
+- Phần j của màu k vào vòng `⌊j·P / p_k⌋` (P = max p_k), nên mọi màu rải đều suốt quá trình; trong một vòng, màu sáng trước, tối sau (độ sáng tương đối giảm dần), đen thường đóng vòng và nằm trên cùng.
+- Kết quả là danh sách `(thread, start, end)` = `order` của schema v2 (02 §4).
 
 ## 4. Thuật toán v1: Greedy cải tiến (`greedy.py`)
 
@@ -285,9 +292,9 @@ Cài đặt task 5.5 (`generator/v2.py`, tích hợp):
 | File | Nội dung |
 |---|---|
 | `name.stringart.json` | Đặc tả ở 02 §4 |
-| `name.sequence.txt` | Mỗi dòng một số đinh (1-based) |
+| `name.sequence.txt` | v1: mỗi dòng một số đinh (1-based). v2 (nhiều màu): các phần theo thứ tự đan; mỗi phần mở bằng một dòng chú thích `# part j/M: thread k <tên> <#hex>, lines a-b of n, from pin p` rồi các số đinh từ đinh bắt đầu (lặp lại đinh cuối của phần trước cùng màu) tới đinh cuối; đầu file có dòng `#` liệt kê các chỉ. Dòng `#` là chú thích, tool khác bỏ qua được. |
 | `name.preview.png` | Render 2048px, chỉ trên nền: mô hình §3 ở độ phân giải S với hình học phóng `s = S/R` và **α·s** (α là độ rộng sợi tính theo px nên tỉ lệ với độ phân giải; hợp lệ khi α·s ≤ 1). Tô màu trong miền tuyến tính `lin = bg·B + thread·(1 − B)` rồi mã hoá sRGB (`darkness.compose_rgb`). Renderer (04) phải dùng đúng công thức này để frame cuối khớp preview. |
-| `name.compare.png` | Ảnh so sánh 4 ô |
+| `name.compare.png` | Ảnh so sánh 4 ô (v2: gốc / mục tiêu màu / kết quả + dải màu palette, `export.compare_multicolor_image`) |
 | `name.target.png` | Target sau tiền xử lý (mã hoá sRGB), để kiểm tra bằng mắt |
 | `name.guide.pdf` | Tờ hướng dẫn in A4: header (số đinh, số bước, chiều dài chỉ), bảng chia block 10 bước/hàng, 30 hàng/trang, ô đánh dấu đã làm; giống tờ giấy trong video mẫu |
 

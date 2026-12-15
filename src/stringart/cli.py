@@ -45,10 +45,15 @@ def generate(
     cutout_bg: str | None = typer.Option(
         None, "--cutout-bg", help="background-removed PNG: removed background is 'light' (default) or 'dark'"
     ),
+    colors: str | None = typer.Option(
+        None,
+        "--colors",
+        help="Multicolor: comma-separated thread names or #rrggbb (thread.colors; see the palette command)",
+    ),
     name: str | None = typer.Option(None, "--name", help="Output base name (default: image stem)"),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="No progress bar"),
 ) -> None:
-    """Generate a pin sequence (*.stringart.json) from an image."""
+    """Generate a pin sequence (*.stringart.json) from an image (schema v2 with --colors)."""
     from tqdm import tqdm
 
     from stringart.config import (
@@ -71,6 +76,10 @@ def generate(
         "preprocess.alpha_background": cutout_bg,
     }
     try:
+        if colors is not None:
+            from stringart.generator.palette import manual_palette
+
+            overrides["thread.colors"] = list(manual_palette(colors.split(",")).colors)
         if pins is not None and pins != load_generator_config(config).num_pins:
             # another pin count: lines / weight / spacing not given follow the recommendation
             rec = recommended_generator_params(pins)
@@ -81,7 +90,7 @@ def generate(
                     "Note: --pins " + str(pins) + ": " + ", ".join(f"{k}={v}" for k, v in auto.items())
                 )
         cfg = load_generator_config(config, overrides)
-    except ConfigError as err:
+    except (ConfigError, ValueError) as err:
         typer.echo(f"Error: {err}", err=True)
         raise typer.Exit(2) from err
 
@@ -92,7 +101,7 @@ def generate(
             "between pins (too dense to nail); use a larger board.diameter_mm or fewer pins",
             err=True,
         )
-    desc = "linear (v2)" if cfg.algorithm == "linear" else "greedy"
+    desc = "multicolor" if cfg.thread.colors else "linear (v2)" if cfg.algorithm == "linear" else "greedy"
     bar = None if quiet else tqdm(total=cfg.max_lines, unit="line", desc=desc, leave=False)
 
     def progress(done: int, total: int) -> None:
@@ -116,10 +125,18 @@ def generate(
     s = out.document.stats
     extra = s.model_extra or {}
     bridges = f", {extra['bridges']} bridges" if "bridges" in extra else ""
-    typer.echo(
-        f"{s.num_lines} lines in {s.elapsed_s:.2f}s ({s.stop_reason}{bridges}); "
-        f"MSE {s.mse:.4f}, SSIM {s.ssim:.3f}; thread {s.thread_length_m:.1f} m"
-    )
+    if out.document.is_multicolor:
+        per = ", ".join(f"{t.name or t.color} {len(t.sequence) - 1}" for t in out.document.threads or [])
+        typer.echo(
+            f"{s.num_lines} lines in {s.elapsed_s:.2f}s ({s.stop_reason}; {per}; "
+            f"{len(out.document.order or [])} parts); dE00 {extra['delta_e']:.2f}, "
+            f"SSIM L* {extra['ssim_l']:.3f}; thread {s.thread_length_m:.1f} m"
+        )
+    else:
+        typer.echo(
+            f"{s.num_lines} lines in {s.elapsed_s:.2f}s ({s.stop_reason}{bridges}); "
+            f"MSE {s.mse:.4f}, SSIM {s.ssim:.3f}; thread {s.thread_length_m:.1f} m"
+        )
     for p in (out.paths.json, out.paths.txt, out.paths.preview, out.paths.compare, out.target_png):
         typer.echo(f"  {p}")
 

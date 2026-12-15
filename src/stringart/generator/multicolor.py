@@ -29,6 +29,7 @@ from stringart.generator.darkness import (
     apply_filter_coverage,
     compose_filter_rgb,
     filter_strength,
+    relative_luminance,
     render_transmission,
     thread_cover,
 )
@@ -316,6 +317,41 @@ def multicolor_preview(result: MulticolorResult, cfg: GeneratorConfig, size: int
     return compose_filter_rgb(render_multicolor(result, cfg, size), cfg.thread.background)
 
 
+def stringing_order(
+    colors: Sequence[str],
+    lines_per_color: Sequence[int],
+    parts: int = 4,
+    min_part_lines: int = 60,
+) -> list[tuple[int, int, int]]:
+    """Parts (thread, start, end) in stringing order (docs/03 §3.5, schema v2 `order`).
+
+    Each colour's path is split into p_k = clamp(lines_k // min_part_lines, 1, parts) contiguous
+    parts of near-equal length; `start` / `end` index the colour's pin path (lines start..end-1,
+    the part strings pins path[start] .. path[end]). Part j of colour k goes to round
+    floor(j * P / p_k), P = max p_k, so every colour is spread over the whole work; inside a
+    round the light colours come first (light -> dark, dark threads end on top as in the video).
+    The final image does not depend on this order (colour-filter model)."""
+    if len(colors) != len(lines_per_color):
+        raise ValueError("colors and lines_per_color differ in length")
+    split = []
+    for n in lines_per_color:
+        n = int(n)
+        if n < 0:
+            raise ValueError("negative line count")
+        split.append(0 if n == 0 else int(np.clip(n // min_part_lines, 1, parts)))
+    rounds = max(split, default=0)
+    lum = [relative_luminance(c) for c in colors]
+    items = []
+    for k, (n, p) in enumerate(zip(lines_per_color, split, strict=True)):
+        if p == 0:
+            continue
+        bounds = [round(j * int(n) / p) for j in range(p + 1)]
+        for j in range(p):
+            items.append((j * rounds // p, -lum[k], k, bounds[j], bounds[j + 1]))
+    items.sort()
+    return [(k, a, b) for _, _, k, a, b in items]
+
+
 __all__ = [
     "MulticolorResult",
     "color_error",
@@ -325,4 +361,5 @@ __all__ = [
     "render_multicolor",
     "solve_multicolor",
     "start_pins",
+    "stringing_order",
 ]

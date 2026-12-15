@@ -238,7 +238,7 @@ def build_app():  # -> gr.Blocks
             return f"Cấu hình không hợp lệ: {err}"
         if not seq_json:
             return "Chưa có thứ tự nối đinh: bấm **Sinh thứ tự** trước để ước tính độ dài video."
-        n = len(load_sequence_file(Path(seq_json)).indices()) - 1
+        n = load_sequence_file(Path(seq_json)).stats.num_lines
         secs = logic.estimate_duration(cfg, n)
         m, s = divmod(round(secs), 60)
         return f"{n:,} dây → video dài khoảng **{m} phút {s} giây** ({secs:.0f} s).".replace(",", ".")

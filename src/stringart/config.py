@@ -143,6 +143,13 @@ class RefineConfig(_Strict):
     )
 
 
+class MulticolorConfig(_Strict):
+    """Stringing order of a multicolor result (docs/03 §3.5, schema v2 `order`)."""
+
+    parts: int = Field(4, ge=1, description="split each colour's path into at most this many parts")
+    min_part_lines: int = Field(60, ge=1, description="a part has at least this many lines")
+
+
 class GeneratorConfig(_Strict):
     """All generator parameters (docs/03). Pin indices are 0-based."""
 
@@ -172,6 +179,7 @@ class GeneratorConfig(_Strict):
     preprocess: PreprocessConfig = Field(default_factory=PreprocessConfig)
     linear: LinearConfig = Field(default_factory=LinearConfig)
     refine: RefineConfig = Field(default_factory=RefineConfig)
+    multicolor: MulticolorConfig = Field(default_factory=MulticolorConfig)
 
     seed: int = 42
 

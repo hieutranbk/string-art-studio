@@ -39,11 +39,13 @@ def generate_from_image(
     """Preprocess `image`, solve and write name.{stringart.json,sequence.txt,preview,compare,target}.png.
 
     Solver by `cfg.algorithm`: greedy (refined when `refine.after_greedy`) or linear (v2).
+    With `thread.colors` set: the multicolor solver (task 5.14) and a schema v2 document (5.15);
+    `algorithm` / `refine` / `snapshot` do not apply.
 
     `snapshot` receives the partial sequence every `snapshot_every` lines (live preview, greedy only);
     `progress(done, total)` counts lines for greedy, and phase progress out of
     `v2.V2_PROGRESS_TOTAL` for the v2 stages (linear, refine after greedy)."""
-    from stringart.generator.export import export_all, load_sequence_file
+    from stringart.generator.export import export_all, export_multicolor, load_sequence_file
     from stringart.generator.greedy import solve_greedy
     from stringart.generator.preprocess import load_alpha, load_image, preprocess, save_target_png
     from stringart.generator.v2 import refine_greedy, solve_linear
@@ -53,6 +55,13 @@ def generate_from_image(
     name = name or image.stem
     rgb = load_image(image)
     target = preprocess(rgb, cfg, crop, load_alpha(image))
+    if cfg.thread.colors:
+        from stringart.generator.multicolor import solve_multicolor
+
+        mc = solve_multicolor(target, cfg, progress=progress)
+        paths = export_multicolor(out_dir, name, cfg, target, mc, image, rgb)
+        target_png = save_target_png(target, out_dir / f"{name}.target.png")
+        return GenerateOutput(paths=paths, target_png=target_png, document=load_sequence_file(paths.json))
     if cfg.algorithm == "linear":
         result = solve_linear(target, cfg, progress)
     else:
