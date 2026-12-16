@@ -1,9 +1,11 @@
 # One-time setup on Windows (PowerShell):  .\scripts\setup.ps1
 # Options:  .\scripts\setup.ps1 -Python "C:\Path\To\python.exe"   (use a specific interpreter)
 #           .\scripts\setup.ps1 -Recreate                         (delete and rebuild .venv)
+#           .\scripts\setup.ps1 -User                             (end user: UI extra only, no tests; used by run.bat)
 param(
     [string]$Python = "",
-    [switch]$Recreate
+    [switch]$Recreate,
+    [switch]$User
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -72,11 +74,16 @@ if (-not (Test-PythonExe $venvPy)) {
 }
 
 Invoke-Checked $venvPy @("-m", "pip", "install", "--upgrade", "pip")
-Invoke-Checked $venvPy @("-m", "pip", "install", "-e", ".[dev,ui]")
+# ensure_env.py installs the package and writes the stamp run.bat checks on every start
+if ($User) { Invoke-Checked $venvPy @("scripts\ensure_env.py", "--extras", "ui") } else { Invoke-Checked $venvPy @("scripts\ensure_env.py", "--extras", "dev,ui", "--force") }
 
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-    Write-Warning "ffmpeg not found in PATH. Install with: winget install Gyan.FFmpeg (then reopen the terminal)."
+    Write-Warning "ffmpeg not in PATH: using the copy bundled with imageio-ffmpeg. System ffmpeg (optional): winget install Gyan.FFmpeg"
 }
 
+if ($User) {
+    Write-Host "== Setup done."
+    exit 0
+}
 Invoke-Checked $venvPy @("-m", "pytest", "-q")
 Write-Host "== Setup done. Activate with: .\.venv\Scripts\Activate.ps1"

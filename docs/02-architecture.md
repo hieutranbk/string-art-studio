@@ -75,8 +75,10 @@ stringart-studio/
 │     ├─ app.py                 ← Gradio: dựng widget, `python -m stringart ui`
 │     ├─ logic.py               ← hàm thuần (preset, config từ widget, crop, job generate/render, ghép cảnh), có test
 │     └─ crop_editor.py         ← khung crop thủ công (canvas JS: lăn chuột zoom, kéo ảnh)
+├─ run.bat                      ← nhấp đúp: tạo .venv nếu chưa có, cài / cập nhật, mở UI (06 §0)
 ├─ scripts/
-│  ├─ setup.ps1                 ← tạo .venv, cài thư viện, chạy test
+│  ├─ setup.ps1                 ← tạo .venv, cài thư viện, chạy test (-User: chỉ .[ui], không test)
+│  ├─ ensure_env.py             ← cài lại khi pyproject.toml đổi (stamp trong .venv), chỉ thư viện chuẩn
 │  ├─ tune_presets.py           ← tune preset generator (task 1.9)
 │  └─ hands/                    ← blender_hand.py (chạy trong Blender + MPFB2), pack_hand_sprites.py
 ├─ cache/                       ← precomputed lines (gitignore)

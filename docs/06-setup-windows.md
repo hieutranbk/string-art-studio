@@ -1,5 +1,15 @@
 # 06. Cài đặt môi trường trên Windows + VS Code
 
+## 0. Chỉ muốn dùng (không lập trình): `run.bat`
+Cần **Python 3.11–3.13 64-bit** (khuyên 3.12, tick *Add python.exe to PATH*) và mạng Internet cho lần đầu. Tải repo (git clone hoặc ZIP), rồi **nhấp đúp `run.bat`** ở thư mục gốc:
+- Lần đầu: gọi `scripts\setup.ps1 -User`, tức là tự tìm Python, tạo `.venv` và cài `.[ui]`, bỏ qua thư viện dev và test. Mất vài phút tuỳ mạng; sau đó UI mở trên trình duyệt.
+- Các lần sau: `scripts\ensure_env.py` so hash `pyproject.toml` và extras với file stamp `.venv\.stringart-install`. Chỉ khi khác (cập nhật repo đổi thư viện, hoặc thiếu module) mới chạy lại `pip install -e .[ui]`, rồi mở UI ngay.
+- Giữ cửa sổ đen mở trong lúc dùng; đóng cửa sổ hoặc Ctrl+C để tắt. Tham số thêm chuyển cho `stringart ui`, ví dụ `run.bat --port 7861 --no-browser`.
+- Lỗi thì cửa sổ dừng lại (`pause`) để đọc thông báo. Dựng lại môi trường: `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -User -Recreate`.
+- Không cần cài ffmpeg riêng: thiếu ffmpeg trong PATH thì dùng bản đi kèm `imageio-ffmpeg`.
+- Lần đầu sinh thứ tự / render chậm hơn vài chục giây vì numba biên dịch hàm và ghi cache cạnh mã nguồn (`src\stringart\**\__pycache__`); thư mục repo cần quyền ghi (đừng đặt trong `C:\Program Files`).
+- Không đóng gói bằng pyinstaller: gói kèm gradio + skia + numba/llvmlite rất nặng và cache numba cần thư mục ghi được; `run.bat` + venv đơn giản hơn và cập nhật bằng `git pull`.
+
 ## 1. Cài phần mềm nền
 1. **Python 3.12 (64-bit)** từ python.org. Khi cài, tick *Add python.exe to PATH*.
    Kiểm tra: `py -3.12 --version`
@@ -116,6 +126,7 @@ pytest -q
 - `python -m stringart ui` mở trình duyệt tại http://127.0.0.1:7860. Tuỳ chọn: `--port 7861`, `--no-browser`, `--share` (link công khai gradio.live, mặc định tắt).
 - Kết quả mỗi lần sinh trong UI: `outputs/ui/<tên ảnh>_<thời điểm>/`. Preset cảnh lưu từ UI: `configs/scene/<tên>.yaml`; preset Draw Speed: `configs/scene/speed/<tên>.yaml`.
 - Thiếu Gradio (`ImportError`): `python -m pip install -e ".[ui]"`.
+- Người dùng không lập trình: nhấp đúp `run.bat` (§0).
 
 ## 7. Lưu ý riêng cho Windows
 - Đường dẫn: luôn dùng `pathlib.Path`; không ghép chuỗi bằng `/`.

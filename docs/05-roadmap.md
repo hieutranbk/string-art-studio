@@ -72,7 +72,7 @@ Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫ
 - [x] 4.3 Âm thanh: tick SFX + nhạc nền (xong 2026-12-16, 04 §8.1): `render/audio.py`, khối `audio:` của cảnh (4 preset có tay bật tiếng móc chỉ), CLI `render --audio/--no-audio --music`, UI mục **Âm thanh** ở bước 3.
   - Nghiệm thu: `outputs/audio_4_3/` (`einstein_sfx.mp4` 4000 dây: tách rời ở các dây chậm, sột soạt + tách thưa khi đan nhanh; `taylor_color_music.mp4` màu + nhạc nền lặp và mờ dần; ảnh dạng sóng `*.waveform.png`).
 - [ ] 4.4 Nhập sequence từ tool khác (TXT/CSV), dùng Simulator độc lập.
-- [ ] 4.5 Đóng gói Windows: `pyinstaller` hoặc script `run.bat` (tạo venv và mở UI).
+- [x] 4.5 Đóng gói Windows (xong 2026-12-16, 06 §0): `run.bat` nhấp đúp (lần đầu `scripts/setup.ps1 -User` tạo `.venv` + cài `.[ui]`; các lần sau `scripts/ensure_env.py` chỉ cài lại khi `pyproject.toml` đổi; mở UI). Không dùng pyinstaller. Nghiệm thu: clone sạch → `run.bat` → UI trả lời HTTP.
 
 **Mốc M4:** người không biết code dùng được trọn quy trình.
 

@@ -5,6 +5,9 @@ Sinh string art tròn từ ảnh (thứ tự nối đinh) và xuất video mô p
 **Trạng thái:** Generator, Simulator, bàn tay và UI Gradio đã chạy được; giai đoạn 4 tạm dừng sau task 4.1. Tiếp tục dự án: đọc [`docs/08-handoff.md`](docs/08-handoff.md).
 
 ## Bắt đầu (Windows)
+**Chỉ muốn dùng:** cài Python 3.12 64-bit, tải repo rồi nhấp đúp **`run.bat`**. Lần đầu tự tạo môi trường (vài phút), sau đó mở giao diện trên trình duyệt (`docs/06-setup-windows.md` §0).
+
+Lập trình:
 ```powershell
 .\scripts\setup.ps1          # tạo .venv, cài thư viện, chạy test
 .\.venv\Scripts\Activate.ps1

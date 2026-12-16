@@ -719,3 +719,14 @@ Phần lớn dung lượng là ảnh preview trên bìa (JPEG 900 px). Output: `
 
 Preset `topdown_wood_vertical`, 4000 dây: tốc độ móc cao nhất 610 dây/s, 99,6% số lần móc vượt 14 lần/s (phần lớn video là sột soạt + tách thưa). Output: `outputs/audio_4_3/`.
 
+
+## Task 4.5: `run.bat` (2026-12-16)
+
+Clone sạch vào thư mục tạm, chạy `run.bat --no-browser --port 7871` (Windows 11, pip cache có sẵn trên máy; máy mới không có cache sẽ lâu hơn do tải ~1 GB wheel).
+
+| Bước | Thời gian |
+|---|---|
+| Lần đầu: `setup.ps1 -User` (tìm Python, tạo `.venv`, `pip install -e .[ui]`) tới khi UI trả lời HTTP 200 | 140 s |
+| Lần sau: `ensure_env.py` không cài gì, UI trả lời HTTP 200 | 6 s |
+| `generate` portrait_200 (Einstein) trong venv mới, lần đầu (numba biên dịch + ghi cache) | 28 s |
+| Cùng lệnh, lần hai (cache numba) | 18 s |
