@@ -1,6 +1,6 @@
 # 08. Trạng thái và hướng dẫn tiếp tục (bàn giao)
 
-Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc file này trước khi tiếp tục trên máy khác hoặc trong một phiên Claude Code mới.
+Cập nhật: 2026-12-16, sau task 4.2. Đọc file này trước khi tiếp tục trên máy khác hoặc trong một phiên Claude Code mới.
 
 ## 1. Đang ở đâu
 
@@ -10,7 +10,7 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 | 1. Generator v1 (greedy) | Xong, mốc M1 | Preset `portrait_200…400`; số đinh tuỳ ý 60–600 (tối đa 600) có gợi ý tham số (03 §4.5.1) |
 | 2. Simulator Level 1 | Xong, mốc M2 | Cảnh, lớp chỉ, timeline, camera, hậu kỳ, encoder |
 | 3. Tay người thợ | Xong, mốc M3 | Sprite Blender + MPFB2, cử chỉ đi chỉ, **timelapse** (3.10), nhịp mỏi tay, intro/outro, overlay, 3 preset |
-| 4. UI và hoàn thiện | **Tạm dừng sau 4.1** | 4.1 Gradio app xong; 4.2–4.5 chưa làm |
+| 4. UI và hoàn thiện | Đang làm | 4.1 Gradio app xong; **4.2 xong** (2026-12-16, `guide.pdf`, `generator/guide.py`, CLI `guide`); 4.3–4.5 chưa làm |
 | 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; **5A xong** (5.1–5.5: ma trận miền log, FISTA, `refine.py`, `euler.py`, tích hợp `algorithm: linear`; mặc định mới greedy + refine, 09 §A.4); 5B: **5.7–5.10 xong** (pass relight + `hands.json` v2, relight lúc chạy theo hướng sáng cảnh, bộ v3 hai lớp: cánh tay theo mức với tới IK + chuỗi khung quấn / giật, cảnh nghiêng 3/4 + bộ sprite `tilt35` theo 12 góc phương vị, chế độ cinematic thử nghiệm: tay Blender từng frame cho intro, 09 §B.4–B.8); **5B xong**; 5C: **5.12–5.14 xong** (mô hình lọc màu nhiều kênh trong `darkness.py`, 03 §3.2; `palette.py` + CLI `palette`, 03 §3.3; `multicolor.py` greedy (dây, màu) + ΔE00 / SSIM L*, 03 §3.4); **5.15 xong** (schema v2 `threads` + `order`, TXT theo phần màu, `generate --colors`, 02 §4.1, 03 §3.5); **5.16 xong** (`ColorThreadCanvas`, quãng đổi chỉ `timing.color_change_s`, tay theo từng phần `PartHands`, 04 §3.3); **5.17 xong** (khối "Chỉ màu" trong UI, preset `color_400`, `generate --colors auto`); **5C xong**. Tiếp theo: giai đoạn 4 còn lại (4.2–4.5) hoặc backlog giai đoạn 5 |
 
 - Test: `python -m pytest -q -m "not slow"` → 398 test nhanh; `python -m pytest -q -m ""` → 417 (thêm 19 test `slow` chạm ffmpeg / render). Ruff sạch (2026-12-15, sau 5.11).
@@ -32,7 +32,7 @@ Cập nhật: 2026-12-10, sau task 4.1 (giai đoạn 4 tạm dừng). Đọc fil
 |---|---|---|
 | `config.py` | Mọi pydantic model + load YAML (dotted overrides); `recommended_generator_params`, `pin_gap_mm` | `test_config`, `test_pin_count` |
 | `geometry/pins.py`, `lines.py` | Toạ độ đinh (0-based, đánh số hiển thị 1-based), rasterize dây (Xiaolin Wu, numba) | `test_pins`, `test_lines` |
-| `generator/` | `preprocess` (crop mặt, CLAHE, importance) → `greedy` (numba, callback `progress` / `snapshot`) → [`v2.refine_greedy`] → `export` (JSON/TXT/PNG); `darkness.py` = **mô hình tối màu dùng chung** | `test_preprocess`, `test_greedy`, `test_export`, `test_metrics` |
+| `generator/` | `preprocess` (crop mặt, CLAHE, importance) → `greedy` (numba, callback `progress` / `snapshot`) → [`v2.refine_greedy`] → `export` (JSON/TXT/PNG) + `guide` (PDF hướng dẫn, 03 §7.1); `darkness.py` = **mô hình tối màu dùng chung** | `test_preprocess`, `test_greedy`, `test_export`, `test_metrics` |
 | `generator/linear.py`, `refine.py`, `euler.py`, `v2.py` | v2 (09 §A): ma trận miền log + FISTA, nhị phân hoá + tìm kiếm cục bộ, dây cầu nối + Hierholzer; `v2.py` ghép thành `solve_linear` / `refine_greedy` (tiến độ theo pha, `V2_PROGRESS_TOTAL`) | `test_linear_*`, `test_refine`, `test_euler`, `test_v2` |
 | `render/scene.py` | Lớp tĩnh: bàn (gỗ thủ tục 6 loại / màu trơn), khung, vành số, đinh (tự thu nhỏ khi dày đinh) | `test_scene` |
 | `render/canvas.py` | Lớp chỉ tích luỹ, dây căng / chỉ tự do (`draw_strand`) | `test_canvas*`, `test_hand_thread` |
@@ -107,9 +107,7 @@ Ba lớp, từ nhanh tới chậm:
 ## 7. Việc tiếp theo
 
 Giai đoạn 4 còn lại (05):
-- **4.2 `guide.pdf`** (reportlab):
-  - Chỗ nối: `generator/export.py` (docstring đã ghi "guide PDF: task 4.2"), `ExportPaths` cần thêm `pdf`. UI có dòng "Hướng dẫn PDF … task 4.2" ở cột 3; thêm file vào danh sách tải về của `on_generate`.
-  - Nội dung gợi ý: bảng thứ tự đinh theo trang (đánh số 1-based như `sequence.txt`), sơ đồ vòng đinh, thông số khung / chỉ, ảnh preview.
+- **4.2 `guide.pdf`**: xong (2026-12-16, 03 §7.1). Xem PDF thành ảnh để kiểm tra bố cục: Chrome headless không hiển thị PDF; dùng tạm `pypdfium2` cài ngoài venv (`pip install --target <thư mục tạm>`), không thêm vào dependency.
 - **4.3 Âm thanh**: tick SFX mỗi lần móc chỉ (thời điểm = `timeline.line_end`, ở timelapse rất dày nên cần gộp / giới hạn) + nhạc nền; trộn bằng ffmpeg sau khi encode (`render/encoder.py`). Thư mục `assets/audio/` đã dự kiến trong 02.
 - **4.4 Nhập sequence từ tool khác** (TXT/CSV → `*.stringart.json`): dùng `geometry/pins.py` cho quy ước đánh số; sau đó `stringart render` dùng được ngay.
 - **4.5 Đóng gói Windows**: `run.bat` (tạo venv nếu chưa có, `python -m stringart ui`) hoặc pyinstaller; lưu ý numba cache và đường dẫn asset (UI đã tự tìm asset theo gốc repo: `ui/logic.py: _repo_path`).

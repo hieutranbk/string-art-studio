@@ -101,6 +101,7 @@ stringart generate photo.jpg -c configs\generator\default.yaml -o outputs\photo 
 stringart generate photo.jpg -c configs\generator\portrait_200.yaml -a linear -o outputs\photo_v2   # thuật toán v2 (LS + refine + một sợi)
 stringart generate photo.jpg -c configs\generator\portrait_200.yaml --no-refine -o outputs\photo_fast   # greedy thuần, ~10 lần nhanh hơn
 # Tuỳ chọn khác: --quiet (tắt thanh tiến độ); -a/--algorithm greedy|linear; --refine/--no-refine (refine.after_greedy, mặc định bật). Lỗi config/crop: in thông báo, thoát mã 2.
+stringart guide outputs\photo\photo.stringart.json   # dựng lại tờ hướng dẫn PDF (generate đã tự ghi)
 stringart render outputs\photo\photo.stringart.json -s configs\scene\topdown_wood_vertical.yaml --duration 24
 stringart render outputs\photo\photo.stringart.json --lines-per-second 15 --preset minimal_bg
 stringart render outputs\photo\photo.stringart.json --preset horizontal_wood --preview -o outputs\photo\draft.mp4

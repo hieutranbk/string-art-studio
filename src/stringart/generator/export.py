@@ -1,4 +1,4 @@
-"""JSON / TXT / preview PNG / compare PNG (guide PDF: task 4.2).
+"""JSON / TXT / preview PNG / compare PNG / guide PDF (`guide.py`, task 4.2).
 Spec: docs/02 §4, docs/03 §7. Roadmap tasks 1.6, 4.2, 5.15 (schema v2: multicolor threads + order).
 """
 
@@ -449,6 +449,7 @@ class ExportPaths:
     txt: Path
     preview: Path
     compare: Path
+    guide: Path
 
 
 def write_sequence_json(doc: SequenceFile, path: Path) -> Path:
@@ -530,7 +531,10 @@ def export_all(
     original_rgb: np.ndarray | None = None,
     preview_size: int = PREVIEW_SIZE,
 ) -> ExportPaths:
-    """Compute metrics and write name.stringart.json / .sequence.txt / .preview.png / .compare.png."""
+    """Compute metrics and write name.stringart.json / .sequence.txt / .preview.png / .compare.png /
+    .guide.pdf."""
+    from stringart.generator.guide import write_guide_pdf
+
     out_dir = Path(out_dir)
     metrics = compute_metrics(target, result.brightness)
     doc = build_sequence_file(cfg, result, metrics, source_image, target.crop)
@@ -545,14 +549,22 @@ def export_all(
         preview_size,
         contact_radius(cfg),
     )
+    preview_png = _save_rgb(preview, out_dir / f"{name}.preview.png")
     return ExportPaths(
         json=write_sequence_json(doc, out_dir / f"{name}.stringart.json"),
         txt=write_sequence_txt(doc, out_dir / f"{name}.sequence.txt"),
-        preview=_save_rgb(preview, out_dir / f"{name}.preview.png"),
+        preview=preview_png,
         compare=_save_rgb(
             compare_image(target, result.brightness, cfg, original_rgb), out_dir / f"{name}.compare.png"
         ),
+        guide=write_guide_pdf(
+            doc, out_dir / f"{name}.guide.pdf", preview_png, _guide_title(name, source_image)
+        ),
     )
+
+
+def _guide_title(name: str, source_image: Path | None) -> str:
+    return Path(source_image).name if source_image is not None else name
 
 
 def compare_multicolor_image(
@@ -597,16 +609,22 @@ def export_multicolor(
     original_rgb: np.ndarray | None = None,
     preview_size: int = PREVIEW_SIZE,
 ) -> ExportPaths:
-    """Multicolor counterpart of `export_all`: schema v2 JSON, TXT by colour parts, preview, compare."""
+    """Multicolor counterpart of `export_all`: schema v2 JSON, TXT by colour parts, preview, compare,
+    guide PDF by colour parts."""
+    from stringart.generator.guide import write_guide_pdf
     from stringart.generator.multicolor import multicolor_preview
 
     out_dir = Path(out_dir)
     metrics = compute_color_metrics(target, result.transmission, cfg.thread.background)
     doc = build_multicolor_file(cfg, result, metrics, source_image, target.crop)
     compare = compare_multicolor_image(target, result.transmission, cfg, result.colors, original_rgb, metrics)
+    preview_png = _save_rgb(multicolor_preview(result, cfg, preview_size), out_dir / f"{name}.preview.png")
     return ExportPaths(
         json=write_sequence_json(doc, out_dir / f"{name}.stringart.json"),
         txt=write_sequence_txt(doc, out_dir / f"{name}.sequence.txt"),
-        preview=_save_rgb(multicolor_preview(result, cfg, preview_size), out_dir / f"{name}.preview.png"),
+        preview=preview_png,
         compare=_save_rgb(compare, out_dir / f"{name}.compare.png"),
+        guide=write_guide_pdf(
+            doc, out_dir / f"{name}.guide.pdf", preview_png, _guide_title(name, source_image)
+        ),
     )

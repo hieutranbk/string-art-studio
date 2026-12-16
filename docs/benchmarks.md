@@ -700,3 +700,11 @@ Trọn quy trình CLI (`generate -c color_400.yaml --colors auto`, rồi `render
 - 7 lần đổi chỉ × 3,5 s vừa video 60 s (tối đa 40% thời gian vẽ); 8 phần thì mỗi lần co còn 3,14 s.
 - UI thật (`gradio_client`, Taylor_Swift_2, `color_400`): xem trước palette 3,5 s, sinh 34 s, render preview 60 s video trong 16 s.
 
+## Task 4.2: tờ hướng dẫn PDF (2026-12-16)
+
+| File | Dây | Trang | Ghi PDF | Dung lượng |
+|---|---|---|---|---|
+| Albert_Einstein (default, 200 đinh) | 4000 | 15 | 0,27 s | 579 KB |
+| Taylor_Swift_background_removed (`color_400`, 4 màu, 8 phần) | 7758 | 29 | 0,35 s | 606 KB |
+
+Phần lớn dung lượng là ảnh preview trên bìa (JPEG 900 px). Output: `outputs/guide_4_2/`.

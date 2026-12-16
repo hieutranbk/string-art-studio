@@ -296,7 +296,23 @@ Cài đặt task 5.5 (`generator/v2.py`, tích hợp):
 | `name.preview.png` | Render 2048px, chỉ trên nền: mô hình §3 ở độ phân giải S với hình học phóng `s = S/R` và **α·s** (α là độ rộng sợi tính theo px nên tỉ lệ với độ phân giải; hợp lệ khi α·s ≤ 1). Tô màu trong miền tuyến tính `lin = bg·B + thread·(1 − B)` rồi mã hoá sRGB (`darkness.compose_rgb`). Renderer (04) phải dùng đúng công thức này để frame cuối khớp preview. |
 | `name.compare.png` | Ảnh so sánh 4 ô (v2: gốc / mục tiêu màu / kết quả + dải màu palette, `export.compare_multicolor_image`) |
 | `name.target.png` | Target sau tiền xử lý (mã hoá sRGB), để kiểm tra bằng mắt |
-| `name.guide.pdf` | Tờ hướng dẫn in A4: header (số đinh, số bước, chiều dài chỉ), bảng chia block 10 bước/hàng, 30 hàng/trang, ô đánh dấu đã làm; giống tờ giấy trong video mẫu |
+| `name.guide.pdf` | Tờ hướng dẫn in A4 (`guide.py`, §7.1): trang bìa thông số + preview + sơ đồ vòng đinh; bảng 10 bước/hàng, 30 dòng/trang, ô đánh dấu mỗi hàng; v2 chia theo phần màu |
+
+### 7.1 Tờ hướng dẫn PDF (`generator/guide.py`, task 4.2)
+
+- **Đầu vào:** dựng từ `SequenceFile` đã validate, nên dùng được với mọi `*.stringart.json` (v1 và v2): `write_guide_pdf(doc, path, preview)`. CLI `stringart guide x.stringart.json [-o out.pdf] [--preview png]` tự lấy `x.preview.png` cạnh JSON nếu có. `export_all` / `export_multicolor` ghi `name.guide.pdf` mỗi lần generate (`ExportPaths.guide`).
+- **Trang bìa:**
+  - tên ảnh và thời điểm tạo;
+  - thông số: đường kính khung, số đinh và dải số, số bước, chiều dài chỉ, độ dày sợi, màu nền, số trang;
+  - màu chỉ; với v2 là danh sách chỉ kèm mẫu màu và số dây mỗi chỉ;
+  - preview (thu về JPEG 900 px để file nhẹ);
+  - sơ đồ vòng đinh nhìn từ mặt trước: mọi đinh là một chấm, nhãn cách đều khoảng 40 nhãn, đinh đầu tô đỏ, mũi tên chỉ chiều số tăng theo `pin_numbering`;
+  - mục "Cách dùng".
+- **Trang bảng:** mỗi hàng 10 bước, gồm cột "Bước a–b", 10 số đinh (1-based như TXT) và một ô đánh dấu.
+  - Mỗi trang tối đa 30 dòng. Dòng tiêu đề phần chiếm một dòng, không bao giờ nằm cuối trang, và được lặp lại kèm "(tiếp từ trang trước)" khi phần bị ngắt trang.
+  - v1 có một phần ("Bắt đầu: buộc chỉ ở đinh p").
+  - v2 có mỗi phần trong `order` theo thứ tự đan, tiêu đề ghi chỉ, mẫu màu, dây a–b của chỉ đó và đinh bắt đầu; số bước đếm theo từng chỉ.
+- **Font:** TTF hệ thống có dấu tiếng Việt (Arial / Segoe UI / Tahoma / DejaVu Sans). Không có thì dùng Helvetica và bỏ dấu (`guide.ascii_text`).
 
 Chiều dài chỉ = Σ độ dài dây cung (mm) theo `diameter_mm` (dây cung giữa đinh cách nhau k vị trí = `diameter_mm · sin(πk/N)`) + phần quấn đinh (≈ π·d_pin/2 mỗi bước, `d_pin = board.pin_diameter_mm`, mặc định 1,5 mm).
 

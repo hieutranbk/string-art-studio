@@ -181,7 +181,7 @@ def build_app():  # -> gr.Blocks
                 yield up.preview, up.message, gr.update(), None
             else:
                 p = up.output.paths
-                files = [str(p.json), str(p.txt), str(p.preview), str(p.compare)]
+                files = [str(p.json), str(p.txt), str(p.guide), str(p.preview), str(p.compare)]
                 yield up.preview, up.message, files, str(p.json)
 
     # ------------------------------------------------------------------ step 3: scene parts
@@ -338,7 +338,10 @@ def build_app():  # -> gr.Blocks
             f"Xong: {tl.n_frames} frame {res.width}×{res.height}, {tl.duration_s:.1f} s video, "
             f"render {res.elapsed_s:.0f} s ({res.render_fps:.0f} fps)."
         )
-        files = [str(seq), str(seq.with_name(f"{stem}.sequence.txt")), str(res.video)]
+        files = [str(seq), str(seq.with_name(f"{stem}.sequence.txt"))]
+        guide = seq.with_name(f"{stem}.guide.pdf")
+        files += [str(guide)] if guide.is_file() else []
+        files.append(str(res.video))
         return str(res.video), msg, files
 
     # ------------------------------------------------------------------ layout
@@ -445,7 +448,9 @@ def build_app():  # -> gr.Blocks
                 gen_btn = gr.Button("Sinh thứ tự", variant="primary")
                 live = gr.Image(label="Preview (cập nhật dần)", interactive=False)
                 gen_status = gr.Markdown()
-                gen_files = gr.File(label="Tải về: JSON, TXT, ảnh preview", file_count="multiple")
+                gen_files = gr.File(
+                    label="Tải về: JSON, TXT, hướng dẫn PDF, ảnh preview", file_count="multiple"
+                )
             with gr.Column():
                 gr.Markdown("## 3. Video mô phỏng")
                 gr.Markdown(
@@ -560,8 +565,7 @@ def build_app():  # -> gr.Blocks
                     final_btn = gr.Button("Render bản cuối", variant="primary")
                 video = gr.Video(label="Video", interactive=False)
                 render_status = gr.Markdown()
-                render_files = gr.File(label="Tải về: JSON, TXT, MP4", file_count="multiple")
-                gr.Markdown("*Hướng dẫn PDF để đan theo sẽ có ở bản sau (task 4.2).*")
+                render_files = gr.File(label="Tải về: JSON, TXT, hướng dẫn PDF, MP4", file_count="multiple")
 
         # ------------------------------------------------------------------ events: steps 1-2
         image.change(on_image, [image, crop_mode], [crop_view, editor, crop_frac])

@@ -56,7 +56,8 @@ stringart-studio/
 │  │  ├─ palette.py             ← palette chỉ màu: thủ công / tự động (histogram + lỗi dithering)
 │  │  ├─ multicolor.py          ← greedy chung (dây, màu), mỗi màu một sợi liên tục
 │  │  ├─ metrics.py             ← MSE, SSIM trên ảnh blur; ΔE00 + SSIM L* cho ảnh màu
-│  │  └─ export.py              ← JSON, TXT, PNG preview, PDF
+│  │  ├─ export.py              ← JSON, TXT, PNG preview
+│  │  └─ guide.py               ← tờ hướng dẫn in A4 (PDF, reportlab)
 │  ├─ render/
 │  │  ├─ canvas.py              ← lớp chỉ tích lũy (thread layer); ColorThreadCanvas cho file nhiều màu
 │  │  ├─ scene.py               ← dựng cảnh: bàn, khung, đinh, số

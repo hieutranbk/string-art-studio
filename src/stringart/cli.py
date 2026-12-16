@@ -150,7 +150,14 @@ def generate(
             f"{s.num_lines} lines in {s.elapsed_s:.2f}s ({s.stop_reason}{bridges}); "
             f"MSE {s.mse:.4f}, SSIM {s.ssim:.3f}; thread {s.thread_length_m:.1f} m"
         )
-    for p in (out.paths.json, out.paths.txt, out.paths.preview, out.paths.compare, out.target_png):
+    for p in (
+        out.paths.json,
+        out.paths.txt,
+        out.paths.preview,
+        out.paths.compare,
+        out.paths.guide,
+        out.target_png,
+    ):
         typer.echo(f"  {p}")
 
 
@@ -238,6 +245,33 @@ def _timing_overrides(duration: float | None, lines_per_second: float | None) ->
     if lines_per_second is not None:
         overrides |= {"timing.mode": "lines_per_second", "timing.lines_per_second": lines_per_second}
     return overrides
+
+
+@app.command()
+def guide(
+    sequence: Path = typer.Argument(..., exists=True, dir_okay=False, help="*.stringart.json"),
+    output: Path | None = typer.Option(None, "-o", "--output", help="Output PDF (default: next to the JSON)"),
+    preview: Path | None = typer.Option(
+        None, "--preview", dir_okay=False, help="Cover image (default: name.preview.png next to the JSON)"
+    ),
+) -> None:
+    """Write the printable A4 stringing guide (name.guide.pdf) of a sequence file."""
+    from pydantic import ValidationError
+
+    from stringart.generator.export import load_sequence_file
+    from stringart.generator.guide import write_guide_pdf
+
+    try:
+        doc = load_sequence_file(sequence)
+    except (ValidationError, ValueError, OSError) as err:
+        typer.echo(f"Error: {err}", err=True)
+        raise typer.Exit(2) from err
+    stem = sequence.name.removesuffix(".json").removesuffix(".stringart")
+    if preview is None:
+        candidate = sequence.with_name(f"{stem}.preview.png")
+        preview = candidate if candidate.is_file() else None
+    out = write_guide_pdf(doc, output or sequence.with_name(f"{stem}.guide.pdf"), preview)
+    typer.echo(f"{doc.stats.num_lines} lines -> {out}")
 
 
 def _default_video_path(sequence: Path, preview: bool) -> Path:
