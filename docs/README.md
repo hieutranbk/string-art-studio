@@ -22,6 +22,7 @@ Hai khối chỉ giao tiếp qua file JSON nên có thể phát triển, kiểm 
 | [05-roadmap.md](05-roadmap.md) | Lộ trình theo giai đoạn, task cụ thể, tiêu chí nghiệm thu |
 | [06-setup-windows.md](06-setup-windows.md) | Cài môi trường trên Windows + VS Code, lệnh chạy, debug |
 | [07-video-reference-analysis.md](07-video-reference-analysis.md) | Phân tích video mẫu: những yếu tố cần tái hiện |
+| [10-user-guide.md](10-user-guide.md) | **Hướng dẫn người dùng**: cài đặt (`run.bat`), dùng giao diện từng bước, quấn tranh theo PDF, dòng lệnh, xử lý sự cố |
 | [09-advanced-plan.md](09-advanced-plan.md) | Kế hoạch giai đoạn 5: Generator v2 (LS + Euler), tay 3D Level 3 (relight, thêm tư thế), nhiều màu chỉ |
 | [08-handoff.md](08-handoff.md) | **Trạng thái hiện tại, bản đồ code, cách kiểm thử, bẫy đã gặp, việc tiếp theo** (đọc đầu tiên khi tiếp tục dự án) |
 | [benchmarks.md](benchmarks.md) | Số đo theo từng task (thời gian, SSIM, hook, fps render) |
