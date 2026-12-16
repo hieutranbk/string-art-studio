@@ -10,7 +10,7 @@ Cập nhật: 2026-12-16, sau task 4.2. Đọc file này trước khi tiếp t�
 | 1. Generator v1 (greedy) | Xong, mốc M1 | Preset `portrait_200…400`; số đinh tuỳ ý 60–600 (tối đa 600) có gợi ý tham số (03 §4.5.1) |
 | 2. Simulator Level 1 | Xong, mốc M2 | Cảnh, lớp chỉ, timeline, camera, hậu kỳ, encoder |
 | 3. Tay người thợ | Xong, mốc M3 | Sprite Blender + MPFB2, cử chỉ đi chỉ, **timelapse** (3.10), nhịp mỏi tay, intro/outro, overlay, 3 preset |
-| 4. UI và hoàn thiện | Đang làm | 4.1 Gradio app xong; **4.2 xong** (2026-12-16, `guide.pdf`, `generator/guide.py`, CLI `guide`); 4.3–4.5 chưa làm |
+| 4. UI và hoàn thiện | Đang làm | 4.1 Gradio app xong; **4.2 xong** (2026-12-16, `guide.pdf`, `generator/guide.py`, CLI `guide`); **4.3 xong** (2026-12-16, âm thanh `render/audio.py`, 04 §8.1); 4.4–4.5 chưa làm |
 | 5. Nâng cao | Đã lên plan (2026-12-13), chưa code | `09-advanced-plan.md`: 5A Generator v2, 5B tay Level 3, 5C nhiều màu; quyết định đã chốt ở 09 §E; **5A xong** (5.1–5.5: ma trận miền log, FISTA, `refine.py`, `euler.py`, tích hợp `algorithm: linear`; mặc định mới greedy + refine, 09 §A.4); 5B: **5.7–5.10 xong** (pass relight + `hands.json` v2, relight lúc chạy theo hướng sáng cảnh, bộ v3 hai lớp: cánh tay theo mức với tới IK + chuỗi khung quấn / giật, cảnh nghiêng 3/4 + bộ sprite `tilt35` theo 12 góc phương vị, chế độ cinematic thử nghiệm: tay Blender từng frame cho intro, 09 §B.4–B.8); **5B xong**; 5C: **5.12–5.14 xong** (mô hình lọc màu nhiều kênh trong `darkness.py`, 03 §3.2; `palette.py` + CLI `palette`, 03 §3.3; `multicolor.py` greedy (dây, màu) + ΔE00 / SSIM L*, 03 §3.4); **5.15 xong** (schema v2 `threads` + `order`, TXT theo phần màu, `generate --colors`, 02 §4.1, 03 §3.5); **5.16 xong** (`ColorThreadCanvas`, quãng đổi chỉ `timing.color_change_s`, tay theo từng phần `PartHands`, 04 §3.3); **5.17 xong** (khối "Chỉ màu" trong UI, preset `color_400`, `generate --colors auto`); **5C xong**. Tiếp theo: giai đoạn 4 còn lại (4.2–4.5) hoặc backlog giai đoạn 5 |
 
 - Test: `python -m pytest -q -m "not slow"` → 398 test nhanh; `python -m pytest -q -m ""` → 417 (thêm 19 test `slow` chạm ffmpeg / render). Ruff sạch (2026-12-15, sau 5.11).
@@ -40,6 +40,7 @@ Cập nhật: 2026-12-16, sau task 4.2. Đọc file này trước khi tiếp t�
 | `render/hand.py` | Sprite tay + tô nail/phụ kiện, `HandRig` (đặt tay), `LineGesture`/`HandMotion` (cử chỉ), `TimelapseClock`, `HandAnimator` (timelapse hoặc lướt vành), intro/outro, support hand, bóng | `test_hand_*` |
 | `render/camera.py`, `compositor.py`, `encoder.py` | Camera intro/outro + rung, hậu kỳ, overlay, pipe ffmpeg | `test_camera_post`, `test_overlay`, `test_encoder` |
 | `render/__init__.py` | `render_video` (pipeline frame, 04 §9), `scale_scene` / `preview_scene` | `test_render`, `test_presets` |
+| `render/audio.py` | Âm thanh (task 4.3, 04 §8.1): `synth_tick`, `sfx_track` (tách / sột soạt theo tốc độ móc), `mux_command` / `add_audio` (ffmpeg, `-c:v copy`) | `test_audio.py` |
 | `cli.py` | `generate`, `render`, `ui` | `test_cli`, `test_pin_count` |
 | `ui/logic.py` | **Mọi logic UI, không import Gradio**: preset, config từ widget, crop, job generate (thread + snapshot; nhiều màu: tiến độ theo số dây), chế độ chỉ màu + palette (`pick_palette`, `palette_sheet`), ghép cảnh (bố cục, nền, tay, Draw Speed), lưu preset | `test_ui` |
 | `ui/app.py` | Chỉ dựng widget Gradio và nối sự kiện | `test_ui::test_app_builds` |
@@ -108,7 +109,7 @@ Ba lớp, từ nhanh tới chậm:
 
 Giai đoạn 4 còn lại (05):
 - **4.2 `guide.pdf`**: xong (2026-12-16, 03 §7.1). Xem PDF thành ảnh để kiểm tra bố cục: Chrome headless không hiển thị PDF; dùng tạm `pypdfium2` cài ngoài venv (`pip install --target <thư mục tạm>`), không thêm vào dependency.
-- **4.3 Âm thanh**: tick SFX mỗi lần móc chỉ (thời điểm = `timeline.line_end`, ở timelapse rất dày nên cần gộp / giới hạn) + nhạc nền; trộn bằng ffmpeg sau khi encode (`render/encoder.py`). Thư mục `assets/audio/` đã dự kiến trong 02.
+- **4.3 Âm thanh**: xong (2026-12-16, 04 §8.1). ffmpeg đi kèm `imageio-ffmpeg` không có ffprobe: test đọc danh sách stream bằng `ffmpeg -i` (`tests/test_audio.py: _kinds`).
 - **4.4 Nhập sequence từ tool khác** (TXT/CSV → `*.stringart.json`): dùng `geometry/pins.py` cho quy ước đánh số; sau đó `stringart render` dùng được ngay.
 - **4.5 Đóng gói Windows**: `run.bat` (tạo venv nếu chưa có, `python -m stringart ui`) hoặc pyinstaller; lưu ý numba cache và đường dẫn asset (UI đã tự tìm asset theo gốc repo: `ui/logic.py: _repo_path`).
 

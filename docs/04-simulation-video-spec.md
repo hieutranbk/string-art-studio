@@ -530,7 +530,27 @@ Cài đặt overlay (task 3.8, `render/compositor.py`: `Overlay`, `text_sprite`,
 - **Font:** `overlay.font` (TTF/OTF). Nếu không đặt: Segoe UI → Roboto → Arial → DejaVu Sans, đều có dấu tiếng Việt. Màu chữ `color`.
 - **Hiệu năng:** ảnh chữ (skia, khử răng cưa, premultiplied) cache theo nội dung (LRU 256), nên bộ đếm chỉ vẽ lại khi số đổi. Đo được 3,4 ms/frame (trung vị) ở 1080×1920 khi bật cả 4 thành phần.
 - **`--preview`:** `scale_scene` thu nhỏ `margin_px`, các cỡ chữ và `bar_height_px`.
-- Âm thanh: tiếng "tách" nhẹ mỗi lần móc đinh (random pitch ±10%); khi tốc độ cao gộp thành tiếng sột soạt liên tục; nhạc nền từ file người dùng; ghép bằng ffmpeg.
+- Âm thanh: tiếng "tách" nhẹ mỗi lần móc đinh (random pitch ±10%); khi tốc độ cao gộp thành tiếng sột soạt liên tục; nhạc nền từ file người dùng; ghép bằng ffmpeg (§8.1).
+
+### 8.1 Âm thanh (task 4.3, `render/audio.py`, khối `audio:` của cảnh)
+
+- **Bật / tắt:** `audio.enabled`, mặc định tắt. Bốn preset có tay (`topdown_wood_vertical`, `topdown_wood_landscape`, `horizontal_wood`, `tilted_wood_34`) bật tiếng móc chỉ, không kèm nhạc; `minimal_bg` tắt.
+  - CLI: `render --audio / --no-audio` ghi đè giá trị của cảnh; `--music file` đặt nhạc nền và bật âm thanh.
+  - UI: mục **Âm thanh** ở bước 3 gồm ô bật tiếng móc chỉ, ô tải nhạc nền và thanh âm lượng nhạc (dB). Khi lưu preset cảnh, file nhạc tải lên (nằm trong thư mục tạm của Gradio) không được lưu vào preset.
+- **Tiếng tách:**
+  - Mỗi lần chỉ ôm đinh (`Timeline.line_end`, cùng mốc dây được commit trong hình) phát một tiếng tách.
+  - Mặc định tiếng tách được tổng hợp (`synth_tick`, 45 ms: ping tắt dần 2,6 kHz + 4,1 kHz, tiếng click nhiễu lọc dải, tiếng gõ trầm 190 Hz, attack 0,8 ms), nên không cần file asset. `audio.tick_file` (mọi định dạng ffmpeg đọc được) thay cho tiếng tổng hợp.
+  - Mỗi tiếng đổi cao độ ngẫu nhiên ±`pitch_jitter` (mặc định 10%) bằng cách resample, âm lượng đổi ngẫu nhiên 0,75–1. Mọi ngẫu nhiên đi qua `default_rng(audio.seed)`.
+- **Khi đan nhanh:**
+  - Tốc độ móc cục bộ r được đếm trong cửa sổ ±0,25 s.
+  - Mỗi tiếng tách được giữ lại với xác suất min(1, `max_ticks_per_s` / r), mặc định 14 tiếng mỗi giây.
+  - Tiếng sột soạt (nhiễu lọc dải 0,9–6 kHz) mờ vào theo hệ số min(1, (r − max) / max), làm mượt 0,2 s, ở mức `rustle_gain_db`.
+  - Bộ giới hạn mềm (tanh) giữ đỉnh ≤ −1 dBFS.
+- **Nhạc nền `audio.music`:** lặp lại cho đủ độ dài video (`music_loop`) rồi cắt đúng độ dài, áp `music_gain_db` (mặc định −14 dB), fade in `music_fade_in_s` và fade out `music_fade_out_s` ở cuối video.
+- **Ghép:**
+  - Sau khi encode video: track tiếng tách được ghi ra WAV 16-bit tạm, ffmpeg trộn với nhạc (`amix` không chuẩn hoá + `alimiter`), rồi mux AAC stereo (`bitrate_kbps`, `sample_rate`) vào MP4 với `-c:v copy`, nên video không bị encode lại. File tạm nằm cạnh video; xong thì thay file gốc.
+  - Tốn khoảng 0,7–0,9 s cho video 24 s.
+- Lúc mở đầu (tay thắt nút), quãng dừng đổi chỉ và lúc kết không có tiếng tách (chưa có SFX riêng cho các đoạn này).
 
 ## 9. Pipeline render và hiệu năng
 

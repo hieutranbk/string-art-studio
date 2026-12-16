@@ -274,6 +274,7 @@ def scene_config(
     layout: str | None = None,
     background: BackgroundChoice | None = None,
     timing_base: dict | None = None,
+    audio: AudioChoice | None = None,
 ) -> SceneConfig:
     """Step 3 of the UI: a scene assembled from parts (docs/04 §10).
 
@@ -288,7 +289,8 @@ def scene_config(
     - segments: table rows [% of the lines, seconds per line] (`parse_segments`), video length follows.
     `hand` (task 4.1 feedback) sets the craftsman hand: on/off, handedness, nails, bracelet, ring.
     `human_pace` switches the fatigue pace (uneven lines, rests) on / off; None keeps the preset.
-    `preview` = half resolution, 15 fps (as `render --preview`)."""
+    `preview` = half resolution, 15 fps (as `render --preview`).
+    `audio` (task 4.3) sets the soundtrack: pin ticks on / off and a background music file."""
     from stringart.render import preview_scene
 
     overrides: dict[str, object] = {}
@@ -328,6 +330,8 @@ def scene_config(
         cfg = apply_background(cfg, background)
     if hand is not None:
         cfg = apply_hand_choice(cfg, hand)
+    if audio is not None:
+        cfg = apply_audio_choice(cfg, audio)
     if not absolute_paths:
         return preview_scene(cfg) if preview else cfg
     cfg = cfg.model_copy(
@@ -336,6 +340,9 @@ def scene_config(
             "pins": cfg.pins.model_copy(update={"label_font": _repo_path(cfg.pins.label_font)}),
             "hands": cfg.hands.model_copy(update={"sprites_dir": _repo_path(cfg.hands.sprites_dir)}),
             "overlay": cfg.overlay.model_copy(update={"font": _repo_path(cfg.overlay.font)}),
+            "audio": cfg.audio.model_copy(
+                update={"tick_file": _repo_path(cfg.audio.tick_file), "music": _repo_path(cfg.audio.music)}
+            ),
         }
     )
     return preview_scene(cfg) if preview else cfg
@@ -534,6 +541,30 @@ class HandChoice:
         return cls(h.enabled, h.handedness, s.nails, s.nail_color, s.bracelet, s.ring)
 
 
+@dataclass
+class AudioChoice:
+    """Soundtrack options of the UI (docs/04 §8.1): pin ticks on / off, background music file."""
+
+    enabled: bool = False
+    music: str | None = None
+    music_gain_db: float | None = None
+
+    @classmethod
+    def from_scene(cls, cfg: SceneConfig) -> AudioChoice:
+        """The choice a scene preset already makes."""
+        a = cfg.audio
+        return cls(a.enabled, str(a.music) if a.music else None, a.music_gain_db)
+
+
+def apply_audio_choice(cfg: SceneConfig, audio: AudioChoice) -> SceneConfig:
+    """Scene with the soundtrack options applied (music on its own turns the audio on)."""
+    music = Path(audio.music) if audio.music else None
+    update: dict[str, object] = {"enabled": bool(audio.enabled or music is not None), "music": music}
+    if audio.music_gain_db is not None:
+        update["music_gain_db"] = float(audio.music_gain_db)
+    return cfg.model_copy(update={"audio": cfg.audio.model_copy(update=update)})
+
+
 def _mirror_x(p: tuple[float, float], width: int) -> tuple[float, float]:
     return (float(width - p[0]), float(p[1]))
 
@@ -657,16 +688,30 @@ def _check_name(name: str) -> str:
     return name
 
 
+def _in_temp_dir(path: Path) -> bool:
+    import tempfile
+
+    try:
+        return Path(path).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+    except OSError:
+        return False
+
+
 def save_scene_preset(name: str, cfg: SceneConfig, directory: Path = SCENE_DIR) -> Path:
-    """Write `cfg` as configs/scene/<name>.yaml (the built-in presets are protected)."""
+    """Write `cfg` as configs/scene/<name>.yaml (the built-in presets are protected).
+
+    A background music file uploaded through the UI (a temp file) is not kept in the preset."""
     import yaml
 
     name = _check_name(name)
     if name in BUILTIN_SCENES:
         raise ValueError(f"'{name}' là preset có sẵn, hãy đặt tên khác")
     data = cfg.model_dump(mode="json", exclude_defaults=False)
+    music = data["audio"].get("music")
+    if music and _in_temp_dir(Path(music)):  # an upload (Gradio temp file) would vanish: not saved
+        data["audio"]["music"] = None
     for section, key in (("background", "file"), ("pins", "label_font"), ("hands", "sprites_dir"),
-                         ("overlay", "font")):  # fmt: skip
+                         ("overlay", "font"), ("audio", "tick_file"), ("audio", "music")):  # fmt: skip
         if data[section].get(key):
             data[section][key] = Path(data[section][key]).as_posix()  # portable YAML
     path = Path(directory) / f"{name}.yaml"

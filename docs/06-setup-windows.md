@@ -104,6 +104,7 @@ stringart generate photo.jpg -c configs\generator\portrait_200.yaml --no-refine 
 stringart guide outputs\photo\photo.stringart.json   # dựng lại tờ hướng dẫn PDF (generate đã tự ghi)
 stringart render outputs\photo\photo.stringart.json -s configs\scene\topdown_wood_vertical.yaml --duration 24
 stringart render outputs\photo\photo.stringart.json --lines-per-second 15 --preset minimal_bg
+stringart render outputs\photo\photo.stringart.json --preset topdown_wood_vertical --music nhac.mp3   # tiếng móc chỉ + nhạc nền (--no-audio để tắt)
 stringart render outputs\photo\photo.stringart.json --preset horizontal_wood --preview -o outputs\photo\draft.mp4
 # render: -s <yaml> | --preset <tên trong configs/scene>, --duration | --lines-per-second, --preview (1/2, 15 fps), -o, -q.
 # Ghi kèm <tên>.thumb.png và <tên>.markers.json.

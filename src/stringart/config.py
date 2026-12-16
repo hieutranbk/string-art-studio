@@ -675,6 +675,32 @@ class TimingConfig(_Strict):
         return self
 
 
+class AudioConfig(_Strict):
+    """Soundtrack (docs/04 §8.1): a tick each time the thread is hooked on a pin + background music."""
+
+    enabled: bool = False
+    sfx: bool = Field(
+        True, description="Tick at every hook (rustle when hooks are faster than max_ticks_per_s)"
+    )
+    sfx_gain_db: float = Field(-8.0, le=12)
+    tick_file: Path | None = Field(
+        None, description="Tick sound file (any format ffmpeg reads); default: synthesised"
+    )
+    pitch_jitter: float = Field(0.1, ge=0, lt=0.5, description="Random pitch change per tick (0.1 = ±10 %)")
+    max_ticks_per_s: float = Field(
+        14.0, gt=0, description="Above this hook rate ticks thin out, rustle fades in"
+    )
+    rustle_gain_db: float = Field(-22.0, le=12)
+    music: Path | None = Field(None, description="Background music file (looped / cut to the video)")
+    music_gain_db: float = Field(-14.0, le=12)
+    music_loop: bool = True
+    music_fade_in_s: float = Field(0.5, ge=0)
+    music_fade_out_s: float = Field(2.0, ge=0)
+    sample_rate: int = Field(48000, ge=8000, le=192000)
+    bitrate_kbps: int = Field(192, ge=32, le=512)
+    seed: int = 0
+
+
 class SceneConfig(_Strict):
     """A scene preset (configs/scene/*.yaml, docs/04 §10)."""
 
@@ -689,6 +715,7 @@ class SceneConfig(_Strict):
     view: ViewConfig = Field(default_factory=ViewConfig)
     post: PostConfig = Field(default_factory=PostConfig)
     timing: TimingConfig = Field(default_factory=TimingConfig)
+    audio: AudioConfig = Field(default_factory=AudioConfig)
 
     @model_validator(mode="after")
     def _check_board(self) -> SceneConfig:

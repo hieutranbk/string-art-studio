@@ -708,3 +708,14 @@ Trọn quy trình CLI (`generate -c color_400.yaml --colors auto`, rồi `render
 | Taylor_Swift_background_removed (`color_400`, 4 màu, 8 phần) | 7758 | 29 | 0,35 s | 606 KB |
 
 Phần lớn dung lượng là ảnh preview trên bìa (JPEG 900 px). Output: `outputs/guide_4_2/`.
+
+## Task 4.3: âm thanh (2026-12-16)
+
+| Bước | Thời gian |
+|---|---|
+| `sfx_track` (4000 dây, video 24 s, 48 kHz) | 0,05 s |
+| Ghép âm thanh bằng ffmpeg, chỉ tiếng móc chỉ (`-c:v copy`) | 0,7 s |
+| Ghép âm thanh bằng ffmpeg, tiếng móc chỉ + nhạc nền | 0,9 s |
+
+Preset `topdown_wood_vertical`, 4000 dây: tốc độ móc cao nhất 610 dây/s, 99,6% số lần móc vượt 14 lần/s (phần lớn video là sột soạt + tách thưa). Output: `outputs/audio_4_3/`.
+

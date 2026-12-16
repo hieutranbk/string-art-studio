@@ -457,6 +457,10 @@ def render_video(
             enc.write(shown)
             if progress is not None:
                 progress(f + 1, timeline.n_frames)
+    if scene.audio.enabled:  # tick SFX + music muxed after the video stream (docs/04 §8.1)
+        from stringart.render.audio import add_audio
+
+        add_audio(output, timeline, scene.audio)
     thumb = stem.with_name(stem.name + ".thumb.png")
     Image.fromarray(shown[..., :3]).save(thumb)
     markers = write_markers(timeline, stem.with_name(stem.name + ".markers.json"))

@@ -69,7 +69,8 @@ Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫ
   - Nghiệm thu: chạy server thật, điều khiển qua `gradio_client` (Tesla, 4500 dây: sinh 6,6 s, render xem nhanh 24 s video trong 7 s); `tests/test_ui.py`.
 - [x] 4.2 `guide.pdf` (reportlab) (xong 2026-12-16, 03 §7.1): `generator/guide.py`, ghi cùng mọi lần generate (v1 và v2), CLI `stringart guide <json>`, UI thêm vào danh sách tải về.
   - Nghiệm thu: `outputs/guide_4_2/` (Einstein 4000 dây: 15 trang; Taylor màu 7758 dây, 8 phần: 29 trang); ghi PDF 0,3 s, khoảng 0,6 MB.
-- [ ] 4.3 Âm thanh: tick SFX + nhạc nền.
+- [x] 4.3 Âm thanh: tick SFX + nhạc nền (xong 2026-12-16, 04 §8.1): `render/audio.py`, khối `audio:` của cảnh (4 preset có tay bật tiếng móc chỉ), CLI `render --audio/--no-audio --music`, UI mục **Âm thanh** ở bước 3.
+  - Nghiệm thu: `outputs/audio_4_3/` (`einstein_sfx.mp4` 4000 dây: tách rời ở các dây chậm, sột soạt + tách thưa khi đan nhanh; `taylor_color_music.mp4` màu + nhạc nền lặp và mờ dần; ảnh dạng sóng `*.waveform.png`).
 - [ ] 4.4 Nhập sequence từ tool khác (TXT/CSV), dùng Simulator độc lập.
 - [ ] 4.5 Đóng gói Windows: `pyinstaller` hoặc script `run.bat` (tạo venv và mở UI).
 

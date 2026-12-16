@@ -292,6 +292,12 @@ def render(
     duration: float | None = typer.Option(None, "--duration", help="Target total duration (s)"),
     lines_per_second: float | None = typer.Option(None, "--lines-per-second", help="Cruise speed (lines/s)"),
     preview: bool = typer.Option(False, "--preview", help="Half resolution, 15 fps"),
+    audio: bool | None = typer.Option(
+        None, "--audio/--no-audio", help="Tick SFX (+ music) soundtrack; default: the scene's audio.enabled"
+    ),
+    music: Path | None = typer.Option(
+        None, "--music", exists=True, dir_okay=False, help="Background music file (turns the audio on)"
+    ),
     hand_frames: Path | None = typer.Option(
         None,
         "--hand-frames",
@@ -308,6 +314,10 @@ def render(
     from stringart.render.encoder import EncoderError
 
     overrides = _timing_overrides(duration, lines_per_second)
+    if music is not None:
+        overrides |= {"audio.music": str(music), "audio.enabled": True}
+    if audio is not None:
+        overrides["audio.enabled"] = audio
     scene_path = _resolve_scene(scene, preset)
     try:
         cfg = load_scene_config(scene_path, overrides)

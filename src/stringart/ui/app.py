@@ -197,7 +197,7 @@ def build_app():  # -> gr.Blocks
     def compose(vals: tuple, preview: bool = False, absolute: bool = True):
         """Scene assembled from the step-3 widgets (STEP3 order)."""
         (scene, layout, kind, wood, grain, bg_color, on, side, nails, color, bracelet, ring,
-         speed, duration, spl, table, pace, base) = vals  # fmt: skip
+         speed, duration, spl, table, pace, base, sound, music, music_db) = vals  # fmt: skip
         return logic.scene_config(
             scene,
             speed,
@@ -211,6 +211,7 @@ def build_app():  # -> gr.Blocks
             layout=layout,
             background=bg_choice(kind, wood, grain, bg_color),
             timing_base=base,
+            audio=logic.AudioChoice(bool(sound), music or None, music_db),
         )
 
     def on_scene(scene: str):
@@ -220,6 +221,7 @@ def build_app():  # -> gr.Blocks
         except Exception as err:
             raise gr.Error(f"Preset lỗi: {err}") from err
         bg, h, sp = logic.BackgroundChoice.from_scene(cfg), logic.HandChoice.from_scene(cfg), cfg.timing
+        au = logic.AudioChoice.from_scene(cfg)
         ctl = logic.speed_controls(sp)
         return (
             gr.update(value=logic.layout_of(cfg)),
@@ -239,6 +241,9 @@ def build_app():  # -> gr.Blocks
             gr.update(value=ctl["rows"] or logic.DEFAULT_SEGMENTS),
             gr.update(value=ctl["human_pace"]),
             None,  # timing_base: the scene's own timing
+            gr.update(value=au.enabled),
+            gr.update(value=au.music),
+            gr.update(value=au.music_gain_db),
             gr.update(value=None),  # speed preset picker
         )
 
@@ -551,6 +556,28 @@ def build_app():  # -> gr.Blocks
                         save_speed_btn = gr.Button("Lưu Draw Speed", elem_id="save-speed")
                     speed_status = gr.Markdown()
                 timing_base = gr.State(None)  # timing of a loaded Draw Speed preset
+                with gr.Accordion("Âm thanh", open=False):
+                    au0 = logic.AudioChoice.from_scene(cfg0)
+                    sound = gr.Checkbox(
+                        au0.enabled,
+                        label="Tiếng móc chỉ (tách mỗi lần chỉ ôm đinh, sột soạt khi đan nhanh)",
+                        elem_id="audio-on",
+                    )
+                    music = gr.File(
+                        value=au0.music,
+                        label="Nhạc nền (tuỳ chọn: mp3 / wav / m4a…, tự lặp, mờ dần cuối video)",
+                        file_types=["audio"],
+                        type="filepath",
+                        elem_id="audio-music",
+                    )
+                    music_db = gr.Slider(
+                        -40,
+                        0,
+                        au0.music_gain_db,
+                        step=1,
+                        label="Âm lượng nhạc nền (dB)",
+                        elem_id="audio-music-db",
+                    )
                 estimate = gr.Markdown()
                 with gr.Row():
                     preset_name = gr.Textbox(
@@ -635,8 +662,9 @@ def build_app():  # -> gr.Blocks
             ring,
         ]
         speed_parts = [speed, duration, spl, table, pace]
-        step3 = [scene, *look_parts, *speed_parts, timing_base]
-        scene.change(on_scene, scene, [*look_parts, *speed_parts, timing_base, speed_pick])
+        audio_parts = [sound, music, music_db]
+        step3 = [scene, *look_parts, *speed_parts, timing_base, *audio_parts]
+        scene.change(on_scene, scene, [*look_parts, *speed_parts, timing_base, *audio_parts, speed_pick])
         for comp in [scene, *look_parts]:
             comp.change(on_look, step3, [look, hand_img, nail_color, wood, grain, bg_color])
         speed.change(

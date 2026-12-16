@@ -69,7 +69,8 @@ stringart-studio/
 │  │  ├─ camera.py              ← zoom/pan/shake
 │  │  ├─ timeline.py            ← lập lịch: line nào ở frame nào, Draw Speed
 │  │  ├─ compositor.py          ← ghép các lớp thành frame
-│  │  └─ encoder.py             ← pipe frame sang ffmpeg
+│  │  ├─ encoder.py             ← pipe frame sang ffmpeg
+│  │  └─ audio.py               ← tiếng móc chỉ + nhạc nền, ghép bằng ffmpeg
 │  └─ ui/
 │     ├─ app.py                 ← Gradio: dựng widget, `python -m stringart ui`
 │     ├─ logic.py               ← hàm thuần (preset, config từ widget, crop, job generate/render, ghép cảnh), có test
