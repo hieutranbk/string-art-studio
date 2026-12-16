@@ -332,3 +332,63 @@ Kích thước ma trận (ước lượng ~700 phần tử khác 0 mỗi dây �
 3. **Nền cho nhiều màu (C):** **chỉ nền sáng** với mô hình lọc màu; người dùng bảo đảm input không dùng nền tối. Không làm mô hình che phủ phụ thuộc thứ tự.
 4. **Dependency:** `scipy>=1.12` là **dependency chính** (đã chuyển từ nhóm `extra` sang `dependencies` trong `pyproject.toml`). Dùng cho `scipy.sparse` và LSMR so sánh ở 5A; dùng được ở các phần khác khi hợp lý.
 5. **Schema:** đồng ý tăng `*.stringart.json` lên **v2** cho nhiều màu (threads + order). Reader vẫn đọc v1; file đơn sắc có thể tiếp tục ghi v1.
+
+## F. Pin sides: 2N móc, hình học quấn chỉ chính xác (kế hoạch, chưa xếp lịch, 2026-12-16)
+
+### F.1 Nghiên cứu (tóm tắt)
+- **Birsak et al. 2018** ([preprint](https://www.cg.tuwien.ac.at/research/publications/2018/Birsak2018-SA/Birsak2018-SA-preprint.pdf)):
+  - §3: vì đinh có bề rộng, mỗi cặp đinh nối được theo **4 cách** (2 tiếp tuyến ngoài, 2 tiếp tuyến chéo). Nếu chỉ dùng một kiểu nối thì sai số lớn và sinh vân moiré. Biến tối ưu là một mảng nhị phân trên không gian cạnh mở rộng gồm cả 4 kiểu nối.
+  - §6.2: tại mỗi đinh, các kiểu nối chia thành nhóm vào (1-3) và nhóm ra (2-4). Điều kiện đan được bằng một sợi là tại mỗi đinh, số cạnh nhóm 1-3 bằng số cạnh nhóm 2-4; nếu đường đi không khép kín thì đinh đầu và đinh cuối được lệch 1. Điều kiện này chặt hơn "chẵn bậc".
+  - §6.3: cân bằng nhóm bằng cạnh phụ đi vòng ngoài khung. Dự án không dùng cách này (§E.1), thay bằng dây cầu nối thật chọn trong 4 kiểu nối.
+  - §6.4: Hierholzer được sửa để vào đinh bằng nhóm nào thì phải ra bằng nhóm kia.
+- **Demoussel et al. 2022** ([Bridges](https://archive.bridgesmathart.org/2022/bridges2022-63.html)): chỉ ghi nhận điểm đến và điểm rời đinh khác nhau, rồi dẫn lại Birsak.
+
+### F.2 So với hiện tại
+- `pin_contact: tangent` dùng quy tắc "ngoài lòng chữ V" (`geometry/lines.tangent_endpoints`), tức chiều quấn ngắn nhất tại mỗi đinh.
+- Greedy biết sườn rời đinh, nhưng sườn đến chỉ được sửa sau khi đã chọn đinh kế tiếp.
+- Tay trong video (`render/hand.py`, wrap sweep) chọn chiều quét tránh lòng chữ V.
+
+### F.3 Mô hình đề xuất
+- **Nút:** mỗi nút là một cặp (đinh, σ), với chiều quấn σ ∈ {↻, ↺}, tổng cộng 2N nút.
+- **Dây:** dây (b, σ) → (c, τ) là một tiếp tuyến duy nhất. Nếu σ = τ thì đó là tiếp tuyến ngoài (như dây curoa thẳng); nếu σ ≠ τ thì là tiếp tuyến chéo (như dây curoa bắt chéo). Vì vậy mọi dây được xác định chính xác ngay lúc chọn.
+- **Dây vật lý và điều kiện cân bằng:** mỗi dây vật lý là một cạnh vô hướng giữa hai nửa đinh. Đường đi phải vào một nửa và ra nửa kia, tương đương điều kiện cân bằng nhóm §F.1.
+- **Ba chế độ** (config `generator.wrap`):
+
+| Chế độ | Ứng viên mỗi bước | Ghi chú |
+|---|---|---|
+| `minimal` | N | Như hiện tại, giữ làm mặc định để so sánh |
+| `fixed` | N | Luôn quấn một chiều (↻ hoặc ↺), đúng vật lý tuyệt đối, không tốn thêm thời gian, hướng dẫn đơn giản |
+| `free` | 2N | Đầy đủ như Birsak |
+
+### F.4 Cải thiện kỳ vọng và chi phí
+- **Chắc chắn:**
+  - gain của greedy đúng tuyệt đối;
+  - TXT / PDF ghi chiều quấn ↻/↺ ở từng đinh;
+  - tay trong video quấn đúng chiều;
+  - chiều dài chỉ tính cả cung quấn quanh đinh.
+- **Phụ thuộc độ phân giải:**
+  - Các tiếp tuyến của một cặp đinh lệch nhau tới 2r ở mỗi đầu. Ngoài thực tế, đinh 1,5 mm cho khoảng 10 lần bề rộng sợi; ở R = 600 thì r chỉ khoảng 0,9 px.
+  - Nhiều vị trí dây hơn có thể giảm thêm vân tròn và nút ở tâm, nhưng ở R = 600 dự đoán chỉ được +0,000 đến 0,01 SSIM. Phải đo trước.
+- **Chi phí:**
+  - greedy `free` tốn gấp khoảng 2 lần;
+  - ma trận `linear` tăng 4 lần số cột (cần tỉa và kiểm tra `estimate_bytes`);
+  - phải viết lại Euler;
+  - schema thêm mảng `wraps` tuỳ chọn;
+  - canvas và tay phải nhận chiều quấn.
+
+### F.5 Task (5D, chưa xếp lịch)
+
+| Task | Mô tả | Nghiệm thu |
+|---|---|---|
+| 5.18 | Đo trước: render lại lời giải hiện có với chiều quấn `minimal` / `fixed` / tối ưu cục bộ ở 600 / 1200 / 2048 px; greedy R = 1200 so với 600; đo vân ở tâm | Số liệu trong benchmarks. **Chỉ làm `free` nếu được ≥ +0,005 SSIM hoặc vân giảm rõ** |
+| 5.19 | Hình học: 4 tiếp tuyến (b, σ) → (c, τ), `wrap_endpoints(points, wraps, r)`; `render_brightness` / `render_transmission` nhận `wraps` | Chiều quấn suy ra từ hướng rẽ cho kết quả trùng từng bit với `tangent_endpoints`; độ dài đúng hình học |
+| 5.20 | Greedy đơn sắc và nhiều màu trên trạng thái (đinh, σ): `fixed` N ứng viên có hướng, `free` 2N ứng viên; bỏ bước sửa điểm đến; `used_pairs` theo (cặp đinh, kiểu nối) | Tổng gain bằng độ giảm lỗi ở chế độ tiếp tuyến |
+| 5.21 | `linear` / `refine` theo (cặp đinh, kiểu nối) có tỉa; Euler trên nửa đinh: Hierholzer ghép nhóm A với nhóm B, nối chu trình bằng cách đổi cặp ghép, cầu nối là dây tiếp tuyến thật chọn trong 4 kiểu để cân bằng nhóm | Đường đi thoả điều kiện nhóm; số cầu nối ghi vào benchmarks |
+| 5.22 | Schema: mảng `wraps` tuỳ chọn (v1 song song với `sequence`, v2 theo từng chỉ; file không có `wraps` hiểu là `minimal`); TXT ghi ↻/↺; canvas và tay quấn theo σ | File cũ render như trước; frame cuối khớp preview |
+| 5.23 | UI tuỳ chọn "Kiểu quấn đinh" + benchmark 3 chế độ × 200 / 400 đinh, đơn sắc và nhiều màu | Bảng benchmark tổng |
+
+Ước lượng: 5.18 khoảng 1 ngày. Nếu làm đủ 5.19–5.23 thì thêm 5–7 ngày; nếu chỉ làm `fixed` thì thêm khoảng 3 ngày.
+
+Câu hỏi mở (hỏi người dùng khi xếp lịch):
+1. Chế độ `fixed` mặc định ↻ hay cho chọn?
+2. Có tăng độ phân giải tính lên khoảng 1200 px không (thời gian tăng khoảng 4 lần)?

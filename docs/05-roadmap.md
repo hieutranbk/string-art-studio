@@ -64,10 +64,11 @@ Hướng: **tay người thợ đi chỉ qua từng đinh** (04 §5). Video mẫ
 **Tạm dừng sau 4.1 (2026-12-10).** Gợi ý cách làm 4.2–4.5 và các chỗ nối trong code: `08-handoff.md` §7.
 - [x] 4.1 Gradio app: upload, crop vuông, chọn preset số đinh, slider (max lines, line weight, min distance, contrast), nút Generate (progress bar, preview cập nhật dần), chọn scene preset, Draw Speed/thời lượng, nút Render (preview nhanh / final), tải JSON/TXT/PDF/MP4.
   - Cài đặt (`src/stringart/ui/`, `python -m stringart ui`): ba cột 1. Ảnh + crop vuông (tự động theo khuôn mặt / giữa ảnh, có ảnh xem vùng sẽ đan; thủ công: khung vuông cố định trên canvas, lăn chuột phóng to / thu nhỏ quanh con trỏ, kéo để di chuyển ảnh, nhấp đúp để vừa khung, `ui/crop_editor.py`), 2. Sinh thứ tự (preset `configs/generator` + thanh **Số đinh 60–600** (giới hạn `MAX_PINS` từ 2026-12-14) và đường kính khung (mm), kéo số đinh thì số dây / độ đậm / khoảng cách đinh nhảy về gợi ý, kèm dòng khoảng cách đinh thật và cảnh báo khi quá dày (03 §4.5.1); slider số dây, độ đậm, khoảng cách đinh, tương phản = gamma + CLAHE; preview vẽ lại mỗi 250 dây bằng mô hình tối màu chung qua callback `snapshot` của greedy), 3. Video (preset cảnh = bộ cấu hình bước 3, ghép từ các phần rồi lưu thành preset mới (04 §10); mục **Bố cục và nền bàn**: 3 bố cục topdown dọc / topdown ngang / horizontal lệch phải, bàn gỗ 6 loại + hướng vân hoặc màu trơn, ảnh xem trước; mục **Bàn tay người thợ**: bật/tắt, tay phải/trái, sơn móng 7 kiểu gồm màu tự chọn, vòng tay 5 kiểu, nhẫn, ảnh xem trước bàn tay; Draw Speed: theo preset / tổng thời lượng / giây mỗi dây tốc độ đều / theo từng đoạn % số dây (bảng, profile `segments`, 04 §7.1), lưu / chọn **preset Draw Speed riêng** trong `configs/scene/speed/` để dùng lại với mọi cảnh, bật tắt nhịp người thật, ước tính độ dài video, lưu thành preset cảnh mới; nút Render xem nhanh ½ độ phân giải 15 fps / bản cuối, thanh tiến độ theo frame).
-  - Output mỗi lần sinh: `outputs/ui/<tên ảnh>_<thời điểm>/`. Tải về JSON, TXT, ảnh preview/so sánh, MP4. PDF chờ task 4.2.
+  - Output mỗi lần sinh: `outputs/ui/<tên ảnh>_<thời điểm>/`. Tải về JSON, TXT, PDF hướng dẫn (task 4.2), ảnh preview/so sánh, MP4.
   - Kiểm tra trên trình duyệt thật (Chrome headless điều khiển qua DevTools Protocol): lăn chuột 3 nấc + kéo → generator nhận đúng crop đã chỉnh; chế độ từng đoạn ước tính đúng (4500 dây → 285 s), lưu preset rồi nạp lại hiện lại bảng.
   - Nghiệm thu: chạy server thật, điều khiển qua `gradio_client` (Tesla, 4500 dây: sinh 6,6 s, render xem nhanh 24 s video trong 7 s); `tests/test_ui.py`.
-- [ ] 4.2 `guide.pdf` (reportlab).
+- [x] 4.2 `guide.pdf` (reportlab) (xong 2026-12-16, 03 §7.1): `generator/guide.py`, ghi cùng mọi lần generate (v1 và v2), CLI `stringart guide <json>`, UI thêm vào danh sách tải về.
+  - Nghiệm thu: `outputs/guide_4_2/` (Einstein 4000 dây: 15 trang; Taylor màu 7758 dây, 8 phần: 29 trang); ghi PDF 0,3 s, khoảng 0,6 MB.
 - [ ] 4.3 Âm thanh: tick SFX + nhạc nền.
 - [ ] 4.4 Nhập sequence từ tool khác (TXT/CSV), dùng Simulator độc lập.
 - [ ] 4.5 Đóng gói Windows: `pyinstaller` hoặc script `run.bat` (tạo venv và mở UI).
@@ -105,8 +106,17 @@ Ba hướng ưu tiên (người dùng chọn 2026-12-13), nghiên cứu và thi�
 | [x] 5.16 | Renderer màu: canvas 3 kênh, thứ tự phần màu, tay đổi chỉ, cuộn chỉ theo màu (xong 2026-12-15, 04 §3.3) | Frame cuối khớp preview (MSE < 1e-3) |
 | [x] 5.17 | UI + preset màu + benchmark tổng (xong 2026-12-15, preset `color_400`, 08 §5) | Trọn quy trình màu trong UI |
 
+### 5D. Pin sides: 2N móc, quấn chỉ chính xác (09 §F, kế hoạch, chưa xếp lịch)
+| Task | Mô tả | Nghiệm thu |
+|---|---|---|
+| [ ] 5.18 | Đo trước: đổi chiều quấn trên lời giải có sẵn, R 600 / 1200 / 2048, vân ở tâm | Số đo; chỉ làm `free` nếu được ≥ +0,005 SSIM hoặc vân giảm rõ |
+| [ ] 5.19 | Hình học 4 tiếp tuyến theo chiều quấn, `wrap_endpoints`, render nhận `wraps` | `minimal` trùng từng bit với hiện tại |
+| [ ] 5.20 | Greedy (đơn sắc + màu) trên (đinh, σ): chế độ `fixed` / `free` | Tổng gain bằng độ giảm lỗi ở chế độ tiếp tuyến |
+| [ ] 5.21 | `linear` / `refine` theo kiểu nối; Euler trên nửa đinh với cầu nối thật | Đường đi thoả điều kiện cân bằng nhóm |
+| [ ] 5.22 | Schema `wraps` tuỳ chọn, TXT ↻/↺, canvas + tay quấn theo σ | File cũ render như trước; frame cuối khớp preview |
+| [ ] 5.23 | UI "Kiểu quấn đinh" + benchmark 3 chế độ | Bảng benchmark |
+
 ### Backlog giai đoạn 5 (chưa xếp lịch)
-- Pin sides (2N móc) cho hình học quấn chỉ chính xác (Birsak 2018: mỗi cặp đinh có 4 dây tiếp tuyến).
 - Khung vuông / elip; hoa văn hình học (Mandala / Spirograph) sinh theo quy luật toán học (không cần ảnh); chữ / biểu tượng tối giản.
 - Port Simulator sang web (Canvas / WebGL + WebCodecs) để chia sẻ online.
 - Tối ưu khả vi trên GPU (kiểu MöbiuString 2026), nếu có GPU.
